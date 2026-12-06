@@ -1,0 +1,103 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 336" width="720" height="336" role="img" aria-labelledby="title desc" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="13">
+  <title id="title">The join pipeline</title>
+  <desc id="desc">A branch goes to a forecast with four steps: words, data, rules and gates. The forecast has a hash. The owner reviews and approves the hash. The join runs in one transaction on main: it translates, writes main with history and events, and turns holds into allocations. After the commit, the feed, webhooks, exports and adapters follow. A conflict or a new stop finding goes back to the branch. A changed hash goes back to the review.</desc>
+  <style>
+    svg { color: #1f2430; }
+    .bg { fill: #ffffff; }
+    .box { fill: #ffffff; stroke: currentColor; stroke-width: 1.25; }
+    .acc { fill: #e6ecfb; stroke: #2346a8; stroke-width: 1.5; }
+    .group { fill: none; stroke: currentColor; stroke-width: 1; stroke-dasharray: 4 3; }
+    .line { fill: none; stroke: currentColor; stroke-width: 1.25; }
+    .back { stroke-dasharray: 5 3; }
+    text { fill: currentColor; }
+    .t { font-weight: 600; }
+    .s { font-size: 12px; opacity: 0.8; }
+    @media (prefers-color-scheme: dark) {
+      svg { color: #e4e8f2; }
+      .bg { fill: #16191f; }
+      .box { fill: #16191f; }
+      .acc { fill: #222b45; stroke: #8ea7ff; }
+    }
+  </style>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="currentColor"/>
+    </marker>
+  </defs>
+  <rect class="bg" x="0" y="0" width="720" height="336" rx="8"/>
+
+  <!-- Branch -->
+  <rect class="box" x="16" y="52" width="92" height="80" rx="6"/>
+  <text x="62" y="76" text-anchor="middle" class="t">Branch</text>
+  <text x="62" y="96" text-anchor="middle" class="s">commands,</text>
+  <text x="62" y="112" text-anchor="middle" class="s">in use at once</text>
+  <path class="line" d="M108,92 H122" marker-end="url(#a)"/>
+
+  <!-- Forecast -->
+  <rect class="group" x="124" y="28" width="364" height="114" rx="6"/>
+  <text x="134" y="44" class="s">Forecast: dry run, gives a hash</text>
+  <rect class="box" x="134" y="52" width="77" height="80" rx="4"/>
+  <text x="172" y="72" text-anchor="middle" class="t">1 Words</text>
+  <text x="172" y="90" text-anchor="middle" class="s">union</text>
+  <text x="172" y="105" text-anchor="middle" class="s">translation</text>
+  <text x="172" y="120" text-anchor="middle" class="s">crosswalk</text>
+  <path class="line" d="M211,92 H221" marker-end="url(#a)"/>
+  <rect class="box" x="223" y="52" width="77" height="80" rx="4"/>
+  <text x="261" y="72" text-anchor="middle" class="t">2 Data</text>
+  <text x="261" y="90" text-anchor="middle" class="s">three-way</text>
+  <text x="261" y="105" text-anchor="middle" class="s">per field</text>
+  <text x="261" y="120" text-anchor="middle" class="s">conflicts</text>
+  <path class="line" d="M300,92 H310" marker-end="url(#a)"/>
+  <rect class="box" x="312" y="52" width="77" height="80" rx="4"/>
+  <text x="350" y="72" text-anchor="middle" class="t">3 Rules</text>
+  <text x="350" y="90" text-anchor="middle" class="s">on the</text>
+  <text x="350" y="105" text-anchor="middle" class="s">result: new</text>
+  <text x="350" y="120" text-anchor="middle" class="s">findings</text>
+  <path class="line" d="M389,92 H399" marker-end="url(#a)"/>
+  <rect class="box" x="401" y="52" width="77" height="80" rx="4"/>
+  <text x="439" y="72" text-anchor="middle" class="t">4 Gates</text>
+  <text x="439" y="90" text-anchor="middle" class="s">order</text>
+  <text x="439" y="105" text-anchor="middle" class="s">profile</text>
+  <text x="439" y="120" text-anchor="middle" class="s">check</text>
+  <path class="line" d="M488,92 H502" marker-end="url(#a)"/>
+
+  <!-- Review and join -->
+  <rect class="box" x="504" y="52" width="92" height="80" rx="6"/>
+  <text x="550" y="76" text-anchor="middle" class="t">Review</text>
+  <text x="550" y="96" text-anchor="middle" class="s">owner</text>
+  <text x="550" y="112" text-anchor="middle" class="s">approves hash</text>
+  <path class="line" d="M596,92 H610" marker-end="url(#a)"/>
+  <rect class="acc" x="612" y="52" width="92" height="80" rx="6"/>
+  <text x="658" y="76" text-anchor="middle" class="t">Join</text>
+  <text x="658" y="96" text-anchor="middle" class="s">person only,</text>
+  <text x="658" y="112" text-anchor="middle" class="s">same hash</text>
+
+  <!-- Loops back -->
+  <path class="line back" d="M306,142 V176 H62 V134" marker-end="url(#a)"/>
+  <text x="184" y="192" text-anchor="middle" class="s">conflict or new stop finding: fix on the branch</text>
+  <path class="line back" d="M640,132 V176 H550 V134" marker-end="url(#a)"/>
+  <text x="595" y="194" text-anchor="middle" class="s">hash changed: review again</text>
+
+  <!-- Join transaction -->
+  <path class="line" d="M690,132 V214" marker-end="url(#a)"/>
+  <rect class="group" x="332" y="216" width="372" height="102" rx="6"/>
+  <text x="344" y="234" class="s">Join transaction on main</text>
+  <rect class="box" x="343" y="244" width="110" height="62" rx="4"/>
+  <text x="398" y="264" text-anchor="middle" class="t">Translate</text>
+  <text x="398" y="282" text-anchor="middle" class="s">main and other</text>
+  <text x="398" y="298" text-anchor="middle" class="s">branches</text>
+  <rect class="box" x="464" y="244" width="110" height="62" rx="4"/>
+  <text x="519" y="264" text-anchor="middle" class="t">Write main</text>
+  <text x="519" y="282" text-anchor="middle" class="s">state, history,</text>
+  <text x="519" y="298" text-anchor="middle" class="s">events</text>
+  <rect class="box" x="585" y="244" width="110" height="62" rx="4"/>
+  <text x="640" y="264" text-anchor="middle" class="t">Holds</text>
+  <text x="640" y="282" text-anchor="middle" class="s">become</text>
+  <text x="640" y="298" text-anchor="middle" class="s">allocations</text>
+
+  <path class="line" d="M332,275 H288" marker-end="url(#a)"/>
+  <text x="310" y="267" text-anchor="middle" class="s">commit</text>
+  <rect class="box" x="16" y="244" width="270" height="62" rx="6"/>
+  <text x="151" y="268" text-anchor="middle" class="t">After commit</text>
+  <text x="151" y="290" text-anchor="middle" class="s">feed, webhooks, exports, L4 adapters</text>
+</svg>
