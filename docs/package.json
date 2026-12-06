@@ -1,0 +1,20 @@
+{
+  "name": "bembel-docs",
+  "private": true,
+  "type": "module",
+  "version": "0.0.0",
+  "license": "Apache-2.0",
+  "scripts": {
+    "dev": "astro dev",
+    "start": "astro dev",
+    "build": "astro build",
+    "preview": "astro preview",
+    "astro": "astro"
+  },
+  "dependencies": {
+    "@astrojs/starlight": "0.43.2",
+    "@fontsource/barlow": "5.3.1",
+    "astro": "7.4.14",
+    "sharp": "0.35.6"
+  }
+}

@@ -1,0 +1,25 @@
+/* Cobalt-blue accent. */
+:root {
+  --sl-color-accent-low: #131f45;
+  --sl-color-accent: #8ea7ff;
+  --sl-color-accent-high: #dbe3ff;
+}
+
+:root[data-theme='light'] {
+  --sl-color-accent-low: #d6dff7;
+  --sl-color-accent: #2346a8;
+  --sl-color-accent-high: #142a66;
+}
+
+/* Barlow for headings and the site title. */
+:root {
+  --bembel-font-heading: 'Barlow', var(--sl-font-system);
+}
+
+.sl-markdown-content :is(h1, h2, h3, h4, h5, h6),
+h1#_top,
+.hero h1,
+.site-title {
+  font-family: var(--bembel-font-heading);
+  font-weight: 600;
+}

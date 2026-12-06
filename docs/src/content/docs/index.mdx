@@ -1,0 +1,32 @@
+---
+title: Bembel
+description: An API-first, self-hosted source of truth for the records of an IT department.
+template: splash
+hero:
+  tagline: An API-first, self-hosted source of truth for the records of an IT department.
+  actions:
+    - text: Start with a tutorial
+      link: /bembel/tutorials/
+      icon: right-arrow
+    - text: Read the concepts
+      link: /bembel/concepts/
+      variant: minimal
+---
+
+import { CardGrid, LinkCard } from '@astrojs/starlight/components';
+
+## What Bembel is
+
+- One engine holds racks, devices, cables, networks, addresses, hosts, VMs, services and projects.
+- Each team owns its own space. Users change what the tool can hold at run time, safely.
+- Every feature is part of one public API. The web UI, the CLI and integrations use the same API.
+
+## Find your way
+
+<CardGrid>
+  <LinkCard title="Tutorials" description="Learn Bembel step by step." href="/bembel/tutorials/" />
+  <LinkCard title="How-to guides" description="Do one specific task." href="/bembel/how-to/" />
+  <LinkCard title="Concepts" description="Understand how Bembel works." href="/bembel/concepts/" />
+  <LinkCard title="Reference" description="Look up the API, CLI and configuration." href="/bembel/reference/" />
+  <LinkCard title="Design" description="Read the architecture and data model." href="/bembel/design/" />
+</CardGrid>
