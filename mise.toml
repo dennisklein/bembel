@@ -1,0 +1,17 @@
+[tools]
+rust = "stable"
+node = "22"
+python = "3.12"
+kind = "latest"
+kubectl = "latest"
+helm = "latest"
+
+[tasks.docs]
+description = "Build the docs site"
+dir = "{{config_root}}/docs"
+run = "npm ci && npm run build"
+
+[tasks."docs:dev"]
+description = "Run the docs site with live reload"
+dir = "{{config_root}}/docs"
+run = "npm ci && npm run dev"
