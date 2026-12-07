@@ -483,6 +483,7 @@ dependencies = [
  "jiff",
  "proptest",
  "regex",
+ "regex-syntax",
  "rrule",
  "serde_json",
 ]

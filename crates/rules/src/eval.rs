@@ -61,9 +61,26 @@ const MATCHES: &str = "@matches";
 /// can take seconds for one match on a string of 64 KiB.
 pub(crate) const MAX_REGEX: usize = 1024 * 1024;
 
+/// A compiled pattern of `matches()` and its width: the number of
+/// characters and classes that it can match at the same time, with each
+/// repetition counted out. One match does at most about `width` steps for
+/// each byte of the text, also in the lazy DFA, which builds its states as
+/// it goes.
+pub(crate) struct Pattern {
+    regex: regex::Regex,
+    width: u64,
+}
+
+/// The error of a pattern that does not parse. The text of a syntax error
+/// repeats the pattern, which can hold a sensitive value.
+const BAD_PATTERN: &str = "the pattern is not a valid regular expression";
+
 /// Compiles a regular expression of `matches()` with the size limit.
-pub(crate) fn regex(pattern: &str) -> Result<regex::Regex, String> {
-    regex::RegexBuilder::new(pattern)
+pub(crate) fn regex(pattern: &str) -> Result<Pattern, String> {
+    let hir = regex_syntax::Parser::new()
+        .parse(pattern)
+        .map_err(|_| BAD_PATTERN.to_owned())?;
+    let regex = regex::RegexBuilder::new(pattern)
         .size_limit(MAX_REGEX)
         .build()
         .map_err(|error| match error {
@@ -71,9 +88,30 @@ pub(crate) fn regex(pattern: &str) -> Result<regex::Regex, String> {
                 "the regular expression compiles to more than {} KiB",
                 MAX_REGEX / 1024
             ),
-            // The text of a syntax error repeats the pattern.
-            _ => "the pattern is not a valid regular expression".to_owned(),
-        })
+            _ => BAD_PATTERN.to_owned(),
+        })?;
+    Ok(Pattern {
+        regex,
+        width: width(&hir).max(1),
+    })
+}
+
+/// The width of a pattern; see [`Pattern`].
+fn width(hir: &regex_syntax::hir::Hir) -> u64 {
+    use regex_syntax::hir::HirKind;
+    match hir.kind() {
+        HirKind::Empty | HirKind::Look(_) => 0,
+        HirKind::Literal(literal) => literal.0.len() as u64,
+        HirKind::Class(_) => 1,
+        HirKind::Repetition(repetition) => {
+            let times = repetition.max.unwrap_or(repetition.min).max(1);
+            width(&repetition.sub).saturating_mul(u64::from(times))
+        }
+        HirKind::Capture(capture) => width(&capture.sub),
+        HirKind::Concat(items) | HirKind::Alternation(items) => {
+            items.iter().map(width).fold(0, u64::saturating_add)
+        }
+    }
 }
 
 /// Wraps an expression in a call of [`METER`].
@@ -335,7 +373,7 @@ struct State<'a> {
     /// The CEL values of the records, by thing.
     records: Mutex<HashMap<Ulid, Cel>>,
     /// The compiled patterns of `matches()`, by pattern.
-    regexes: Mutex<HashMap<String, Arc<regex::Regex>>>,
+    regexes: Mutex<HashMap<String, Arc<Pattern>>>,
 }
 
 impl VariableResolver for State<'_> {
@@ -530,8 +568,9 @@ impl<'a> State<'a> {
     }
 
     /// `matches()`: the pattern compiles with the limits of [`regex`], once
-    /// for each evaluation. It charges the budget by the length of the text
-    /// and of a new pattern.
+    /// for each evaluation. It charges the budget by the length of a new
+    /// pattern and by the length of the text times the width of the
+    /// pattern.
     fn matches(&self, args: &[Cel]) -> Outcome<Cel> {
         let [Cel::String(text), Cel::String(pattern)] = args else {
             return fail("matches() takes a string and a pattern");
@@ -555,8 +594,10 @@ impl<'a> State<'a> {
                 compiled
             }
         };
-        self.charge_bytes(text.len())?;
-        Ok(Cel::Bool(compiled.is_match(text)))
+        // A wide pattern costs more for each byte of the text.
+        let steps = (text.len() as u64).saturating_mul(compiled.width);
+        self.charge(steps / BYTES_PER_UNIT as u64)?;
+        Ok(Cel::Bool(compiled.regex.is_match(text)))
     }
 
     /// `+` of the source: a string, bytes or list result has a maximum

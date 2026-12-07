@@ -17,6 +17,7 @@ bembel-core.workspace = true
 cel.workspace = true
 jiff.workspace = true
 regex.workspace = true
+regex-syntax.workspace = true
 rrule.workspace = true
 serde_json.workspace = true
 

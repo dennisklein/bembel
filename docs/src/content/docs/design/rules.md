@@ -135,7 +135,7 @@ The `cel` crate gives an iteration limit and a cancellation deadline. Bembel set
 | Guard | How | Default | Setting |
 |---|---|---|---|
 | Static cost | The checker walks the tree. Each node costs 1. A comprehension over any list multiplies the cost of its body by the maximum size of the list: 1000 for value lists, a map, a JSON value and a member of `params`, the max size for function results. | 1 000 000 | `rules.max_static_cost` |
-| Runtime budget | Each custom function and `matches()` charge 10 units per call and 1 unit per returned record against a counter of the evaluation. `+`, `string()`, `bytes()`, `matches()` and the string functions charge 1 unit for each 64 bytes. A list or a map that the evaluation builds (a literal, `+`, `map`, `filter`) charges 1 unit for each 8 items that it copies, nested items too. The iteration limit counts comprehension steps. | 100 000 | `rules.max_runtime_cost` |
+| Runtime budget | Each custom function and `matches()` charge 10 units per call and 1 unit per returned record against a counter of the evaluation. `+`, `string()`, `bytes()` and the string functions charge 1 unit for each 64 bytes. `matches()` charges 1 unit for each 64 bytes of a new pattern, and for each 64 bytes of the text times the width of the pattern. A list or a map that the evaluation builds (a literal, `+`, `map`, `filter`) charges 1 unit for each 8 items that it copies, nested items too. The iteration limit counts comprehension steps. | 100 000 | `rules.max_runtime_cost` |
 | Time | The evaluation runs on a bounded blocking pool with no database handle. Each comprehension step and each call of a custom function or of `matches()` reads the deadline; the deadline ends the evaluation. | 50 ms per evaluation; 2 s per command; 20 s per forecast | `rules.eval_timeout`, `rules.command_timeout`, `join.rules_timeout` |
 | Query | One call of `records.query`, `queries.run`, `search.run` or the inventory. The filter of each candidate stops at the deadline. | 5 s; 10 000 candidates | `query.timeout`, `query.max_scan` |
 
@@ -143,6 +143,7 @@ The `cel` crate gives an iteration limit and a cancellation deadline. Bembel set
 - Lists in record values are at most 1000 items. Thus macros over values stay bounded.
 - A string or a `bytes` value is at most 64 KiB. A list that `+` builds is at most 10 000 items.
 - The pattern of `matches()` compiles to at most 1 MiB, one time for each evaluation. A larger pattern can take seconds for one match; it gives `rule.error`.
+- The width of a pattern is the number of characters and classes that it holds, with each repetition counted out: `a{3}b` has a width of 4. One match can do this many steps for each byte of the text. Thus `a{3000}c` on a text of 64 KiB exceeds the budget before the match.
 - A window is at most 366 days long. Its `rrule` has at most 96 start times in a day, and no `BYSECOND`, `COUNT` or `DTSTART`.
 
 ## Findings and tasks

@@ -385,13 +385,29 @@ fn regular_expressions_are_bounded() {
         other => panic!("{other:?}"),
     }
     // Backtracking traps take linear time.
-    for pattern in ["(a+)+$", "(a|aa)+$", "(a*)*c", "((a{10}){10}){10}c"] {
+    for pattern in ["(a+)+$", "(a|aa)+$", "(a*)*c", "(a{10}){10}c"] {
         gives(
             &fx,
             &format!("self.rack.notes.matches(trim('{pattern}'))"),
             Value::Bool(false),
         );
     }
+    // The steps of one match grow with the length of the text times the
+    // width of the pattern. A wide pattern on a long text exceeds the
+    // budget before the match.
+    for pattern in ["((a{10}){10}){10}c", "a{3000}c"] {
+        exceeded(&fx, &format!("self.rack.notes.matches(trim('{pattern}'))"));
+    }
+    let mut wide = Fixture::new();
+    let mut rack = (**wide.snapshot.record(u(RACK)).unwrap()).clone();
+    rack.values
+        .insert("phys/rack.name".parse().unwrap(), json!("x".repeat(3858)));
+    wide.snapshot.insert(Arc::new(rack));
+    exceeded(
+        &wide,
+        "matches(join(['', ''], self.rack.name + self.rack.name), \
+         self.rack.name + 'front-to-back')",
+    );
     // A pattern in a loop compiles once; each match charges the budget
     // for the length of the text.
     let small = long_notes(RuleLimits {
