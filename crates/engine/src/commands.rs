@@ -10,7 +10,7 @@ mod pools;
 mod records;
 
 use bembel_core::command::Command;
-use bembel_core::event::CloudEvent;
+use bembel_core::event::{CloudEvent, EventType};
 use bembel_core::field::{FieldDef, FieldType};
 use bembel_core::id::{CommandId, FieldPath, ThingId, ThingRef, WordName, WordRef};
 use bembel_core::problem::{Code, Problem};
@@ -456,6 +456,13 @@ impl Current {
             _ => None,
         }
     }
+}
+
+/// Retires a home record of main without a command: the reaper ends a
+/// holder that its pack kept during a grace.
+pub(crate) async fn retire_thing(cx: &mut WriteCx<'_>, id: &ThingId) -> Result<()> {
+    let current = load(cx, id, "/thing").await?;
+    records::end_thing(cx, &current, EventType::RecordRetired).await
 }
 
 /// Loads the record of a thing in this space. `pointer` names the input.

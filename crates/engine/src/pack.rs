@@ -84,6 +84,15 @@ pub struct HoldChange<'a> {
     pub ended: bool,
 }
 
+/// How a holder keeps its span during the grace of a `pool.release`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct GraceKeep {
+    /// The values that the release sets. The span field stays.
+    pub set: Values,
+    /// The grace when the command gives none.
+    pub default: chrono::TimeDelta,
+}
+
 /// The records that a pack loads snapshot data for.
 #[derive(Debug, Clone, Copy)]
 pub struct SnapshotScope<'a> {
@@ -154,6 +163,14 @@ pub trait Pack: Send + Sync + 'static {
         _pool_kind: &WordName,
         _holder_kind: &WordName,
     ) -> Option<(FieldPath, Option<FieldPath>)> {
+        None
+    }
+
+    /// How a holder kind keeps its span of a pool of this pack during the
+    /// grace of a release. The reaper retires the holder when the grace
+    /// ends and the holder still has the values of the grace. `None`: the
+    /// release unsets the span field, and a grace hold keeps the span.
+    fn grace_keep(&self, _pool_kind: &WordName, _holder_kind: &WordName) -> Option<GraceKeep> {
         None
     }
 

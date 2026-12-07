@@ -4,7 +4,7 @@
 mod p5_common;
 
 use bembel_core::command::{PoolSize, Strategy};
-use bembel_core::id::{ThingId, WordName};
+use bembel_core::id::{FieldPath, ThingId, WordName};
 use bembel_core::{BranchSel, Code, Problem};
 use bembel_engine::Pack;
 use bembel_engine::pack::{HoldChange, PoolRequest};
@@ -901,4 +901,181 @@ async fn dns_findings(pool: PgPool) {
     assert_eq!(got, want);
     let stop = findings.iter().find(|f| f.rule == RECORD_INVALID).unwrap();
     assert!(stop.message.contains("other data"), "{}", stop.message);
+}
+
+/// Runs a batch on main as a service with a direct-main policy for
+/// addresses.
+async fn on_main(
+    fx: &Fixture,
+    service: &bembel_core::access::Actor,
+    commands: Value,
+) -> bembel_core::Result<bembel_core::CommandResult> {
+    let batch: bembel_core::CommandBatch =
+        serde_json::from_value(json!({"commands": commands})).unwrap();
+    fx.engine
+        .submit(service, &fx.name, &BranchSel::Main, batch)
+        .await
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_released_address_stays_deprecated_for_its_grace(pool: PgPool) {
+    use bembel_core::Clock;
+    use bembel_core::access::SubjectKind;
+
+    let mut fx = Fixture::new(pool, "net", &Network).await;
+    let (vrf, _, subnet) = base(&fx).await;
+    let service = {
+        let id =
+            bembel_testkit::db::subject(&mut fx.conn, SubjectKind::Service, "ipam", None).await;
+        sqlx::query("UPDATE space SET settings = $2 WHERE id = $1")
+            .bind(fx.space.id)
+            .bind(json!({"direct_main": [{"service": "ipam", "kinds": ["network/address"]}]}))
+            .execute(&mut *fx.conn)
+            .await
+            .unwrap();
+        bembel_testkit::db::session(id)
+    };
+    let made = on_main(
+        &fx,
+        &service,
+        json!([
+            {"op": "record.create", "kind": "network/address",
+             "set": {"network/address.vrf": vrf.to_string()}},
+            {"op": "pool.allocate", "pool": subnet.to_string(), "holder": "$0", "size": 1}
+        ]),
+    )
+    .await
+    .unwrap();
+    let addr: ThingId = made.events[0].subject.as_deref().unwrap().parse().unwrap();
+    let ip = made.events[1].data["span"].clone();
+    assert_eq!(ip, json!("192.0.2.1"));
+
+    // A release without `grace` takes the default of the pack: P7D.
+    let released = on_main(
+        &fx,
+        &service,
+        json!([{"op": "pool.release", "pool": subnet.to_string(), "holder": addr.to_string()}]),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        released.events[0].data["set"],
+        json!({"network/address.status": "deprecated"})
+    );
+    let values = fx.values(&BranchSel::Main, &addr).await.unwrap();
+    assert_eq!(
+        values[&"network/address.ip".parse::<FieldPath>().unwrap()],
+        ip
+    );
+    assert_eq!(
+        values[&"network/address.status".parse::<FieldPath>().unwrap()],
+        "deprecated"
+    );
+    let status: String =
+        sqlx::query_scalar("SELECT status FROM net_address WHERE thing = $1 AND on_main")
+            .bind(addr.uuid())
+            .fetch_one(&mut *fx.conn)
+            .await
+            .unwrap();
+    assert_eq!(status, "deprecated");
+    let (expires, holder): (bembel_core::Timestamp, Option<uuid::Uuid>) =
+        sqlx::query_as("SELECT expires_at, holder FROM hold WHERE state = 'active' AND pool = $1")
+            .bind(subnet.uuid())
+            .fetch_one(&mut *fx.conn)
+            .await
+            .unwrap();
+    assert_eq!(expires, fx.clock.now() + chrono::TimeDelta::days(7));
+    assert_eq!(holder, Some(addr.uuid()));
+    // The address keeps its span: the pool gives the next one.
+    let next = on_main(
+        &fx,
+        &service,
+        json!([
+            {"op": "record.create", "kind": "network/address",
+             "set": {"network/address.vrf": vrf.to_string()}},
+            {"op": "pool.allocate", "pool": subnet.to_string(), "holder": "$0", "size": 1}
+        ]),
+    )
+    .await
+    .unwrap();
+    assert_eq!(next.events[1].data["span"], json!("192.0.2.2"));
+    let twice = on_main(
+        &fx,
+        &service,
+        json!([{"op": "pool.release", "pool": subnet.to_string(), "holder": addr.to_string()}]),
+    )
+    .await;
+    assert_eq!(code(twice), Code::ValidationFailed);
+
+    // After the grace the reaper retires the address and frees its span.
+    fx.clock.advance(chrono::TimeDelta::days(6));
+    assert_eq!(fx.engine.expire_holds().await.unwrap(), 0);
+    fx.clock.advance(chrono::TimeDelta::days(2));
+    assert_eq!(fx.engine.expire_holds().await.unwrap(), 1);
+    let state: String = sqlx::query_scalar("SELECT state FROM thing WHERE ulid = $1")
+        .bind(addr.uuid())
+        .fetch_one(&mut *fx.conn)
+        .await
+        .unwrap();
+    assert_eq!(state, "retired");
+    assert!(fx.values(&BranchSel::Main, &addr).await.is_none());
+    let again = on_main(
+        &fx,
+        &service,
+        json!([
+            {"op": "record.create", "kind": "network/address",
+             "set": {"network/address.vrf": vrf.to_string()}},
+            {"op": "pool.allocate", "pool": subnet.to_string(), "holder": "$0", "size": 1}
+        ]),
+    )
+    .await
+    .unwrap();
+    assert_eq!(again.events[1].data["span"], ip);
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn an_address_in_use_again_outlives_its_grace(pool: PgPool) {
+    use bembel_core::access::SubjectKind;
+
+    let mut fx = Fixture::new(pool, "net", &Network).await;
+    let (vrf, _, subnet) = base(&fx).await;
+    let service = {
+        let id =
+            bembel_testkit::db::subject(&mut fx.conn, SubjectKind::Service, "ipam", None).await;
+        sqlx::query("UPDATE space SET settings = $2 WHERE id = $1")
+            .bind(fx.space.id)
+            .bind(json!({"direct_main": [{"service": "ipam", "kinds": ["network/address"]}]}))
+            .execute(&mut *fx.conn)
+            .await
+            .unwrap();
+        bembel_testkit::db::session(id)
+    };
+    let made = on_main(
+        &fx,
+        &service,
+        json!([
+            {"op": "record.create", "kind": "network/address",
+             "set": {"network/address.vrf": vrf.to_string()}},
+            {"op": "pool.allocate", "pool": subnet.to_string(), "holder": "$0", "size": 1},
+            {"op": "pool.release", "pool": subnet.to_string(), "holder": "$0", "grace": "P1D"}
+        ]),
+    )
+    .await
+    .unwrap();
+    let addr: ThingId = made.events[0].subject.as_deref().unwrap().parse().unwrap();
+    on_main(
+        &fx,
+        &service,
+        json!([{"op": "record.update", "thing": addr.to_string(),
+                "set": {"network/address.status": "allocated"}}]),
+    )
+    .await
+    .unwrap();
+    fx.clock.advance(chrono::TimeDelta::days(2));
+    assert_eq!(fx.engine.expire_holds().await.unwrap(), 1);
+    let values = fx.values(&BranchSel::Main, &addr).await.unwrap();
+    assert_eq!(
+        values[&"network/address.status".parse::<FieldPath>().unwrap()],
+        "allocated"
+    );
 }

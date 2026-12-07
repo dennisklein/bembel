@@ -666,3 +666,136 @@ async fn holds_release_and_refuse_bad_input(pool: PgPool) {
     // The rack, the domain, and three hold events.
     assert_eq!(outbox, 5);
 }
+
+async fn main_id(w: &World) -> uuid::Uuid {
+    let mut conn = w.conn().await;
+    bembel_store::state::main_branch(&mut conn, w.lab.id)
+        .await
+        .unwrap()
+        .id
+}
+
+/// Review, approval and join of a branch by its author.
+async fn join_branch(w: &World, branch: &BranchSel) {
+    use bembel_core::dto::branches::{ApproveRequest, JoinRequest, ReviewRequest};
+    w.engine
+        .request_review(&w.person, &lab(), branch, ReviewRequest::default())
+        .await
+        .unwrap();
+    let forecast = w.engine.forecast(&w.person, &lab(), branch).await.unwrap();
+    assert!(forecast.is_clean(), "{:?}", forecast.result.conflicts);
+    w.engine
+        .approve(
+            &w.person,
+            &lab(),
+            branch,
+            ApproveRequest {
+                forecast_hash: forecast.hash.clone(),
+                accept: Vec::new(),
+                note: None,
+            },
+        )
+        .await
+        .unwrap();
+    w.engine
+        .join(
+            &w.person,
+            &lab(),
+            branch,
+            JoinRequest {
+                forecast_hash: forecast.hash,
+            },
+        )
+        .await
+        .unwrap();
+}
+
+#[sqlx::test(migrator = "bembel_store::MIGRATOR")]
+async fn a_grace_on_a_branch_keeps_a_span_of_main_after_the_join(pool: PgPool) {
+    let w = world(pool).await;
+    let (rack, _, service) = pools_on_main(&w).await;
+    let main = w
+        .submit(
+            &service,
+            &lab(),
+            &BranchSel::Main,
+            json!([device("m"), allocate(&rack, "$0", json!({"size": 3}))]),
+        )
+        .await
+        .unwrap();
+    let holder = things(&main)[0].to_string();
+    let branch = w.branch(&w.lab, &w.person).await;
+    w.submit(
+        &w.person,
+        &lab(),
+        &branch,
+        json!([{"op": "pool.release", "pool": format!("{rack}#front"), "holder": holder, "grace": "P7D"}]),
+    )
+    .await
+    .unwrap();
+    // Until the join, main keeps the span of the holder.
+    let waiting = active_holds(&w).await;
+    assert_eq!(waiting.len(), 1);
+    assert_ne!(waiting[0].0, Some(main_id(&w).await));
+    join_branch(&w, &branch).await;
+
+    let holds = active_holds(&w).await;
+    assert_eq!(holds.len(), 1);
+    assert_eq!(holds[0].0, Some(main_id(&w).await));
+    assert_eq!(holds[0].2, json!({"from": 1, "to": 3}));
+    let next = w
+        .submit(
+            &service,
+            &lab(),
+            &BranchSel::Main,
+            json!([device("n"), allocate(&rack, "$0", json!({"size": 1}))]),
+        )
+        .await
+        .unwrap();
+    assert_eq!(next.events[1].data["span"], json!({"from": 4, "to": 4}));
+    w.clock.advance(TimeDelta::days(8));
+    assert_eq!(w.engine.expire_holds().await.unwrap(), 1);
+    let freed = w
+        .submit(
+            &service,
+            &lab(),
+            &BranchSel::Main,
+            json!([device("o"), allocate(&rack, "$0", json!({"size": 1}))]),
+        )
+        .await
+        .unwrap();
+    assert_eq!(freed.events[1].data["span"], json!({"from": 1, "to": 1}));
+}
+
+#[sqlx::test(migrator = "bembel_store::MIGRATOR")]
+async fn a_closed_branch_drops_its_grace(pool: PgPool) {
+    let w = world(pool).await;
+    let (rack, _, service) = pools_on_main(&w).await;
+    let main = w
+        .submit(
+            &service,
+            &lab(),
+            &BranchSel::Main,
+            json!([device("m"), allocate(&rack, "$0", json!({"size": 2}))]),
+        )
+        .await
+        .unwrap();
+    let holder = things(&main)[0].to_string();
+    let branch = w.branch(&w.lab, &w.person).await;
+    w.submit(
+        &w.person,
+        &lab(),
+        &branch,
+        json!([{"op": "pool.release", "pool": format!("{rack}#front"), "holder": holder, "grace": "P1D"}]),
+    )
+    .await
+    .unwrap();
+    // The reaper leaves the grace of an open branch alone.
+    w.clock.advance(TimeDelta::days(2));
+    assert_eq!(w.engine.expire_holds().await.unwrap(), 0);
+    w.engine
+        .branch_close(&w.person, &lab(), &branch, Default::default())
+        .await
+        .unwrap();
+    assert!(active_holds(&w).await.is_empty());
+}

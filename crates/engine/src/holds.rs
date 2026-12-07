@@ -6,6 +6,11 @@
 //! span that `pool.release` gives back with `grace`. The span of an integer
 //! pool is a row of `pool_span` with `hold` set; a pack writes the rows of
 //! its own pools.
+//!
+//! A grace hold names its holder. A holder that its pack keeps during the
+//! grace (an address stays `deprecated`) keeps its span rows, and the
+//! reaper retires it when the grace ends. A release on a branch makes a
+//! branch hold with `expires_at` that waits for the join.
 
 use bembel_core::branch::{Hold, HoldState};
 use bembel_core::command::{PoolSize, Strategy};
@@ -14,7 +19,7 @@ use bembel_core::event::EventType;
 use bembel_core::id::{BranchId, ChangeSetId, HoldId, PoolRef, ThingId, ThingRef, Ulid, WordName};
 use bembel_core::page::{Page, PageParams};
 use bembel_core::problem::{Code, Problem};
-use bembel_core::{Actor, BranchSel, Permission, Result, SpaceName, Timestamp, limits};
+use bembel_core::{Actor, BranchSel, Permission, Result, SpaceName, Timestamp, Values, limits};
 use bembel_store::{Conn, DbResultExt, state};
 use chrono::TimeDelta;
 use serde_json::{Value, json};
@@ -23,9 +28,10 @@ use uuid::Uuid;
 
 use crate::commands::outbox;
 use crate::engine::Engine;
-use crate::pack::{HoldChange, PoolRequest};
+use crate::pack::{GraceKeep, HoldChange, PoolRequest};
 use crate::primitives::{self, Span};
 use crate::project::{self, is_pack_kind};
+use crate::rules_run::{self, Impact};
 use crate::write::WriteCx;
 
 /// The default life of a change set hold.
@@ -49,13 +55,16 @@ pub struct HoldRow {
     pub state: String,
     pub span: Value,
     pub pool_text: String,
+    /// The holder of a grace hold.
+    pub holder: Option<Uuid>,
 }
 
 macro_rules! select_hold {
     ($tail:literal) => {
         concat!(
             "SELECT h.id, h.space, h.pool, h.pool_name, h.change_set, h.branch, h.created_by, ",
-            "h.expires_at, h.state, coalesce(s.span, 'null') AS span, t.id_text AS pool_text ",
+            "h.expires_at, h.state, coalesce(s.span, 'null') AS span, t.id_text AS pool_text, ",
+            "h.holder ",
             "FROM hold h JOIN thing t ON t.ulid = h.pool LEFT JOIN hold_span s ON s.hold = h.id ",
             $tail
         )
@@ -131,14 +140,16 @@ pub struct NewHold<'a> {
     /// The branch of a branch hold, or main for a grace hold.
     pub branch: Option<Uuid>,
     pub expires_at: Option<Timestamp>,
+    /// The holder that released the span of a grace hold.
+    pub holder: Option<Uuid>,
 }
 
-/// Writes a hold and the span rows of it on main.
-pub async fn insert_hold(cx: &mut WriteCx<'_>, new: &NewHold<'_>) -> Result<Hold> {
+/// Writes the row of a hold and its span, without span rows in the pool.
+async fn insert_row(cx: &mut WriteCx<'_>, new: &NewHold<'_>) -> Result<Hold> {
     let id = HoldId::from(cx.engine.ids.ulid());
     sqlx::query(
         "INSERT INTO hold (id, space, pool, pool_name, change_set, branch, created_by, \
-         expires_at, state) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'active')",
+         expires_at, state, holder) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'active', $9)",
     )
     .bind(id.uuid())
     .bind(cx.space.id)
@@ -148,6 +159,7 @@ pub async fn insert_hold(cx: &mut WriteCx<'_>, new: &NewHold<'_>) -> Result<Hold
     .bind(new.branch)
     .bind(cx.actor.subject.uuid())
     .bind(new.expires_at)
+    .bind(new.holder)
     .execute(&mut *cx.conn)
     .await
     .db()?;
@@ -162,7 +174,7 @@ pub async fn insert_hold(cx: &mut WriteCx<'_>, new: &NewHold<'_>) -> Result<Hold
     } else {
         format!("{}#{}", new.pool, new.name)
     };
-    let hold = Hold {
+    Ok(Hold {
         id,
         space: cx.space_name.clone(),
         pool,
@@ -171,7 +183,19 @@ pub async fn insert_hold(cx: &mut WriteCx<'_>, new: &NewHold<'_>) -> Result<Hold
         branch: new.branch.map(BranchId::from_uuid),
         expires_at: new.expires_at,
         state: HoldState::Active,
-    };
+    })
+}
+
+/// Writes a grace hold without span rows: the holder keeps its span, or
+/// the hold waits for the join of its branch.
+pub(crate) async fn insert_grace(cx: &mut WriteCx<'_>, new: &NewHold<'_>) -> Result<Hold> {
+    insert_row(cx, new).await
+}
+
+/// Writes a hold and the span rows of it on main.
+pub async fn insert_hold(cx: &mut WriteCx<'_>, new: &NewHold<'_>) -> Result<Hold> {
+    let hold = insert_row(cx, new).await?;
+    let id = hold.id;
     match new.int_span {
         Some((lower, upper)) => {
             let span = Span {
@@ -244,16 +268,19 @@ pub async fn end_hold(cx: &mut WriteCx<'_>, row: &HoldRow, to: HoldState) -> Res
 }
 
 /// Ends the active holds of a branch: `released` when it closes,
-/// `converted` when it joins. It returns the ended holds.
+/// `converted` when it joins. It returns the ended holds. At a join the
+/// grace holds of the branch stay for [`convert_for_join`].
 pub async fn end_branch_holds(
     cx: &mut WriteCx<'_>,
     branch: Uuid,
     to: HoldState,
 ) -> Result<Vec<Hold>> {
     let rows: Vec<HoldRow> = sqlx::query_as(select_hold!(
-        "WHERE h.branch = $1 AND h.state = 'active' ORDER BY h.id FOR UPDATE OF h"
+        "WHERE h.branch = $1 AND h.state = 'active' AND ($2 OR h.expires_at IS NULL) \
+         ORDER BY h.id FOR UPDATE OF h"
     ))
     .bind(branch)
+    .bind(to != HoldState::Converted)
     .fetch_all(&mut *cx.conn)
     .await
     .db()?;
@@ -270,6 +297,7 @@ pub async fn end_branch_holds(
 /// join transaction, on main, before the records.
 pub async fn convert_for_join(cx: &mut WriteCx<'_>, branch: &state::BranchRow) -> Result<()> {
     end_branch_holds(cx, branch.id, HoldState::Converted).await?;
+    join_graces(cx, branch).await?;
     let Some(change_set) = branch.change_set else {
         return Ok(());
     };
@@ -345,15 +373,138 @@ pub(crate) async fn branch_holds_at(
 }
 
 /// Turns a branch hold into a grace hold of main that ends at `until`.
-pub(crate) async fn to_grace(cx: &mut WriteCx<'_>, row: &HoldRow, until: Timestamp) -> Result<()> {
-    sqlx::query("UPDATE hold SET branch = $2, expires_at = $3 WHERE id = $1")
+pub(crate) async fn to_grace(
+    cx: &mut WriteCx<'_>,
+    row: &HoldRow,
+    until: Timestamp,
+    holder: Uuid,
+) -> Result<()> {
+    sqlx::query("UPDATE hold SET branch = $2, expires_at = $3, holder = $4 WHERE id = $1")
         .bind(row.id)
         .bind(cx.main)
         .bind(until)
+        .bind(holder)
         .execute(&mut *cx.conn)
         .await
         .db()?;
     Ok(())
+}
+
+/// How the packs of the space keep a holder of a pool during a grace.
+pub(crate) fn grace_keep(
+    cx: &WriteCx<'_>,
+    pool_kind: &WordName,
+    holder_kind: &WordName,
+) -> Option<GraceKeep> {
+    cx.engine
+        .packs
+        .of_space(&cx.space.packs)
+        .find_map(|pack| pack.grace_keep(pool_kind, holder_kind))
+}
+
+/// The kinds of the pool thing and of the holder of a hold.
+async fn kinds_of(cx: &mut WriteCx<'_>, row: &HoldRow) -> Result<Option<(WordName, WordName)>> {
+    let Some(holder) = row.holder else {
+        return Ok(None);
+    };
+    let pool = state::thing(cx.conn, row.pool).await.db()?;
+    let thing = state::thing(cx.conn, holder).await.db()?;
+    Ok(pool.zip(thing).and_then(|(p, t)| {
+        let pool_kind = p.kind.parse().ok()?;
+        let holder_kind = t.kind.parse().ok()?;
+        Some((pool_kind, holder_kind))
+    }))
+}
+
+/// The join step of the grace holds of a branch: each becomes a grace hold
+/// of main. A holder that its pack keeps keeps its span. Else the span of
+/// the holder on main goes to the hold, unless the branch holds it again;
+/// a hold with no span then ends.
+async fn join_graces(cx: &mut WriteCx<'_>, branch: &state::BranchRow) -> Result<()> {
+    let rows: Vec<HoldRow> = sqlx::query_as(select_hold!(
+        "WHERE h.branch = $1 AND h.state = 'active' AND h.expires_at IS NOT NULL \
+         ORDER BY h.id FOR UPDATE OF h"
+    ))
+    .bind(branch.id)
+    .fetch_all(&mut *cx.conn)
+    .await
+    .db()?;
+    for row in rows {
+        sqlx::query("UPDATE hold SET branch = $2 WHERE id = $1")
+            .bind(row.id)
+            .bind(cx.main)
+            .execute(&mut *cx.conn)
+            .await
+            .db()?;
+        let Some(holder) = row.holder else {
+            continue;
+        };
+        let kept = match kinds_of(cx, &row).await? {
+            Some((pool_kind, holder_kind)) => grace_keep(cx, &pool_kind, &holder_kind).is_some(),
+            None => false,
+        };
+        if kept {
+            continue;
+        }
+        let moved = sqlx::query(
+            "UPDATE pool_span m SET holder = NULL, hold = $6 \
+             WHERE m.space = $1 AND m.branch = $2 AND NOT m.deleted AND m.pool = $4 \
+               AND m.pool_name = $5 AND m.holder = $7 \
+               AND NOT EXISTS (SELECT 1 FROM pool_span b WHERE b.space = $1 AND b.branch = $3 \
+                 AND NOT b.deleted AND b.pool = $4 AND b.pool_name = $5 AND b.holder = $7 \
+                 AND b.span && m.span)",
+        )
+        .bind(cx.space.id)
+        .bind(cx.main)
+        .bind(branch.id)
+        .bind(row.pool)
+        .bind(&row.pool_name)
+        .bind(row.id)
+        .bind(holder)
+        .execute(&mut *cx.conn)
+        .await
+        .db()?;
+        if moved.rows_affected() == 0 {
+            end_hold(cx, &row, HoldState::Released).await?;
+        }
+    }
+    Ok(())
+}
+
+/// The reaper step of an ended grace hold: it retires the holder that its
+/// pack kept and that still has the values of the grace. True: retired.
+async fn retire_kept(cx: &mut WriteCx<'_>, row: &HoldRow) -> Result<bool> {
+    let (Some(holder), Some((pool_kind, holder_kind))) = (row.holder, kinds_of(cx, row).await?)
+    else {
+        return Ok(false);
+    };
+    let Some(keep) = grace_keep(cx, &pool_kind, &holder_kind) else {
+        return Ok(false);
+    };
+    let Some(thing) = state::thing(cx.conn, holder).await.db()? else {
+        return Ok(false);
+    };
+    if thing.state != "active" || thing.home_space != cx.space.id {
+        return Ok(false);
+    }
+    let Some(record) = state::record(cx.conn, cx.space.id, cx.main, holder)
+        .await
+        .db()?
+        .filter(|r| !r.deleted)
+    else {
+        return Ok(false);
+    };
+    let values: Values = serde_json::from_value(record.vals).map_err(Problem::internal)?;
+    if keep
+        .set
+        .iter()
+        .any(|(path, value)| values.get(path) != Some(value))
+    {
+        return Ok(false);
+    }
+    let id: ThingId = thing.id_text.parse().map_err(Problem::internal)?;
+    crate::commands::retire_thing(cx, &id).await?;
+    Ok(true)
 }
 
 /// The change set of a hold with its author.
@@ -622,6 +773,7 @@ impl Engine {
                         change_set: Some(body.change_set.uuid()),
                         branch: None,
                         expires_at: Some(expires_at),
+                        holder: None,
                     },
                 )
                 .await?;
@@ -761,7 +913,9 @@ impl Engine {
             let mut conn = self.pool.acquire().await.db()?;
             sqlx::query_scalar(
                 "SELECT DISTINCT s.name FROM hold h JOIN space s ON s.id = h.space \
-                 WHERE h.state = 'active' AND h.expires_at <= $1 ORDER BY s.name",
+                 WHERE h.state = 'active' AND h.expires_at <= $1 AND NOT EXISTS \
+                 (SELECT 1 FROM branch b WHERE b.id = h.branch AND NOT b.is_main) \
+                 ORDER BY s.name",
             )
             .bind(now)
             .fetch_all(&mut *conn)
@@ -777,8 +931,11 @@ impl Engine {
             count += self
                 .write(&actor, &space, &BranchSel::Main, false, |cx| {
                     Box::pin(async {
+                        // A grace hold of a branch waits for the join.
                         let rows: Vec<HoldRow> = sqlx::query_as(select_hold!(
                             "WHERE h.space = $1 AND h.state = 'active' AND h.expires_at <= $2 \
+                         AND NOT EXISTS (SELECT 1 FROM branch b WHERE b.id = h.branch \
+                         AND NOT b.is_main) \
                          ORDER BY h.id LIMIT $3 FOR UPDATE OF h SKIP LOCKED"
                         ))
                         .bind(cx.space.id)
@@ -794,6 +951,10 @@ impl Engine {
                             "span": hold.span, "change_set": hold.change_set});
                             cx.emit(EventType::HoldExpired, pool.as_ref(), None, payload)
                                 .await?;
+                            retire_kept(cx, row).await?;
+                        }
+                        if !cx.touched.is_empty() {
+                            rules_run::run(cx, &Impact::of(cx)).await?;
                         }
                         outbox(cx).await?;
                         Ok(rows.len() as u64)

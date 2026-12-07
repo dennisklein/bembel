@@ -615,7 +615,11 @@ pub(super) async fn retire(
 }
 
 /// Emits the event and takes the record away. On main the thing retires.
-async fn end_thing(cx: &mut WriteCx<'_>, current: &Current, event: EventType) -> Result<()> {
+pub(super) async fn end_thing(
+    cx: &mut WriteCx<'_>,
+    current: &Current,
+    event: EventType,
+) -> Result<()> {
     let seq = cx
         .emit(
             event,

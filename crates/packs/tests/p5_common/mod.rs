@@ -22,17 +22,18 @@ use serde_json::{Value, json};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-pub fn engine(pool: PgPool) -> Engine {
+pub fn engine(pool: PgPool, clock: Arc<FakeClock>) -> Engine {
     Engine::new(pool, Config::default(), bembel_packs::registry())
         .with_access(Arc::new(AllowAll))
         .with_rules(Arc::new(NoRules))
-        .with_clock(Arc::new(FakeClock::default()))
+        .with_clock(clock)
         .with_ids(Arc::new(SeededIds::new(5)))
 }
 
 /// A space with the words of one pack on main.
 pub struct Fixture {
     pub engine: Engine,
+    pub clock: Arc<FakeClock>,
     pub actor: Actor,
     pub name: SpaceName,
     pub space: SpaceRow,
@@ -62,8 +63,10 @@ impl Fixture {
             };
             state::put_word(&mut conn, &word).await.unwrap();
         }
+        let clock = Arc::new(FakeClock::default());
         Self {
-            engine: engine(pool),
+            engine: engine(pool, clock.clone()),
+            clock,
             actor: db::loose_session(),
             name: space.parse().unwrap(),
             space: row,

@@ -127,7 +127,7 @@ async fn free_branch_spans(
         let value = primitives::span_value(span.lower, span.upper);
         for row in holds::branch_holds_at(cx, span.pool, name, &value).await? {
             match grace {
-                Some(until) => holds::to_grace(cx, &row, until).await?,
+                Some(until) => holds::to_grace(cx, &row, until, holder.id.uuid()).await?,
                 None => {
                     holds::end_hold(cx, &row, HoldState::Released).await?;
                 }
@@ -228,6 +228,7 @@ pub(super) async fn allocate(
             change_set: None,
             branch: Some(cx.branch.id),
             expires_at: None,
+            holder: None,
         };
         hold_id = Some(holds::insert_hold(cx, &new).await?.id);
     }
@@ -278,8 +279,36 @@ pub(super) async fn allocate(
     .await
 }
 
+/// True when the main record of the holder has the value of the field that
+/// the branch releases: the span is a span of main.
+async fn held_on_main(
+    cx: &mut WriteCx<'_>,
+    holder: &Current,
+    link: &HolderField,
+    pool: &PoolTarget,
+) -> Result<bool> {
+    let row = state::record(cx.conn, cx.space.id, cx.main, holder.id.uuid())
+        .await
+        .db()?
+        .filter(|r| !r.deleted);
+    let Some(row) = row else {
+        return Ok(false);
+    };
+    let main: Values = serde_json::from_value(row.vals).map_err(Problem::internal)?;
+    let same = main.contains_key(&link.field)
+        && main.get(&link.field) == holder.state.values.get(&link.field);
+    let named = link
+        .pool_ref
+        .as_ref()
+        .is_none_or(|r| names_pool(&main, r, pool));
+    Ok(same && named)
+}
+
 /// `pool.release`: the holder gives its span back. A `grace` keeps the span
-/// as a hold of main for that time.
+/// as a hold of main for that time. A holder that its pack keeps during the
+/// grace (an address) takes the values of the grace and keeps its span; the
+/// reaper retires it when the grace ends. On a branch, the grace of a span
+/// of main waits in a hold of the branch for the join.
 pub(super) async fn release(
     cx: &mut WriteCx<'_>,
     run: &Batch,
@@ -311,20 +340,39 @@ pub(super) async fn release(
             format!("the holder has no span of the pool {}", pool.text()),
         ));
     };
-    let grace = match &c.grace {
-        Some(text) => {
-            let delta = parse_iso_duration(text)
+    let keep = if pool.pack {
+        holds::grace_keep(cx, &pool.kind, &holder.kind.name)
+    } else {
+        None
+    };
+    if let Some(keep) = &keep
+        && keep
+            .set
+            .iter()
+            .all(|(path, value)| values.get(path) == Some(value))
+    {
+        return Err(Problem::validation(
+            format!("{pointer}/holder"),
+            format!(
+                "the holder released its span of the pool {} and waits for the end of the grace",
+                pool.text()
+            ),
+        ));
+    }
+    let delta = match &c.grace {
+        Some(text) => Some(
+            parse_iso_duration(text)
                 .filter(|d| *d > chrono::TimeDelta::zero() && *d <= holds::MAX_LIFE)
                 .ok_or_else(|| {
                     Problem::validation(
                         format!("{pointer}/grace"),
                         "a grace is an ISO 8601 duration such as P7D, at most P90D",
                     )
-                })?;
-            Some(cx.engine.clock.now() + delta)
-        }
-        None => None,
+                })?,
+        ),
+        None => keep.as_ref().map(|k| k.default),
     };
+    let grace = delta.map(|d| cx.engine.clock.now() + d);
     let span_value = if pool.pack {
         values.get(&link.field).cloned().unwrap_or(Value::Null)
     } else {
@@ -342,6 +390,49 @@ pub(super) async fn release(
         .on_main()
         .then(|| primitives::parse_span(&span_value))
         .flatten();
+    if let (Some(keep), Some(until)) = (&keep, grace) {
+        let set = patch::check_set(cx.words, &fields, &keep.set, pointer)?;
+        let after = patch::apply(&holder.state, &Edit::set(&set), &fields, pointer)?;
+        let payload = json!({
+            "pool": pool.text(),
+            "holder": holder.id,
+            "span": span_value,
+            "grace_until": until,
+            "set": set,
+        });
+        let seq = cx
+            .emit(EventType::PoolReleased, Some(&holder.id), None, payload)
+            .await?;
+        store(
+            cx,
+            &holder.id,
+            &holder.kind,
+            holder.is_home,
+            Some(&holder.state),
+            &after,
+            seq,
+        )
+        .await?;
+        let new = NewHold {
+            pool: &pool.id,
+            pool_kind: &pool.kind,
+            name: &pool.name,
+            span: span_value,
+            int_span: None,
+            change_set: None,
+            branch: Some(cx.branch.id),
+            expires_at: Some(until),
+            holder: Some(holder.id.uuid()),
+        };
+        holds::insert_grace(cx, &new).await?;
+        return Ok(());
+    }
+    let pending = match grace {
+        Some(until) if !cx.on_main() && held_on_main(cx, &holder, &link, &pool).await? => {
+            Some(until)
+        }
+        _ => None,
+    };
     if !pool.pack {
         free_branch_spans(cx, &holder, &pool.name, grace).await?;
     }
@@ -384,8 +475,23 @@ pub(super) async fn release(
             change_set: None,
             branch: Some(cx.main),
             expires_at: Some(until),
+            holder: Some(holder.id.uuid()),
         };
         holds::insert_hold(cx, &new).await?;
+    } else if let Some(until) = pending {
+        // The join gives the span of main to this hold.
+        let new = NewHold {
+            pool: &pool.id,
+            pool_kind: &pool.kind,
+            name: &pool.name,
+            span: span_value,
+            int_span: None,
+            change_set: None,
+            branch: Some(cx.branch.id),
+            expires_at: Some(until),
+            holder: Some(holder.id.uuid()),
+        };
+        holds::insert_grace(cx, &new).await?;
     }
     Ok(())
 }

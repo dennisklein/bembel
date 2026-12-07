@@ -9,7 +9,7 @@ use bembel_core::record::Finding;
 use bembel_core::word::Declaration;
 use bembel_core::{Code, FieldType, Problem, Result};
 use bembel_engine::export::ExportSource;
-use bembel_engine::pack::{HoldChange, PoolRequest, RecordChange};
+use bembel_engine::pack::{GraceKeep, HoldChange, PoolRequest, RecordChange};
 use bembel_engine::{Pack, WriteCx};
 use bembel_rules::FunctionDef;
 use bembel_store::Conn;
@@ -120,6 +120,19 @@ impl Pack for Network {
         request: &PoolRequest<'_>,
     ) -> Result<Option<Value>> {
         pools::choose(cx, request).await
+    }
+
+    fn grace_keep(&self, pool_kind: &WordName, holder_kind: &WordName) -> Option<GraceKeep> {
+        // A released address stays `deprecated` for the grace time.
+        if pool_kind.to_string() != "network/prefix" || holder_kind.to_string() != "network/address"
+        {
+            return None;
+        }
+        let status: FieldPath = "network/address.status".parse().ok()?;
+        Some(GraceKeep {
+            set: [(status, Value::from("deprecated"))].into_iter().collect(),
+            default: chrono::TimeDelta::days(7),
+        })
     }
 
     async fn project_hold(&self, cx: &mut WriteCx<'_>, change: &HoldChange<'_>) -> Result<bool> {
