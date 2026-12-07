@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use bembel_core::id::{FieldPath, WordName};
 use bembel_core::{SpaceName, Values};
 use serde::Deserialize;
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use crate::command_file::{Allocation, CommandFile, Ends, FORMAT, Item, KeyRef, RowProblem};
 
@@ -70,6 +70,9 @@ pub enum ValueType {
     Integer,
     Number,
     Boolean,
+    /// A number with a unit: `2.5 m`, or `2.5` with the `unit` of the
+    /// column.
+    Quantity,
 }
 
 /// What a column gives.
@@ -90,6 +93,10 @@ pub struct ColumnSpec {
     pub from: Option<String>,
     #[serde(default, rename = "type")]
     pub value_type: Option<ValueType>,
+    /// The unit of a `quantity` value without its own unit, for example
+    /// `m`.
+    #[serde(default)]
+    pub unit: Option<String>,
     /// The pool of a position: `<ref field>#<pool>`. Default for a field
     /// `position`: `<kind>.rack#<face>`.
     #[serde(default)]
@@ -113,6 +120,7 @@ impl From<ColumnForm> for ColumnSpec {
                 lookup: Vec::new(),
                 from: None,
                 value_type: None,
+                unit: None,
                 allocate: None,
             },
         }
@@ -243,8 +251,22 @@ fn lookup_file<'a>(
     }
 }
 
-fn typed(value: &str, value_type: ValueType) -> Result<Value, String> {
+fn typed(value: &str, value_type: ValueType, unit: Option<&str>) -> Result<Value, String> {
     match value_type {
+        ValueType::Quantity => {
+            let end = value
+                .find(|c: char| !(c.is_ascii_digit() || c == '.' || c == '-'))
+                .unwrap_or(value.len());
+            let (number, own) = (&value[..end], value[end..].trim());
+            if number.parse::<f64>().is_err() {
+                return Err(format!("{value:?} is not a number with a unit"));
+            }
+            match (own, unit) {
+                ("", None) => Err(format!("{value:?} has no unit; give `unit` in the map")),
+                ("", Some(unit)) => Ok(json!({"value": number, "unit": unit})),
+                (own, _) => Ok(json!({"value": number, "unit": own})),
+            }
+        }
         ValueType::Text => Ok(Value::String(value.to_owned())),
         ValueType::Integer => value
             .parse::<i64>()
@@ -324,6 +346,8 @@ pub fn convert(
     let mut problems = Vec::new();
     // The key value of each row, by file and lookup value.
     let mut index: BTreeMap<&str, BTreeMap<Vec<String>, String>> = BTreeMap::new();
+    // The height of each row with a height, by key value.
+    let mut heights: BTreeMap<String, i64> = BTreeMap::new();
     let order = order(map);
     for (place, name) in order.iter().enumerate() {
         let Some(bytes) = files.get(*name) else {
@@ -416,6 +440,10 @@ pub fn convert(
                             }
                         }
                     }
+                    rack_units(&mut item, &heights);
+                    if let Some(height) = field_value(&item.set, "height").and_then(Value::as_i64) {
+                        heights.insert(item.key.clone(), height);
+                    }
                     if rows.insert(lookup_value(&names), key_value).is_some() {
                         problems.push(RowProblem {
                             origin: item.origin,
@@ -453,6 +481,38 @@ pub fn convert(
         },
         problems,
     })
+}
+
+fn field_value<'a>(set: &'a Values, field: &str) -> Option<&'a Value> {
+    set.iter().find(|(p, _)| p.field == field).map(|(_, v)| v)
+}
+
+/// Turns a position in a rack pool into the units `{from, to, face}` of
+/// the pool. The height comes from the row or from the row of its `type`;
+/// without one the device takes one unit.
+fn rack_units(item: &mut Item, heights: &BTreeMap<String, i64>) {
+    let of_type = item
+        .refs
+        .iter()
+        .find(|(p, _)| p.field == "type")
+        .and_then(|(_, r)| match r {
+            KeyRef::Same(key) => heights.get(key).copied(),
+            KeyRef::Named { .. } => None,
+        });
+    let height = field_value(&item.set, "height")
+        .and_then(Value::as_i64)
+        .or(of_type)
+        .unwrap_or(1)
+        .max(1);
+    for allocation in &mut item.allocate {
+        let face = match allocation.pool.rsplit_once(".rack#") {
+            Some((_, face @ ("front" | "rear"))) => face.to_owned(),
+            _ => continue,
+        };
+        if let Some(from) = allocation.span.as_i64() {
+            allocation.span = json!({"from": from, "to": from + height - 1, "face": face});
+        }
+    }
 }
 
 type Spec<'a> = (
@@ -512,8 +572,12 @@ fn row_item<'a>(
         } else {
             ValueType::Text
         };
-        let value = typed(value, spec.value_type.unwrap_or(default))
-            .map_err(|e| format!("{header}: {e}"))?;
+        let value = typed(
+            value,
+            spec.value_type.unwrap_or(default),
+            spec.unit.as_deref(),
+        )
+        .map_err(|e| format!("{header}: {e}"))?;
         let pool = match &spec.allocate {
             Some(pool) => Some(pool.clone()),
             None if spec.field.field == "position" => {
@@ -558,12 +622,28 @@ mod tests {
 
     #[test]
     fn values_are_typed() {
-        assert_eq!(typed("42", ValueType::Integer).unwrap(), Value::from(42));
-        assert!(typed("4x", ValueType::Integer).is_err());
-        assert_eq!(typed("yes", ValueType::Boolean).unwrap(), Value::Bool(true));
         assert_eq!(
-            typed("2.5", ValueType::Number).unwrap(),
+            typed("42", ValueType::Integer, None).unwrap(),
+            Value::from(42)
+        );
+        assert!(typed("4x", ValueType::Integer, None).is_err());
+        assert_eq!(
+            typed("yes", ValueType::Boolean, None).unwrap(),
+            Value::Bool(true)
+        );
+        assert_eq!(
+            typed("2.5", ValueType::Number, None).unwrap(),
             serde_json::json!(2.5)
         );
+        assert_eq!(
+            typed("2.5", ValueType::Quantity, Some("m")).unwrap(),
+            json!({"value": "2.5", "unit": "m"})
+        );
+        assert_eq!(
+            typed("25 Gbit/s", ValueType::Quantity, Some("m")).unwrap(),
+            json!({"value": "25", "unit": "Gbit/s"})
+        );
+        assert!(typed("2.5", ValueType::Quantity, None).is_err());
+        assert!(typed("m", ValueType::Quantity, Some("m")).is_err());
     }
 }

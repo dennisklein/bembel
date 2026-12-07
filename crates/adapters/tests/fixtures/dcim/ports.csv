@@ -1,4 +1,4 @@
 Id,Site,Room,Device,Name,Media,Speed
-51,site-a,hall-1,cn-017,eno1,copper,25G
-52,site-a,hall-1,sw-01,swp1,copper,25G
-53,site-a,hall-1,cn-018,eno1,copper,25G
+51,site-a,hall-1,cn-017,eno1,25gbase-x-sfp28,25
+52,site-a,hall-1,sw-01,swp1,25gbase-x-sfp28,25
+53,site-a,hall-1,cn-018,eno1,25gbase-x-sfp28,25

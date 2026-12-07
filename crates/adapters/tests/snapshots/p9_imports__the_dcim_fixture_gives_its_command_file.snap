@@ -80,7 +80,11 @@ expression: "report(&[&out.file], &out.problems)"
       "allocate": [
         {
           "pool": "physical/device.rack#front",
-          "span": 10,
+          "span": {
+            "from": 10,
+            "to": 13,
+            "face": "front"
+          },
           "field": "physical/device.position"
         }
       ]
@@ -101,7 +105,11 @@ expression: "report(&[&out.file], &out.problems)"
       "allocate": [
         {
           "pool": "physical/device.rack#rear",
-          "span": 42,
+          "span": {
+            "from": 42,
+            "to": 42,
+            "face": "rear"
+          },
           "field": "physical/device.position"
         }
       ]
@@ -123,9 +131,12 @@ expression: "report(&[&out.file], &out.problems)"
       "kind": "physical/port",
       "key": "dcim:ports.csv:51",
       "set": {
-        "physical/port.media": "copper",
+        "physical/port.media": "25gbase-x-sfp28",
         "physical/port.name": "eno1",
-        "physical/port.speed": "25G"
+        "physical/port.speed": {
+          "value": "25",
+          "unit": "Gbit/s"
+        }
       },
       "refs": {
         "physical/port.device": "dcim:devices.csv:41"
@@ -136,9 +147,12 @@ expression: "report(&[&out.file], &out.problems)"
       "kind": "physical/port",
       "key": "dcim:ports.csv:52",
       "set": {
-        "physical/port.media": "copper",
+        "physical/port.media": "25gbase-x-sfp28",
         "physical/port.name": "swp1",
-        "physical/port.speed": "25G"
+        "physical/port.speed": {
+          "value": "25",
+          "unit": "Gbit/s"
+        }
       },
       "refs": {
         "physical/port.device": "dcim:devices.csv:42"
@@ -150,7 +164,10 @@ expression: "report(&[&out.file], &out.problems)"
       "key": "dcim:cables.csv:61",
       "set": {
         "physical/cable.label": "C-0001",
-        "physical/cable.length": 2.5,
+        "physical/cable.length": {
+          "value": "2.5",
+          "unit": "m"
+        },
         "physical/cable.media": "dac"
       },
       "ends": {

@@ -42,7 +42,7 @@ ports.csv:
     Device: {field: physical/port.device, lookup: [Site, Room, Device], from: devices.csv}
     Name: physical/port.name
     Media: physical/port.media
-    Speed: physical/port.speed
+    Speed: {field: physical/port.speed, type: quantity, unit: Gbit/s}
 cables.csv:
   kind: physical/cable
   key: {name: dcim-ref, column: Id}
@@ -51,5 +51,5 @@ cables.csv:
     A Port: {field: physical/cable.a, lookup: [A Device, A Port], from: ports.csv}
     B Port: {field: physical/cable.b, lookup: [B Device, B Port], from: ports.csv}
     Media: physical/cable.media
-    Length: {field: physical/cable.length, type: number}
+    Length: {field: physical/cable.length, type: quantity, unit: m}
     Label: physical/cable.label
