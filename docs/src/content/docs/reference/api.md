@@ -108,8 +108,8 @@ Word changes are commands: `word.put`, `word.deprecate`, `word.retire`, `word.pu
 | `screens.share` † | `POST /v1/screens/{name}/share` | `team` | Team default | own, member of the team | required |
 | `queries.list` | `GET /v1/queries` | `space` | Own and team queries | own | none |
 | `queries.get` | `GET /v1/queries/{name}` | `revision`, `space` | Query | own, or `space.read` (team) | none |
-| `queries.put` | `PUT /v1/queries/{name}` | Declaration, `If-Match` | Query, new revision | own; team queries: `branch.write`, † | required |
-| `queries.delete` | `DELETE /v1/queries/{name}` | `space` | — | own; team queries: `branch.write`, † | none |
+| `queries.put` | `PUT /v1/queries/{name}` | Declaration, `If-Match` | Query, new revision | own; team queries: member of the team with `branch.write`, † | required |
+| `queries.delete` | `DELETE /v1/queries/{name}` | `space` | — | own; team queries: member of the team with `branch.write`, † | none |
 | `queries.run` | `POST /v1/queries/{name}/run` | `revision`, `space`, `context`, `as_of`, `as_of_seq`, `params`, `count`, page | Page of records | own, or `space.read` (team); `space.read` for the records | none |
 | `requests.create` | `POST /v1/requests` | `title`, `wish`, `case` | Request | own | required |
 | `requests.list` | `GET /v1/requests` | `state`, page | Page | own | none |

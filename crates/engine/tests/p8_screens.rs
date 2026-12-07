@@ -258,8 +258,23 @@ async fn saved_queries_keep_their_revisions(pool: PgPool) {
         (fleet.reach, fleet.team.as_deref()),
         (Reach::Team, Some("infra"))
     );
+    // Only a member of the team changes its query.
+    let outsider = s.subject(SubjectKind::Person, "bob", None).await;
+    let problem = s
+        .engine
+        .query_put(&outsider, "fleet", &team, Some("\"1\""))
+        .await
+        .unwrap_err();
+    assert!(problem.is(Code::PermissionDenied), "{problem:?}");
+    let problem = s
+        .engine
+        .query_delete(&outsider, "fleet", None)
+        .await
+        .unwrap_err();
+    assert!(problem.is(Code::PermissionDenied), "{problem:?}");
     let mut conn = s.pool.acquire().await.unwrap();
-    db::team(&mut conn, "ops").await;
+    let ops = db::team(&mut conn, "ops").await;
+    db::join_team(&mut conn, s.person, &ops).await;
     let other = query("team", json!({"team": "ops", "query": "fleet"}));
     let problem = s
         .engine

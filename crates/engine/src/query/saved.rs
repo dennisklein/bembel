@@ -284,6 +284,23 @@ impl Engine {
         Ok(())
     }
 
+    /// Refuses a change of a team query by a person outside its team.
+    async fn check_team_member(conn: &mut Conn, actor: &Actor, team: Uuid) -> Result<()> {
+        let person = Self::owner_person(actor)?;
+        let member: Option<bool> =
+            sqlx::query_scalar("SELECT true FROM subject_team WHERE subject = $1 AND team = $2")
+                .bind(person.uuid())
+                .bind(team)
+                .fetch_optional(&mut *conn)
+                .await
+                .db()?;
+        match member {
+            Some(_) => Ok(()),
+            None => Err(Problem::new(Code::PermissionDenied)
+                .detail("only a member of the team changes a team query")),
+        }
+    }
+
     /// `queries.list`: own queries and the team queries of readable
     /// spaces, newest revisions, without deleted ones.
     pub async fn queries_list(
@@ -497,6 +514,7 @@ impl Engine {
                     .await
                     .db()?
                     .ok_or_else(|| Problem::validation("/team", format!("no team {handle}")))?;
+                Self::check_team_member(conn, actor, team.id).await?;
                 (team.id, "team")
             }
         };
@@ -585,6 +603,7 @@ impl Engine {
         if row.owner_kind == "team" {
             let space: SpaceName = row.space_name.parse().map_err(Problem::internal)?;
             self.check_team_change(conn, actor, &space).await?;
+            Self::check_team_member(conn, actor, row.owner).await?;
         }
         sqlx::query("UPDATE saved_query SET deleted = true WHERE id = $1")
             .bind(row.id)
