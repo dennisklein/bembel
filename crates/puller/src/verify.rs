@@ -7,7 +7,8 @@ use std::io::Read as _;
 
 use bembel_core::SpaceName;
 use bembel_core::dto::exports::{Manifest, TargetKind, TargetName};
-use ed25519_dalek::{Signature, Verifier as _, VerifyingKey};
+pub use ed25519_dalek::VerifyingKey;
+use ed25519_dalek::{Signature, Verifier as _};
 use sha2::{Digest as _, Sha256};
 
 /// The files of a bundle, by path.
