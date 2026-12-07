@@ -138,7 +138,7 @@ Durations use the form `50ms`, `15s`, `5m`, `30d`. A key that ends in `_file` na
 | `auth.discovery_url` | none | The URL of the discovery document. Default: from the issuer. |
 | `auth.allow_http_issuer` | `false` | Allows an `http` issuer, for a local run only. |
 | `auth.groups_claim` | `groups` | The claim with the OIDC groups of a person. |
-| `auth.person_token_max_idle` | `30d` | A personal token that is not used for this time stops working. |
+| `auth.person_token_max_idle` | `30d` | Personal and agent tokens stop working when their person did not log in for this time. |
 | `auth.trusted_issuers` | none | Issuers whose JWTs authenticate services. Each entry has `issuer`, `audience`, `discovery_url` and `subjects` (`pattern`, `service`). |
 | `credentials` | none | Named outbound credentials: `<name>: {file, allowed_hosts, spaces}`. See [operations](/bembel/design/operations/#credentials). |
 | `secret_ref_schemes` | `[vault, k8s]` | The URI schemes that a `secret-ref` field accepts. |

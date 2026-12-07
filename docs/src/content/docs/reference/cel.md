@@ -2,10 +2,10 @@
 title: CEL
 description: The supported CEL features and the Bembel functions.
 sidebar:
-  order: 5
+  order: 3
 ---
 
-Rules, filters and computed fields use CEL. See [rules](/bembel/design/rules/) for the checker, the snapshot, the cost limits and the relation functions.
+Rules, filters and computed fields use CEL. See [rules](/bembel/design/rules/) for the checker, the variables, the rule snapshot and the cost limits.
 
 ## Supported features
 
@@ -20,6 +20,23 @@ Rules, filters and computed fields use CEL. See [rules](/bembel/design/rules/) f
 | Optional values (`?.`, `optional.of`) | No |
 | CEL extension libraries (strings, math, sets, encoders) | No. Bembel functions replace the parts that rules need. |
 | CEL type checker | No. The Bembel checker replaces it. |
+
+## Relation functions
+
+A relation function reads other records of the [rule snapshot](/bembel/design/rules/#rule-snapshot). The checker uses the maximum size of a list result for the static cost.
+
+| Function | Returns | Max size |
+|---|---|---|
+| `ref(r, 'alias.field')` | The record that a `ref` field points to, or `null` | 1 |
+| `parent(r)` | The parent record, or `null` | 1 |
+| `ancestors(r)` | Parent, grandparent, … | 32 |
+| `children(r, 'team/kind')` | Child records of that kind | 1000 |
+| `backrefs(r, 'alias.field')` | Records whose `ref` field points to `r` | 1000 |
+| `edges(r, 'team/kind')` | Edge records at end `r` | 1000 |
+| `peer(edge, r)` | The other end of an edge | 1 |
+| `members(group)` | Member records | 1000 |
+| `groups(r)` | Group records of `r` | 1000 |
+| `find('space:team/kind', 'alias.field', value)` | Records with that value in a key or a unique field | 100 |
 
 ## Value, string and window functions
 

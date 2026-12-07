@@ -2,7 +2,7 @@
 title: API
 description: Each operation of the contract with method, path, input, output, access and idempotency key, and the problem codes.
 sidebar:
-  order: 2
+  order: 1
 ---
 
 This page lists each operation of the contract. The server serves the full OpenAPI 3.1 document at `/v1/openapi.json`. The [contract](/bembel/design/contract/) gives the rules, and the [CLI](/bembel/reference/cli/) calls the operations from a shell.
