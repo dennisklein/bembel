@@ -104,6 +104,12 @@ async fn browser_login_round_trip(pool: PgPool) {
     assert_eq!(me.body["auth"], "browser-session");
     assert_eq!(me.body["teams"][0]["handle"], "infra");
     let csrf = me.body["csrf"].as_str().unwrap().to_owned();
+    // The session answer has both ends and the idle time; the UI links
+    // are empty without settings.
+    assert_eq!(me.body["session"]["idle_timeout"], "PT8H", "{:?}", me.body);
+    assert!(me.body["session"]["expires_at"].is_string());
+    assert!(me.body["session"]["idle_expires_at"].is_string());
+    assert_eq!(me.body["ui"]["help_url"], "");
     // The owner team gives owner rights in its space.
     let browser = Cred::Browser {
         secret: secret.clone(),

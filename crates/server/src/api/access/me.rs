@@ -1,10 +1,12 @@
 //! `me.*` and `agents.*`.
 
 use bembel_core::dto::access::{
-    Agent, AgentCreate, AgentList, AgentPath, Me, Permissions, PermissionsQuery,
+    Agent, AgentCreate, AgentList, AgentPath, Me, Permissions, PermissionsQuery, SessionInfo,
+    UiLinks,
 };
 use bembel_core::id::{from_uuid, is_short_name};
 use bembel_core::space::Team;
+use bembel_core::time::format_iso_duration;
 use bembel_core::{Actor, Code, Permission, Problem, Result, SubjectId, SubjectKind};
 use bembel_store::DbResultExt;
 use uuid::Uuid;
@@ -44,7 +46,7 @@ pub async fn get(call: Call) -> Result<Answer> {
     .await
     .db()?;
     let grants = grants_of(&mut conn, holder).await?;
-    let (mut csrf, mut session_ends_at) = (None, None);
+    let (mut csrf, mut session) = (None, None);
     if actor.auth.is_session()
         && let Some(secret) = cookie(&call.headers, SESSION_COOKIE)
     {
@@ -53,10 +55,15 @@ pub async fn get(call: Call) -> Result<Answer> {
             .db()?;
         if let Some(row) = row {
             csrf = Some(row.csrf);
-            session_ends_at = Some(row.idle_end.min(row.total_end));
+            session = Some(SessionInfo {
+                expires_at: row.total_end,
+                idle_expires_at: row.idle_end,
+                idle_timeout: format_iso_duration(crate::auth::session::IDLE),
+            });
         }
     }
     let scopes = actor.scopes.iter().copied().collect();
+    let ui = &call.state.config().ui;
     Answer::json(&Me {
         subject: subject.info()?,
         acts_for,
@@ -74,7 +81,12 @@ pub async fn get(call: Call) -> Result<Answer> {
         scopes,
         spaces: actor.spaces.clone(),
         csrf,
-        session_ends_at,
+        session,
+        ui: UiLinks {
+            help_url: ui.help_url.clone(),
+            accessibility_statement_url: ui.accessibility_statement_url.clone(),
+            feedback_url: ui.feedback_url.clone(),
+        },
     })
 }
 

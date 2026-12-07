@@ -12335,13 +12335,25 @@ expression: document
             ],
             "description": "The value of the header `X-Bembel-Csrf` for writes of a session."
           },
-          "session_ends_at": {
-            "type": [
-              "string",
-              "null"
+          "session": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SessionInfo"
+              },
+              {
+                "type": "null"
+              }
             ],
-            "format": "date-time",
-            "description": "The end of the session: the earlier of the idle end and the total\nend."
+            "description": "The ends of the browser session."
+          },
+          "ui": {
+            "$ref": "#/components/schemas/UiLinks",
+            "description": "The links of the web UI, from the `ui` settings.",
+            "default": {
+              "help_url": "",
+              "accessibility_statement_url": "",
+              "feedback_url": ""
+            }
           }
         },
         "required": [
@@ -12350,7 +12362,8 @@ expression: document
           "grants",
           "auth",
           "scopes",
-          "spaces"
+          "spaces",
+          "ui"
         ],
         "description": "The answer of `me.get`."
       },
@@ -15162,6 +15175,31 @@ expression: document
         ],
         "description": "The body of `services.create`."
       },
+      "SessionInfo": {
+        "type": "object",
+        "properties": {
+          "expires_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "The end of the session."
+          },
+          "idle_expires_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "The end when no call comes."
+          },
+          "idle_timeout": {
+            "type": "string",
+            "description": "The time without a call that ends the session: an ISO 8601\nduration."
+          }
+        },
+        "required": [
+          "expires_at",
+          "idle_expires_at",
+          "idle_timeout"
+        ],
+        "description": "The ends of a browser session."
+      },
       "ShareScreen": {
         "type": "object",
         "additionalProperties": false,
@@ -16152,6 +16190,29 @@ expression: document
           "manual"
         ],
         "description": "What starts a build."
+      },
+      "UiLinks": {
+        "type": "object",
+        "properties": {
+          "help_url": {
+            "type": "string",
+            "default": ""
+          },
+          "accessibility_statement_url": {
+            "type": "string",
+            "default": ""
+          },
+          "feedback_url": {
+            "type": "string",
+            "default": ""
+          }
+        },
+        "required": [
+          "help_url",
+          "accessibility_statement_url",
+          "feedback_url"
+        ],
+        "description": "The links of the web UI. An empty text means no link."
       },
       "UniqueScope": {
         "type": "string",

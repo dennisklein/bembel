@@ -166,7 +166,7 @@ Webhooks come after the first release.
 
 | Operation | Method and path | Input | Output | Access | Key |
 |---|---|---|---|---|---|
-| `me.get` | `GET /v1/me` | — | Subject, teams, grants, CSRF value | own | none |
+| `me.get` | `GET /v1/me` | — | Subject, teams, grants, CSRF value, the ends of the session (`session`), the links of the UI (`ui`) | own | none |
 | `me.permissions` | `GET /v1/me/permissions` | `space` | Permissions | own | none |
 | `teams.list` | `GET /v1/teams` | — | Teams | own | none |
 | `teams.create` † | `POST /v1/teams` | `handle`, `oidc_group`, `title` | Team, with its subject `id` (`team:<ULID>`) | `landscape.admin` | required |

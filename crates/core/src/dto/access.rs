@@ -43,10 +43,35 @@ pub struct Me {
     /// The value of the header `X-Bembel-Csrf` for writes of a session.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub csrf: Option<String>,
-    /// The end of the session: the earlier of the idle end and the total
-    /// end.
+    /// The ends of the browser session.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub session_ends_at: Option<Timestamp>,
+    pub session: Option<SessionInfo>,
+    /// The links of the web UI, from the `ui` settings.
+    #[serde(default)]
+    pub ui: UiLinks,
+}
+
+/// The ends of a browser session.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct SessionInfo {
+    /// The end of the session.
+    pub expires_at: Timestamp,
+    /// The end when no call comes.
+    pub idle_expires_at: Timestamp,
+    /// The time without a call that ends the session: an ISO 8601
+    /// duration.
+    pub idle_timeout: String,
+}
+
+/// The links of the web UI. An empty text means no link.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct UiLinks {
+    #[serde(default)]
+    pub help_url: String,
+    #[serde(default)]
+    pub accessibility_statement_url: String,
+    #[serde(default)]
+    pub feedback_url: String,
 }
 
 /// The query of `me.permissions`.
