@@ -714,6 +714,98 @@ message: 'Bad.'
     assert!(rules_run::stop_problem(&delta).is_none());
 }
 
+/// A stored rule can fail its check after an upgrade of the engine. It
+/// does not run; each record of its kind gets a finding. A `stop` rule
+/// fails closed: each change of such a record on main stops.
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_stored_rule_that_fails_its_check_fails_closed(pool: PgPool) {
+    const BROKEN: &str = "
+word: rule
+name: config/broken
+description: Calls a function that the engine does not know.
+on: config/host
+check: nosuch(self)
+level: stop
+message: 'Broken.'
+";
+    const VAGUE: &str = "
+word: rule
+name: config/vague
+description: Calls a function that the engine does not know.
+on: config/host
+check: nosuch(self)
+level: info
+message: 'Vague.'
+";
+    let s = setup(pool.clone(), Config::default(), &[BROKEN, VAGUE]).await;
+    let (host, delta) = s
+        .engine
+        .write(&s.actor, &s.space, &BranchSel::Main, false, |cx| {
+            Box::pin(async {
+                let host = put(
+                    cx,
+                    "config/host",
+                    None,
+                    json!({"config/host.fqdn": "a.example.org"}),
+                )
+                .await;
+                Ok((host, rules_run::run(cx, &Impact::of(cx)).await?))
+            })
+        })
+        .await
+        .unwrap();
+    let levels: Vec<(&str, Level)> = delta
+        .added
+        .iter()
+        .map(|f| (f.rule.as_str(), f.level))
+        .collect();
+    assert_eq!(
+        levels,
+        [
+            ("config/broken@1", Level::Stop),
+            ("config/vague@1", Level::Warning)
+        ],
+        "{delta:?}"
+    );
+    assert!(
+        delta.added[0]
+            .message
+            .starts_with("the rule does not pass its check, so it does not run: "),
+        "{delta:?}"
+    );
+    assert!(rules_run::stop_problem(&delta).is_some());
+    assert_eq!(
+        finding_rows(&pool, &host).await,
+        [
+            ("config/broken@1".to_owned(), "stop".to_owned()),
+            ("config/vague@1".to_owned(), "warning".to_owned())
+        ]
+    );
+
+    // The next change of the record stops too, though main has the
+    // finding.
+    let again = s
+        .engine
+        .write(&s.actor, &s.space, &BranchSel::Main, false, |cx| {
+            Box::pin(async {
+                put(
+                    cx,
+                    "config/host",
+                    Some(&host),
+                    json!({"config/host.fqdn": "b.example.org"}),
+                )
+                .await;
+                rules_run::run(cx, &Impact::of(cx)).await
+            })
+        })
+        .await
+        .unwrap();
+    let stop = rules_run::stop_problem(&again).unwrap();
+    assert!(stop.is(Code::RuleStop));
+    assert!(stop.detail.unwrap_or_default().contains("config/broken@1"));
+    assert!(again.added.iter().all(|f| f.rule != "config/vague@1"));
+}
+
 #[sqlx::test(migrator = "MIGRATOR")]
 async fn the_full_run_checks_all_records(pool: PgPool) {
     let s = setup(pool.clone(), Config::default(), &[]).await;

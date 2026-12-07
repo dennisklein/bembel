@@ -65,6 +65,46 @@ impl Rule {
     }
 }
 
+/// A stored rule that does not pass its check when a run starts, for
+/// example after an upgrade of the engine. It does not run; each record
+/// that it runs for gets a finding under its key. See
+/// `design/rules#levels`.
+#[derive(Debug, Clone)]
+pub(crate) struct Broken {
+    /// `team/name@release`: the rule of its findings.
+    pub key: String,
+    /// The kinds whose records the rule runs for.
+    pub kinds: BTreeSet<WordName>,
+    /// `stop` for a rule at level `stop` that acts at `stop` here; it
+    /// fails closed. Else `warning`.
+    pub level: Level,
+    /// Why the check refuses the rule.
+    pub reason: String,
+}
+
+impl Broken {
+    pub fn applies_to(&self, record: &Record) -> bool {
+        self.kinds.contains(&record.kind)
+    }
+
+    /// The text of its findings.
+    pub fn message(&self) -> String {
+        format!(
+            "the rule does not pass its check, so it does not run: {}",
+            self.reason
+        )
+    }
+}
+
+/// The rules of a space for a run.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Rules {
+    /// The rules that pass their check and run.
+    pub run: Vec<Rule>,
+    /// The rules that do not pass their check.
+    pub broken: Vec<Broken>,
+}
+
 /// One profile, checked.
 #[derive(Debug, Clone)]
 pub(crate) struct Profile {
@@ -175,30 +215,42 @@ pub(crate) fn rule(
     })
 }
 
-/// The rules of the space that run: all rule words but retired ones.
-/// `overlay`: the words that the branch changed. A rule that fails its
-/// check does not run; its declaration check refused it before.
+/// The rules of the space: all rule words but retired ones. `overlay`:
+/// the words that the branch changed. The declaration check refused a
+/// rule that fails its check; a stored rule can still fail it after an
+/// upgrade of the engine. Such a rule goes to `broken`.
 pub(crate) fn rules(
     rules: &dyn RuleEngine,
     words: &WordSet,
     space: &SpaceName,
     overlay: &BTreeSet<String>,
-) -> Vec<Rule> {
-    words
-        .iter()
-        .filter(|w| w.state != WordState::Retired)
-        .filter(|w| matches!(w.declaration, Declaration::Rule(_)))
-        .filter_map(|w| {
-            let on_branch = overlay.contains(&w.name.to_string());
-            match rule(rules, words, space, w, on_branch) {
-                Ok(rule) => Some(rule),
-                Err(reason) => {
-                    tracing::warn!(rule = %w.name, %reason, "the rule does not pass its check");
-                    None
-                }
+) -> Rules {
+    let mut out = Rules::default();
+    for w in words.iter() {
+        let Declaration::Rule(decl) = &w.declaration else {
+            continue;
+        };
+        if w.state == WordState::Retired {
+            continue;
+        }
+        let on_branch = overlay.contains(&w.name.to_string());
+        match rule(rules, words, space, w, on_branch) {
+            Ok(rule) => out.run.push(rule),
+            Err(reason) => {
+                tracing::warn!(rule = %w.name, %reason, "the rule does not pass its check");
+                // The level of a rule that reads another space is not
+                // known here: a `stop` rule fails closed.
+                let stop = decl.level == Level::Stop && !on_branch && !other_space(&decl.on, space);
+                out.broken.push(Broken {
+                    key: format!("{}@{}", w.name, w.release),
+                    kinds: kinds_of(words, &decl.on),
+                    level: if stop { Level::Stop } else { Level::Warning },
+                    reason,
+                });
             }
-        })
-        .collect()
+        }
+    }
+    out
 }
 
 /// Checks a profile and its rules.

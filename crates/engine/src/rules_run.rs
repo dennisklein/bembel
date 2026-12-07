@@ -371,7 +371,7 @@ pub async fn run(cx: &mut WriteCx<'_>, impact: &Impact) -> Result<FindingsDelta>
             affected.extend(pack.affected(cx, &changed).await?);
         }
     }
-    let (mut found, checked, gone) = {
+    let (mut found, checked, gone, closed) = {
         let scope = Scope::new(
             cx.engine,
             cx.space,
@@ -381,12 +381,13 @@ pub async fn run(cx: &mut WriteCx<'_>, impact: &Impact) -> Result<FindingsDelta>
             &*cx.words,
             now,
         );
-        let rules = Arc::new(compile::rules(
+        let compiled = compile::rules(
             scope.engine.rules.as_ref(),
             scope.words,
             scope.space_name,
             &overlay,
-        ));
+        );
+        let rules = Arc::new(compiled.run);
         let mut targets = impact::targets(cx.conn, &scope, &rules, impact, first_seq).await?;
         targets.things.extend(
             affected
@@ -432,7 +433,25 @@ pub async fn run(cx: &mut WriteCx<'_>, impact: &Impact) -> Result<FindingsDelta>
                 });
             }
         }
-        (found, targets.things, targets.gone)
+        // A rule that does not pass its check gives a finding for each
+        // record that it runs for. A `stop` one fails closed: each change
+        // of such a record on main stops, also when main has the finding.
+        let mut closed = Vec::new();
+        for record in things.iter().filter_map(|t| snapshot.record(*t)) {
+            for broken in compiled.broken.iter().filter(|b| b.applies_to(record)) {
+                let finding = NewFinding {
+                    thing: record.id.clone(),
+                    rule: broken.key.clone(),
+                    level: broken.level,
+                    message: broken.message(),
+                };
+                if broken.level == Level::Stop && impact.things.contains(&record.id.ulid) {
+                    closed.push(finding.clone());
+                }
+                found.push(finding);
+            }
+        }
+        (found, targets.things, targets.gone, closed)
     };
     let things: Vec<Ulid> = checked.iter().copied().collect();
     for pack in packs {
@@ -446,7 +465,7 @@ pub async fn run(cx: &mut WriteCx<'_>, impact: &Impact) -> Result<FindingsDelta>
         }
     }
     let head = cx.lock.head();
-    findings::store(
+    let mut delta = findings::store(
         cx.conn,
         &findings::Target {
             space: cx.space.id,
@@ -458,7 +477,25 @@ pub async fn run(cx: &mut WriteCx<'_>, impact: &Impact) -> Result<FindingsDelta>
         &gone,
         found,
     )
-    .await
+    .await?;
+    if cx.on_main() && !impact.full {
+        for finding in closed {
+            let known = delta
+                .added
+                .iter()
+                .any(|f| f.thing == finding.thing && f.rule == finding.rule);
+            if !known {
+                delta.added.push(Finding {
+                    thing: finding.thing,
+                    rule: finding.rule,
+                    level: finding.level,
+                    message: finding.message,
+                    first_seq: head,
+                });
+            }
+        }
+    }
+    Ok(delta)
 }
 
 /// The problem of a command batch on main whose delta adds a `stop`

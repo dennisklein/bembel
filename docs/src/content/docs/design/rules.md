@@ -58,6 +58,8 @@ message: "Devices in rack {rack.name} move air in opposite directions."
 - A rule acts at level `stop` only after its join. On its own branch it acts at `warning`, because nobody reviewed it yet.
 - A rule that reads another space acts at most at `warning`. Only a gate can stop a change across spaces.
 - An evaluation error gives the finding `rule.error` at level `warning`, never `stop`. Use `has()` to test for absent values.
+- A stored rule can fail its check when a run starts, for example after an upgrade of the engine. It does not run. Each record that it runs for gets a finding under the key of the rule, with the reason of the check.
+- This finding has level `stop` when the rule acts at `stop`; else it has level `warning`. A `stop` rule that fails its check fails closed: each command on main and each join that changes one of its records stops, also when main has the finding already. A new release of the rule that passes its check, or its retire, ends this.
 
 ## CEL engine
 

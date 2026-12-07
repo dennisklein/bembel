@@ -521,6 +521,50 @@ async fn a_new_stop_finding_blocks(pool: PgPool) {
     );
 }
 
+/// A stored `stop` rule that does not pass its check, for example after an
+/// upgrade of the engine, blocks the join of each change of its records.
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_stop_rule_that_fails_its_check_blocks_the_join(pool: PgPool) {
+    const BROKEN: &str = "
+word: rule
+name: test/broken
+description: Calls a function that the engine does not know.
+on: test/item
+check: nosuch(self)
+level: stop
+message: 'Broken.'
+";
+    let fx = Fx::new(pool.clone(), "cfg").await;
+    let x = fx
+        .create_main("test/item", json!({"test/item.a": "x"}))
+        .await;
+    // The test puts the word without its declaration check.
+    fx.word_main(BROKEN).await;
+    let rules = bembel_rules::CelRules::new(bembel_rules::RuleLimits::default(), Vec::new());
+    let engine = fx.engine.clone().with_rules(std::sync::Arc::new(rules));
+    let branch = fx.branch("cfg/fix-1").await;
+    let sel = BranchSel::Id(branch.id);
+    fx.edit(&sel, &x, Some(values(json!({"test/item.a": "y"}))))
+        .await;
+    let forecast = engine.forecast(&fx.ada, &fx.name, &sel).await.unwrap();
+    let new = &forecast.result.findings.new;
+    assert!(
+        new.iter()
+            .any(|f| f.rule == "test/broken@1" && f.level == Level::Stop),
+        "{new:?}"
+    );
+    assert!(!forecast.is_clean());
+    engine
+        .request_review(&fx.ada, &fx.name, &sel, ReviewRequest::default())
+        .await
+        .unwrap();
+    let refused = engine
+        .approve(&fx.ada, &fx.name, &sel, approve(&forecast.hash))
+        .await
+        .unwrap_err();
+    assert_eq!(refused.code, Code::JoinStopFindings);
+}
+
 #[sqlx::test(migrator = "MIGRATOR")]
 async fn four_eyes_refuses_the_author(pool: PgPool) {
     let fx = Fx::new(pool.clone(), "cfg").await;
