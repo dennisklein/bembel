@@ -2,14 +2,18 @@
 //! `reference/config#metrics`.
 //!
 //! All metrics are in the default registry of the `prometheus` crate.
-//! [`metrics`] gives them; the code of each area counts its own. The label
-//! `route` is the route template, never the real path.
+//! [`metrics`] gives them; the code of each area counts its own. The engine
+//! counts through [`EngineMeter`]. [`about`] lists the metrics for the
+//! reference page. The label `route` is the route template, never the real
+//! path.
 
 use std::sync::LazyLock;
 use std::time::Duration;
 
 use axum::Router;
 use axum::routing::get;
+use bembel_core::SpaceName;
+use bembel_engine::{Meter, RuleCounts};
 use bembel_store::Pool;
 use prometheus::{
     Encoder, HistogramOpts, HistogramVec, IntCounterVec, IntGaugeVec, Opts, TextEncoder,
@@ -45,23 +49,58 @@ pub struct Metrics {
     pub dependency_up: IntGaugeVec,
 }
 
-fn counter(name: &str, help: &str, labels: &[&str]) -> IntCounterVec {
-    let metric = IntCounterVec::new(Opts::new(name, help), labels).expect("valid counter");
-    register(Box::new(metric.clone()));
-    metric
+/// One metric as `reference/config#metrics` lists it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct About {
+    pub name: &'static str,
+    /// `counter`, `gauge` or `histogram`.
+    pub kind: &'static str,
+    pub labels: &'static [&'static str],
+    pub help: &'static str,
 }
 
-fn gauge(name: &str, help: &str, labels: &[&str]) -> IntGaugeVec {
-    let metric = IntGaugeVec::new(Opts::new(name, help), labels).expect("valid gauge");
-    register(Box::new(metric.clone()));
-    metric
-}
+/// Registers the metrics and notes each one for [`about`].
+#[derive(Default)]
+struct Build(Vec<About>);
 
-fn histogram(name: &str, help: &str, labels: &[&str]) -> HistogramVec {
-    let metric =
-        HistogramVec::new(HistogramOpts::new(name, help), labels).expect("valid histogram");
-    register(Box::new(metric.clone()));
-    metric
+type Labels = &'static [&'static str];
+
+impl Build {
+    fn note(&mut self, name: &'static str, kind: &'static str, help: &'static str, labels: Labels) {
+        self.0.push(About {
+            name,
+            kind,
+            labels,
+            help,
+        });
+    }
+
+    fn counter(&mut self, name: &'static str, help: &'static str, labels: Labels) -> IntCounterVec {
+        self.note(name, "counter", help, labels);
+        let metric = IntCounterVec::new(Opts::new(name, help), labels).expect("valid counter");
+        register(Box::new(metric.clone()));
+        metric
+    }
+
+    fn gauge(&mut self, name: &'static str, help: &'static str, labels: Labels) -> IntGaugeVec {
+        self.note(name, "gauge", help, labels);
+        let metric = IntGaugeVec::new(Opts::new(name, help), labels).expect("valid gauge");
+        register(Box::new(metric.clone()));
+        metric
+    }
+
+    fn histogram(
+        &mut self,
+        name: &'static str,
+        help: &'static str,
+        labels: Labels,
+    ) -> HistogramVec {
+        self.note(name, "histogram", help, labels);
+        let metric =
+            HistogramVec::new(HistogramOpts::new(name, help), labels).expect("valid histogram");
+        register(Box::new(metric.clone()));
+        metric
+    }
 }
 
 fn register(metric: Box<dyn prometheus::core::Collector>) {
@@ -70,64 +109,85 @@ fn register(metric: Box<dyn prometheus::core::Collector>) {
     }
 }
 
-/// The metrics of the process.
-pub fn metrics() -> &'static Metrics {
-    static METRICS: LazyLock<Metrics> = LazyLock::new(|| Metrics {
-        http_requests: counter(
+static METRICS: LazyLock<(Metrics, Vec<About>)> = LazyLock::new(|| {
+    let mut b = Build::default();
+    let metrics = Metrics {
+        http_requests: b.counter(
             "bembel_http_requests_total",
             "Calls of the contract.",
             &["route", "method", "code"],
         ),
-        http_duration: histogram(
+        http_duration: b.histogram(
             "bembel_http_request_duration_seconds",
-            "Duration of the calls of the contract.",
+            "The duration of the calls of the contract.",
             &["route"],
         ),
-        commands: counter(
+        commands: b.counter(
             "bembel_commands_total",
-            "Commands.",
+            "Commands, one for each command of a batch. `result`: `ok`, `dry_run`, \
+             `failed` (an answer with a 4xx status) or `error`.",
             &["space", "op", "result"],
         ),
-        joins: counter("bembel_joins_total", "Joins.", &["space", "result"]),
-        join_duration: histogram(
+        joins: b.counter(
+            "bembel_joins_total",
+            "Joins. `result`: `ok`, `failed` (an answer with a 4xx status) or `error`.",
+            &["space", "result"],
+        ),
+        join_duration: b.histogram(
             "bembel_join_duration_seconds",
-            "Duration of the joins.",
+            "The duration of the joins.",
             &["space"],
         ),
-        rule_evaluations: counter(
+        rule_evaluations: b.counter(
             "bembel_rule_evaluations_total",
-            "Rule evaluations.",
+            "Evaluations of a rule for one record. `result`: `pass`, `finding`, `error` \
+             or `cost` (over the cost limit).",
             &["result"],
         ),
-        open_branches: gauge("bembel_open_branches", "Open branches.", &["space"]),
-        active_holds: gauge("bembel_active_holds", "Active holds.", &["space"]),
-        observations: counter(
+        open_branches: b.gauge(
+            "bembel_open_branches",
+            "Branches in the state `open`, `review` or `approved`.",
+            &["space"],
+        ),
+        active_holds: b.gauge("bembel_active_holds", "Active holds.", &["space"]),
+        observations: b.counter(
             "bembel_observations_total",
-            "Observed values.",
+            "Observed values. `result`: `accepted` or `rejected`.",
             &["space", "source", "result"],
         ),
-        export_builds: counter(
+        export_builds: b.counter(
             "bembel_export_builds_total",
-            "Export builds.",
+            "Export builds. `result`: `built`, `failed`, `unchanged` or `error`.",
             &["target", "result"],
         ),
-        export_last_pull: gauge(
+        export_last_pull: b.gauge(
             "bembel_export_last_pull_timestamp_seconds",
-            "Time of the last pull of an export target.",
+            "The time of the last pull of an export target.",
             &["target"],
         ),
-        db_pool: gauge(
+        db_pool: b.gauge(
             "bembel_db_pool_connections",
-            "Connections of the database pool.",
+            "Connections of the database pool. `state`: `active` or `idle`.",
             &["state"],
         ),
-        dependency_up: gauge(
+        dependency_up: b.gauge(
             "bembel_dependency_up",
-            "1 when the last check of a dependency passed.",
+            "1 when the last check of a dependency passed, else 0. `dependency`: \
+             `database` or `oidc`.",
             &["dependency"],
         ),
-    });
-    &METRICS
+    };
+    (metrics, b.0)
+});
+
+/// The metrics of the process.
+pub fn metrics() -> &'static Metrics {
+    &METRICS.0
+}
+
+/// All metrics of [`metrics`], in their order.
+pub fn about() -> &'static [About] {
+    &METRICS.1
 }
 
 /// Counts one call.
@@ -141,7 +201,6 @@ pub fn observe_call(route: &str, method: &str, status: u16, duration: Duration) 
         .observe(duration.as_secs_f64());
 }
 
-/// Samples the connections of the pool.
 /// Counts one export build of a target. The result is `built`, `failed`,
 /// `unchanged` or `error`.
 pub fn observe_build(
@@ -172,6 +231,7 @@ pub fn observe_pull(space: &bembel_core::SpaceName, target: &str, at: bembel_cor
         .set(at.as_second());
 }
 
+/// Samples the connections of the pool.
 pub fn observe_pool(pool: &Pool) {
     let m = metrics();
     let size = i64::from(pool.size());
@@ -180,6 +240,61 @@ pub fn observe_pool(pool: &Pool) {
     m.db_pool
         .with_label_values(&["active"])
         .set((size - idle).max(0));
+}
+
+/// Notes the result of a check of a dependency: `database` or `oidc`.
+pub fn observe_dependency(dependency: &str, up: bool) {
+    metrics()
+        .dependency_up
+        .with_label_values(&[dependency])
+        .set(i64::from(up));
+}
+
+/// The meter of the engine: it counts commands, joins, rule evaluations
+/// and observed values.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct EngineMeter;
+
+impl Meter for EngineMeter {
+    fn command(&self, space: &SpaceName, op: &str, result: &str) {
+        metrics()
+            .commands
+            .with_label_values(&[space.as_str(), op, result])
+            .inc();
+    }
+
+    fn join(&self, space: &SpaceName, result: &str, duration: Duration) {
+        let m = metrics();
+        m.joins.with_label_values(&[space.as_str(), result]).inc();
+        m.join_duration
+            .with_label_values(&[space.as_str()])
+            .observe(duration.as_secs_f64());
+    }
+
+    fn rules(&self, counts: &RuleCounts) {
+        let m = metrics();
+        for (result, count) in [
+            ("pass", counts.pass),
+            ("finding", counts.finding),
+            ("error", counts.error),
+            ("cost", counts.cost),
+        ] {
+            if count > 0 {
+                m.rule_evaluations
+                    .with_label_values(&[result])
+                    .inc_by(count);
+            }
+        }
+    }
+
+    fn observations(&self, space: &SpaceName, source: &str, result: &str, count: u64) {
+        if count > 0 {
+            metrics()
+                .observations
+                .with_label_values(&[space.as_str(), source, result])
+                .inc_by(count);
+        }
+    }
 }
 
 /// The router of the metrics port: `/metrics` in the Prometheus text form.

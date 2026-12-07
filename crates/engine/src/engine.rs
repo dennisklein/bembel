@@ -11,6 +11,7 @@ use bembel_store::state::{self, BranchRow};
 use bembel_store::{Conn, DbResultExt, Pool};
 
 use crate::access::{Access, DenyAll};
+use crate::meter::{Meter, NoMeter};
 use crate::pack::PackRegistry;
 
 /// The engine. A clone is cheap; all clones share one pool.
@@ -23,11 +24,13 @@ pub struct Engine {
     pub access: Arc<dyn Access>,
     pub clock: Arc<dyn Clock>,
     pub ids: Arc<dyn IdSource>,
+    /// Counts commands, joins, rule evaluations and observed values.
+    pub meter: Arc<dyn Meter>,
 }
 
 impl Engine {
-    /// An engine with the system clock, the CEL rule engine and an access
-    /// check that refuses each call.
+    /// An engine with the system clock, the CEL rule engine, an access
+    /// check that refuses each call and a meter that counts nothing.
     pub fn new(pool: Pool, config: Config, packs: PackRegistry) -> Self {
         let limits = RuleLimits {
             max_static_cost: config.rules.max_static_cost,
@@ -42,6 +45,7 @@ impl Engine {
             access: Arc::new(DenyAll),
             clock: Arc::new(SystemClock),
             ids: Arc::new(SystemIdSource::default()),
+            meter: Arc::new(NoMeter),
         }
     }
 
@@ -62,6 +66,11 @@ impl Engine {
 
     pub fn with_ids(mut self, ids: Arc<dyn IdSource>) -> Self {
         self.ids = ids;
+        self
+    }
+
+    pub fn with_meter(mut self, meter: Arc<dyn Meter>) -> Self {
+        self.meter = meter;
         self
     }
 

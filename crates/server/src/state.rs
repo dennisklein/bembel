@@ -26,11 +26,12 @@ pub struct AppState {
 impl AppState {
     /// The state of the binary: the standard registry, the authenticators,
     /// the access evaluation and the audit log of this crate. The engine
-    /// gets the same access evaluation.
+    /// gets the same access evaluation and the meter of the metrics.
     pub fn new(engine: Engine, ui: Arc<dyn UiFiles>) -> Self {
         let engine = engine
             .clone()
-            .with_access(crate::access::evaluator(&engine));
+            .with_access(crate::access::evaluator(&engine))
+            .with_meter(Arc::new(crate::metrics::EngineMeter));
         Self {
             registry: Arc::new(Registry::standard()),
             auth: crate::auth::standard(&engine),

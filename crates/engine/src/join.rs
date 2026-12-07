@@ -67,8 +67,24 @@ impl Engine {
         self.join_with(actor, space, branch, input, &RuleRun).await
     }
 
-    /// `branches.join` with a given rules step.
+    /// `branches.join` with a given rules step. The meter counts each
+    /// join with its result and its duration.
     pub async fn join_with(
+        &self,
+        actor: &Actor,
+        space: &SpaceName,
+        branch: &BranchSel,
+        input: JoinRequest,
+        rules: &dyn RulesStep,
+    ) -> Result<JoinResult> {
+        let started = std::time::Instant::now();
+        let result = self.join_steps(actor, space, branch, input, rules).await;
+        self.meter
+            .join(space, crate::meter::result_of(&result), started.elapsed());
+        result
+    }
+
+    async fn join_steps(
         &self,
         actor: &Actor,
         space: &SpaceName,

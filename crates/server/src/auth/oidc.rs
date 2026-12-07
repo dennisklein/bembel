@@ -141,6 +141,21 @@ impl Provider {
         if let Some(discovery) = &cache.discovery {
             return Ok(discovery.clone());
         }
+        let discovery = self.read_discovery().await?;
+        cache.discovery = Some(discovery.clone());
+        Ok(discovery)
+    }
+
+    /// Reads the discovery document again: the run-time check of the
+    /// provider. A good document goes into the cache.
+    pub async fn check(&self) -> Result<(), OidcError> {
+        let discovery = self.read_discovery().await?;
+        self.cache.lock().await.discovery = Some(discovery);
+        Ok(())
+    }
+
+    /// Reads and checks the discovery document.
+    async fn read_discovery(&self) -> Result<Discovery, OidcError> {
         let answer = self
             .http
             .get(&self.discovery_url)
@@ -166,7 +181,6 @@ impl Provider {
         if let Some(endpoint) = &mut discovery.device_authorization_endpoint {
             *endpoint = backchannel(&self.issuer, &self.discovery_url, endpoint);
         }
-        cache.discovery = Some(discovery.clone());
         Ok(discovery)
     }
 

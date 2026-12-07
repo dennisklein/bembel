@@ -50,6 +50,25 @@ impl Engine {
         batch: CommandBatch,
     ) -> Result<CommandResult> {
         batch.check_shape()?;
+        let result = self.run_batch(actor, space, branch, &batch).await;
+        let label = match &result {
+            Ok(_) if batch.dry_run => "dry_run",
+            other => crate::meter::result_of(other),
+        };
+        for command in &batch.commands {
+            self.meter.command(space, command.op(), label);
+        }
+        result
+    }
+
+    /// The write of [`Engine::submit`].
+    async fn run_batch(
+        &self,
+        actor: &Actor,
+        space: &SpaceName,
+        branch: &BranchSel,
+        batch: &CommandBatch,
+    ) -> Result<CommandResult> {
         self.write(actor, space, branch, batch.dry_run, |cx| {
             Box::pin(async {
                 let policy = admit(cx, &batch.commands).await?;

@@ -783,6 +783,12 @@ impl Engine {
             }
         }
         result.accepted = accepted.len();
+        self.meter.observations(
+            space,
+            &batch.source,
+            "rejected",
+            result.rejected.len() as u64,
+        );
         self.observe(actor, space, &row, main, &words, &batch.source, &accepted)
             .await?;
         Ok(result)
@@ -813,6 +819,8 @@ impl Engine {
         }
         let pending = refresh_drift(&mut tx, row.id, main, words, &pairs, now).await?;
         tx.commit().await.db()?;
+        self.meter
+            .observations(space, source, "accepted", items.len() as u64);
         if !pending.is_empty() {
             self.drift_apply(actor, space, &pending).await?;
         }

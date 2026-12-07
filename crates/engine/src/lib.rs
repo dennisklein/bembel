@@ -7,6 +7,7 @@
 pub mod access;
 pub mod engine;
 pub mod export;
+pub mod meter;
 pub mod pack;
 pub mod wordset;
 pub mod write;
@@ -48,6 +49,7 @@ pub mod search;
 
 pub use access::{Access, AllowAll, DenyAll};
 pub use engine::Engine;
+pub use meter::{Meter, NoMeter, RuleCounts};
 pub use pack::{HoldChange, Pack, PackRegistry, PoolRequest, RecordChange, RecordState};
 pub use wordset::WordSet;
 pub use write::{CommitHook, JoinState, TxMode, WriteCx, WriteFuture, with_commit_hook};

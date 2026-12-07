@@ -23,6 +23,7 @@ use uuid::Uuid;
 
 use crate::engine::Engine;
 use crate::findings::{self, NewFinding};
+use crate::meter::RuleCounts;
 use crate::read::SpaceView;
 use crate::wordset::WordSet;
 use crate::write::WriteCx;
@@ -197,6 +198,23 @@ pub(crate) struct Evaluated {
     pub unchecked: Vec<Ulid>,
 }
 
+impl Evaluated {
+    /// The outcomes by result, for the meter. A rule whose `when` is false
+    /// passes.
+    pub fn counts(&self) -> RuleCounts {
+        let mut counts = RuleCounts::default();
+        for (_, _, outcome) in &self.outcomes {
+            match outcome {
+                Outcome::Skip | Outcome::Pass => counts.pass += 1,
+                Outcome::Fail => counts.finding += 1,
+                Outcome::Error(_) => counts.error += 1,
+                Outcome::CostExceeded => counts.cost += 1,
+            }
+        }
+        counts
+    }
+}
+
 /// Runs CEL evaluations on the bounded blocking pool: off the threads of
 /// the runtime, and at most [`EVALUATIONS`] at one time. Rule runs,
 /// queries, columns, profiles and computed groups all evaluate here.
@@ -228,7 +246,7 @@ pub(crate) async fn evaluate(
     let (now, ctx) = (scope.now, scope.ctx.clone());
     let targets = targets.to_vec();
     let started = Instant::now();
-    blocking(move || {
+    let evaluated = blocking(move || {
         let mut outcomes = Vec::new();
         let mut unchecked = Vec::new();
         for (index, thing) in targets.iter().enumerate() {
@@ -251,7 +269,9 @@ pub(crate) async fn evaluate(
             unchecked,
         }
     })
-    .await
+    .await?;
+    scope.engine.meter.rules(&evaluated.counts());
+    Ok(evaluated)
 }
 
 /// The names of the words that a branch other than main changed.
