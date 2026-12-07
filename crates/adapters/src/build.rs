@@ -122,7 +122,7 @@ fn base_dir(declaration: &TargetDeclaration) -> &str {
         .unwrap_or(bind::DEFAULT_BASE_DIR)
 }
 
-fn render_dns(cx: &Context<'_>, model: &DnsModel) -> Rendered {
+fn render_dns(cx: &Context<'_>, model: &DnsModel) -> Result<Rendered, BuildError> {
     let target = cx.target.as_str();
     let mut out = Rendered::default();
     out.report.held_back = held_back(&model.skipped);
@@ -189,10 +189,15 @@ fn render_dns(cx: &Context<'_>, model: &DnsModel) -> Rendered {
         }
     }
     for (view, zones) in views {
-        let conf = bind::render_conf(target, &view, &zones, base_dir(cx.declaration));
+        let conf = bind::render_conf(target, &view, &zones, base_dir(cx.declaration)).map_err(
+            |message| BuildError {
+                code: "export.settings".into(),
+                message,
+            },
+        )?;
         out.files.insert(bind::conf_path(&view), conf.into_bytes());
     }
-    out
+    Ok(out)
 }
 
 fn render_dhcp(cx: &Context<'_>, model: &DhcpModel, family: Family) -> Rendered {
@@ -219,7 +224,7 @@ fn render_dhcp(cx: &Context<'_>, model: &DhcpModel, family: Family) -> Rendered 
 pub fn render(cx: &Context<'_>, content: &Content) -> Result<Rendered, BuildError> {
     let kind = cx.declaration.kind;
     let mut out = match (kind, content) {
-        (TargetKind::Bind, Content::Dns(model)) => render_dns(cx, model),
+        (TargetKind::Bind, Content::Dns(model)) => render_dns(cx, model)?,
         (TargetKind::KeaDhcp4, Content::Dhcp(model)) => render_dhcp(cx, model, Family::V4),
         (TargetKind::KeaDhcp6, Content::Dhcp(model)) => render_dhcp(cx, model, Family::V6),
         (TargetKind::Git, Content::Git(rows)) => {

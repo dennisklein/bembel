@@ -626,8 +626,34 @@ pub fn restamp(text: &str, serial: u32) -> Result<String, String> {
     Ok(out)
 }
 
+/// Checks the directory that the zone statements name. It is an absolute
+/// path of at most 255 octets: letters, digits, `.`, `_`, `-` and `/`, and
+/// no `..` segment. Thus it cannot end the quoted string in `named.conf`.
+pub fn check_base_dir(dir: &str) -> Result<(), String> {
+    let safe = dir.starts_with('/')
+        && dir.len() <= 255
+        && dir
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-' | b'/'))
+        && !dir.split('/').any(|segment| segment == "..");
+    if safe {
+        Ok(())
+    } else {
+        Err(format!(
+            "the base_dir {dir:?} is not an absolute path of letters, digits, '.', '_', '-' and '/'"
+        ))
+    }
+}
+
 /// The zone statements of one view. `zones` are zone names in lower case.
-pub fn render_conf(target: &str, view: &str, zones: &[String], base_dir: &str) -> String {
+/// An unsafe `base_dir` gives an error.
+pub fn render_conf(
+    target: &str,
+    view: &str,
+    zones: &[String],
+    base_dir: &str,
+) -> Result<String, String> {
+    check_base_dir(base_dir)?;
     let mut sorted = zones.to_vec();
     sorted.sort();
     sorted.dedup();
@@ -643,7 +669,7 @@ pub fn render_conf(target: &str, view: &str, zones: &[String], base_dir: &str) -
         let _ = writeln!(out, "\tfile \"{base}/{}\";", zone_path(view, &zone));
         let _ = writeln!(out, "}};");
     }
-    out
+    Ok(out)
 }
 
 #[cfg(test)]
@@ -802,8 +828,37 @@ mod tests {
             "default",
             &["example.org".into(), "2.0.192.in-addr.arpa".into()],
             DEFAULT_BASE_DIR,
-        );
+        )
+        .unwrap();
         insta::assert_snapshot!(conf);
+    }
+
+    #[test]
+    fn the_base_dir_cannot_inject_statements() {
+        let zones = ["example.org".to_owned()];
+        for bad in [
+            "/var/lib/bind\"; allow-update { any; }; #",
+            "/var/lib/bind\n};",
+            "/var/lib/bind dir",
+            "/var/lib/bind\t",
+            "/var/lib/{bind}",
+            "/var/lib/bind;",
+            "var/lib/bind",
+            "",
+            "/var/lib/../../etc",
+        ] {
+            assert!(check_base_dir(bad).is_err(), "{bad:?}");
+            assert!(
+                render_conf("dns", "default", &zones, bad).is_err(),
+                "{bad:?}"
+            );
+        }
+        for good in ["/", "/srv/bind/current", "/var/lib/bembel/bind_2/v1.0/"] {
+            assert!(check_base_dir(good).is_ok(), "{good:?}");
+        }
+        assert!(check_base_dir(&format!("/{}", "a".repeat(255))).is_err());
+        let conf = render_conf("dns", "default", &zones, "/srv/bind/").unwrap();
+        assert!(conf.contains("file \"/srv/bind/zones/default/example.org.zone\";"));
     }
 
     #[test]

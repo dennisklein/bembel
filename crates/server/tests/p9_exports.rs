@@ -242,6 +242,10 @@ async fn a_target_is_declared_with_if_match(pool: PgPool) {
         json!({"kind": "bind", "reads": ["phy"]}),
         json!({"kind": "bind", "credential": "nope"}),
         json!({"kind": "bind", "export": "other"}),
+        // A base_dir that would end the quoted string of named.conf.
+        json!({"kind": "bind", "settings": {"base_dir": "/var/lib/bind\"; allow-update { any; }; #"}}),
+        json!({"kind": "bind", "settings": {"base_dir": "relative/dir"}}),
+        json!({"kind": "bind", "settings": {"base_dir": 7}}),
     ];
     for body in bad {
         let reply = send(state, put("/spaces/net/exports/bad", body.clone(), None)).await;

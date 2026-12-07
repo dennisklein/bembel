@@ -21,6 +21,7 @@ use bembel_store::{Conn, DbResultExt};
 use serde_json::json;
 use uuid::Uuid;
 
+use crate::bind;
 use crate::build::{self, Mode};
 use crate::bundle::{self, Sealed, Signer};
 use crate::git;
@@ -180,6 +181,17 @@ pub async fn check(
                 "/credential",
                 format!("the configuration has no credential {credential} for {space}"),
             );
+        }
+    }
+    if kind == TargetKind::Bind
+        && let Some(dir) = declaration.settings.get("base_dir")
+    {
+        let checked = dir
+            .as_str()
+            .ok_or_else(|| "a base_dir is a string".to_owned())
+            .and_then(bind::check_base_dir);
+        if let Err(message) = checked {
+            return fail("/settings/base_dir", message);
         }
     }
     for key in declaration.settings.keys() {
