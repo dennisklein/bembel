@@ -1,0 +1,9 @@
+.git
+.github
+.dev
+target
+docs
+deploy
+integrations
+**/node_modules
+ui/dist

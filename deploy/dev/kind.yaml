@@ -1,0 +1,10 @@
+# The kind cluster bembel-dev: one node. Host port 8080 is Bembel, host
+# port 8180 is Keycloak.
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+name: bembel-dev
+nodes:
+  - role: control-plane
+    extraPortMappings:
+      - {containerPort: 30080, hostPort: 8080, protocol: TCP}
+      - {containerPort: 30180, hostPort: 8180, protocol: TCP}

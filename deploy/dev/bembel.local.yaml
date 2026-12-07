@@ -1,0 +1,12 @@
+# Local mode without Kubernetes. `mise run db:up` starts the database and
+# writes the credential files. See the reference page "Configuration".
+instance: dc1
+public_url: http://localhost:8080
+db:
+  host: localhost
+  name: bembel
+  user_file: .dev/db/username
+  password_file: .dev/db/password
+  ssl_mode: disable
+log:
+  format: text

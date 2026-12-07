@@ -1,10 +1,42 @@
 [tools]
-rust = "stable"
-node = "22"
-python = "3.12"
-kind = "latest"
-kubectl = "latest"
-helm = "latest"
+rust = "1.97.0"
+node = "22.23.5"
+python = "3.12.16"
+kind = "0.33.0"
+kubectl = "1.37.3"
+helm = "4.3.2"
+"cargo:cargo-nextest" = "0.9.152"
+
+[tasks.build]
+description = "Build the UI when it is in the tree, then the binary with the UI embedded"
+run = "deploy/dev/build.sh"
+
+[tasks.test]
+description = "Run the Rust tests; needs the database of db:up"
+run = "cargo nextest run --workspace --no-tests=pass"
+
+[tasks.lint]
+description = "Check the format and run clippy"
+run = [
+  "cargo fmt --all --check",
+  "cargo clippy --workspace --all-targets --locked -- -D warnings",
+]
+
+[tasks."db:up"]
+description = "Start a PostgreSQL container for local mode and apply the migrations"
+run = "deploy/dev/db-up.sh"
+
+[tasks."db:down"]
+description = "Remove the PostgreSQL container of local mode"
+run = "deploy/dev/db-down.sh"
+
+[tasks."dev:up"]
+description = "Create the kind cluster bembel-dev with Bembel in it"
+run = "deploy/dev/up.sh"
+
+[tasks."dev:down"]
+description = "Delete the kind cluster bembel-dev"
+run = "deploy/dev/down.sh"
 
 [tasks.docs]
 description = "Build the docs site"

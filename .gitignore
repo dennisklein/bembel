@@ -28,3 +28,6 @@ __pycache__/
 *.swp
 *~
 .DS_Store
+
+# Local mode
+.dev/
