@@ -304,8 +304,21 @@ pub struct Build {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct BuildsQuery {
-    #[serde(flatten)]
-    pub page: PageParams,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub page_size: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub page_token: Option<String>,
+}
+
+impl BuildsQuery {
+    /// The page part. A query string gives no typed value to a flattened
+    /// member, so the members are named here.
+    pub fn page(&self) -> PageParams {
+        PageParams {
+            page_size: self.page_size,
+            page_token: self.page_token.clone(),
+        }
+    }
 }
 
 /// The query of `exports.bundle`: what the puller serves now.
