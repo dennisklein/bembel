@@ -269,6 +269,7 @@ async fn fail(
         target.clone(),
         snapshot.clone(),
     );
+    // Send workaround: see Engine::write
     detached(move || async move {
         let actor = builder_actor();
         engine
@@ -371,6 +372,7 @@ async fn store(engine: &Engine, signer: &Arc<Signer>, s: Store) -> Result<BuildO
     let report = s.rendered.report.clone();
     let target = s.target.clone();
     let (engine, signer) = (engine.clone(), Arc::clone(signer));
+    // Send workaround: see Engine::write
     let generation = detached(move || async move {
         let actor = builder_actor();
         let Store {

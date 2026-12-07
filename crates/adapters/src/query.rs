@@ -299,6 +299,7 @@ async fn gate_rows(
 ) -> Result<()> {
     let things: Vec<ThingId> = rows.iter().map(|r| r.thing.clone()).collect();
     let (engine, space, gate) = (engine.clone(), space.clone(), gate.clone());
+    // Send workaround: see Engine::write
     let reasons = detached(move || async move {
         let actor = builder_actor();
         engine

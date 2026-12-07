@@ -11,6 +11,7 @@ use std::future::Future;
 use bembel_core::{Problem, Result};
 
 /// Runs the future of `work` on a blocking thread and waits for it.
+/// Send workaround: see Engine::write.
 pub async fn detached<T, F, Fut>(work: F) -> Result<T>
 where
     F: FnOnce() -> Fut + Send + 'static,
