@@ -1,0 +1,361 @@
+name: Release
+
+# Publishes one version from a tag v<version>: the multi-arch image, the
+# chart as an OCI artifact, the static binaries, the Ansible collection and
+# the Cinc cookbook. The slow test tiers gate each publish step. See the
+# how-to "Make a release".
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  IMAGE: ghcr.io/dennisklein/bembel
+  CHARTS: oci://ghcr.io/dennisklein/charts
+  RUST_VERSION: "1.97.0"
+  NODE_VERSION: "22.23.5"
+  ANSIBLE_CORE_VERSION: "2.22.1"
+  CARGO_TERM_COLOR: always
+
+jobs:
+  version:
+    name: Version
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      prerelease: ${{ steps.version.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: version
+        name: Check that the tag and the files hold one version
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          deploy/release/check-version.sh "$version"
+          case "$version" in
+            *-*) prerelease=true ;;
+            *) prerelease=false ;;
+          esac
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "prerelease=$prerelease" >> "$GITHUB_OUTPUT"
+
+  slow-tiers:
+    name: Slow tiers
+    needs: version
+    permissions:
+      contents: read
+    uses: ./.github/workflows/nightly.yml
+
+  binaries:
+    name: Binary linux/${{ matrix.arch }}
+    needs: version
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      matrix:
+        include:
+          - {arch: amd64, runner: ubuntu-24.04, target: x86_64-unknown-linux-musl}
+          - {arch: arm64, runner: ubuntu-24.04-arm, target: aarch64-unknown-linux-musl}
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      NAME: bembel-${{ needs.version.outputs.version }}-linux-${{ matrix.arch }}
+      BIN: target/${{ matrix.target }}/release/bembel
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - name: Build the UI
+        run: |
+          npm --prefix ui ci
+          npm --prefix ui run build
+          test -f ui/dist/index.html
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: ${{ env.RUST_VERSION }}
+          targets: ${{ matrix.target }}
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-auditable@0.7.8
+      - name: Install the musl tools
+        run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends musl-tools
+      # A static musl binary runs on each Linux distribution, also on DNS
+      # and DHCP servers with an old C library.
+      - name: Build the static binary with the UI
+        run: cargo auditable build --release --locked -p bembel --target "${{ matrix.target }}"
+      - name: Check the binary
+        run: |
+          file "$BIN"
+          test "$("$BIN" --version)" = "bembel $VERSION"
+      - name: Pack the binary
+        run: |
+          mkdir -p "dist/$NAME"
+          cp "$BIN" LICENSE README.md "dist/$NAME/"
+          tar -C dist --sort=name --owner=0 --group=0 --numeric-owner -czf "dist/$NAME.tar.gz" "$NAME"
+      - name: SBOM of the binary
+        uses: anchore/sbom-action@v0
+        with:
+          file: ${{ env.BIN }}
+          format: spdx-json
+          output-file: dist/${{ env.NAME }}.spdx.json
+          upload-artifact: false
+          upload-release-assets: false
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-binary-${{ matrix.arch }}
+          path: |
+            dist/*.tar.gz
+            dist/*.spdx.json
+          if-no-files-found: error
+
+  packages:
+    name: Ansible collection and Cinc cookbook
+    needs: version
+    runs-on: ubuntu-24.04
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - run: python -m pip install --quiet "ansible-core==${ANSIBLE_CORE_VERSION}"
+      - name: Build the collection bembel.core
+        run: ansible-galaxy collection build integrations/ansible --output-path dist
+      - name: Pack the cookbook bembel
+        run: |
+          stage="$RUNNER_TEMP/cookbook/bembel"
+          mkdir -p "$stage"
+          cp -R integrations/cinc/metadata.rb integrations/cinc/libraries \
+            integrations/cinc/ohai integrations/cinc/examples LICENSE "$stage/"
+          tar -C "$RUNNER_TEMP/cookbook" --sort=name --owner=0 --group=0 --numeric-owner \
+            -czf "dist/bembel-cookbook-$VERSION.tar.gz" bembel
+      - run: ls -l dist
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-packages
+          path: dist/*.tar.gz
+          if-no-files-found: error
+
+  image:
+    name: Image linux/${{ matrix.arch }}
+    needs: [version, slow-tiers]
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      matrix:
+        include:
+          - {arch: amd64, runner: ubuntu-24.04}
+          - {arch: arm64, runner: ubuntu-24.04-arm}
+    steps:
+      - uses: actions/checkout@v7
+      - id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ${{ env.IMAGE }}
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      # Each platform builds on a native runner and pushes by digest. A
+      # release build uses no cache. The Dockerfile builds the UI first.
+      - id: build
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/${{ matrix.arch }}
+          labels: ${{ steps.meta.outputs.labels }}
+          outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true
+          sbom: true
+          provenance: mode=max
+      - name: Keep the digest
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/digests"
+          touch "$RUNNER_TEMP/digests/${DIGEST#sha256:}"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: digest-${{ matrix.arch }}
+          path: ${{ runner.temp }}/digests/*
+          if-no-files-found: error
+          retention-days: 1
+
+  image-publish:
+    name: Image tags, signature and SBOM
+    needs: [version, image]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    outputs:
+      digest: ${{ steps.push.outputs.digest }}
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: digest-*
+          path: ${{ runner.temp }}/digests
+          merge-multiple: true
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      # Tags: 1.2.3, 1.2 and 1 (not 0), and latest for a release that is
+      # no pre-release. A pre-release gets only its full version.
+      - id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ${{ env.IMAGE }}
+          flavor: latest=${{ needs.version.outputs.prerelease == 'false' }}
+          tags: |
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=semver,pattern={{major}},enable=${{ !startsWith(github.ref_name, 'v0.') }}
+      - id: push
+        name: Push the multi-arch index with its tags
+        working-directory: ${{ runner.temp }}/digests
+        run: |
+          args=()
+          while read -r tag; do args+=(--tag "$tag"); done < <(jq -r '.tags[]' <<<"$DOCKER_METADATA_OUTPUT_JSON")
+          for digest in *; do args+=("$IMAGE@sha256:$digest"); done
+          docker buildx imagetools create "${args[@]}"
+          digest="$(docker buildx imagetools inspect "$IMAGE:$VERSION" --format '{{json .Manifest}}' | jq -r .digest)"
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          docker buildx imagetools inspect "$IMAGE@$digest"
+      - uses: sigstore/cosign-installer@v4
+      - name: Sign the image (keyless, GitHub OIDC)
+        env:
+          DIGEST: ${{ steps.push.outputs.digest }}
+        run: cosign sign --yes "$IMAGE@$DIGEST"
+      - name: SBOM of the image
+        uses: anchore/sbom-action@v0
+        with:
+          image: ${{ env.IMAGE }}@${{ steps.push.outputs.digest }}
+          format: spdx-json
+          output-file: ${{ runner.temp }}/sbom/bembel-${{ env.VERSION }}-image.spdx.json
+          upload-artifact: false
+          upload-release-assets: false
+      - name: Attest the SBOM
+        env:
+          DIGEST: ${{ steps.push.outputs.digest }}
+        run: |
+          cosign attest --yes --type spdxjson \
+            --predicate "$RUNNER_TEMP/sbom/bembel-$VERSION-image.spdx.json" "$IMAGE@$DIGEST"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-image-sbom
+          path: ${{ runner.temp }}/sbom/*.spdx.json
+          if-no-files-found: error
+
+  chart:
+    name: Chart
+    needs: [version, image-publish]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: jdx/mise-action@v5
+        with:
+          install_args: helm
+      # The chart version and appVersion equal the tag (job version), so the
+      # default image tag of the chart is this release.
+      - name: Package the chart
+        run: helm package deploy/helm/bembel --destination dist
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: push
+        name: Push the chart to ${{ env.CHARTS }}/bembel
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          helm registry login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<<"$TOKEN"
+          out="$(helm push "dist/bembel-$VERSION.tgz" "$CHARTS" 2>&1)"
+          echo "$out"
+          digest="$(sed -n 's/^Digest: *//p' <<<"$out")"
+          if [ -z "$digest" ]; then
+            echo "helm push printed no digest" >&2
+            exit 1
+          fi
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+      - uses: sigstore/cosign-installer@v4
+      - name: Sign the chart (keyless, GitHub OIDC)
+        env:
+          DIGEST: ${{ steps.push.outputs.digest }}
+        run: cosign sign --yes "${CHARTS#oci://}/bembel@$DIGEST"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-chart
+          path: dist/bembel-*.tgz
+          if-no-files-found: error
+
+  release:
+    name: GitHub release
+    needs: [version, binaries, packages, image-publish, chart]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      id-token: write
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      PRERELEASE: ${{ needs.version.outputs.prerelease }}
+      IMAGE_DIGEST: ${{ needs.image-publish.outputs.digest }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: release-*
+          path: dist
+          merge-multiple: true
+      - name: Write the checksums
+        working-directory: dist
+        run: |
+          sha256sum -- * > SHA256SUMS
+          cat SHA256SUMS
+      - uses: sigstore/cosign-installer@v4
+      - name: Sign the checksums (keyless, GitHub OIDC)
+        working-directory: dist
+        run: cosign sign-blob --yes --bundle SHA256SUMS.sigstore.json SHA256SUMS
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          id="https://github.com/$GITHUB_REPOSITORY/.github/workflows/release.yml@$GITHUB_REF"
+          cat > "$RUNNER_TEMP/notes.md" <<EOF
+          Image: \`$IMAGE:$VERSION\` (\`$IMAGE_DIGEST\`).
+          Chart: \`helm install bembel $CHARTS/bembel --version $VERSION\`.
+
+          Verify the image and the checksums:
+
+          \`\`\`sh
+          cosign verify $IMAGE:$VERSION --certificate-identity $id --certificate-oidc-issuer https://token.actions.githubusercontent.com
+          cosign verify-blob SHA256SUMS --bundle SHA256SUMS.sigstore.json --certificate-identity $id --certificate-oidc-issuer https://token.actions.githubusercontent.com
+          sha256sum --check --ignore-missing SHA256SUMS
+          \`\`\`
+          EOF
+          flags=(--verify-tag --title "Bembel $VERSION" --generate-notes --notes-file "$RUNNER_TEMP/notes.md")
+          if [ "$PRERELEASE" = true ]; then
+            flags+=(--prerelease --latest=false)
+          fi
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" "${flags[@]}" dist/*
