@@ -493,3 +493,48 @@ async fn the_collector_turns_runs_into_observations(pool: PgPool) {
         .unwrap_err();
     assert!(problem.is(Code::PermissionDenied));
 }
+
+const LONG: &str = "
+word: kind
+name: config/node
+description: A node with long limits for its observed values.
+fields:
+  name: {type: string}
+  image: {type: string, mode: both, sources: [ansible], max_age: P9999999D, drift: {level: warning, after: P3000000D}}
+";
+
+#[sqlx::test(migrator = "bembel_store::MIGRATOR")]
+async fn long_durations_of_a_word_stop_at_the_end_of_time(pool: PgPool) {
+    let s = seed(pool).await;
+    s.space("cfg").await;
+    s.words("cfg", &[LONG]).await;
+    let cfg = name("cfg");
+    let node = s
+        .create(
+            "cfg",
+            "config/node",
+            json!({"config/node.name": "n1", "config/node.image": "rocky-9.4"}),
+        )
+        .await;
+    let items = json!([{"thing": node.to_string(), "field": "config/node.image",
+                        "value": "rocky-9.5", "as_of": hours_ago(&s, 1)}]);
+    s.engine
+        .observations_post(&s.actor, &cfg, &batch("ansible", items))
+        .await
+        .unwrap();
+    // The drift of `after: P3000000D` never comes due.
+    s.clock.advance(SignedDuration::from_hours(24 * 365));
+    assert_eq!(s.engine.drift_sweep(&s.actor, &cfg).await.unwrap(), 0);
+    // A `max_age` of `P9999999D` keeps the observed value fresh.
+    let adopt: bembel_core::command::CommandBatch = serde_json::from_value(json!({"commands": [
+        {"op": "record.adopt", "thing": node.to_string(), "field": "config/node.image"}
+    ]}))
+    .unwrap();
+    let branch = s.branch("cfg", None, "space").await;
+    let result = s
+        .engine
+        .submit(&s.actor, &cfg, &bembel_core::BranchSel::Id(branch), adopt)
+        .await
+        .unwrap();
+    assert_eq!(result.events[0].data["adopted"]["source"], "ansible");
+}

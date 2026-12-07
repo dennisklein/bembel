@@ -18,6 +18,11 @@ pub use jiff::SignedDuration;
 pub struct Timestamp(jiff::Timestamp);
 
 impl Timestamp {
+    /// The earliest time that the type holds, in the year -9999.
+    pub const MIN: Self = Self(jiff::Timestamp::MIN);
+    /// The latest time that the type holds, in the year 9999.
+    pub const MAX: Self = Self(jiff::Timestamp::MAX);
+
     /// The time now, from the system clock. Code of the server reads the
     /// time through a [`Clock`].
     pub fn now() -> Self {
@@ -81,17 +86,24 @@ impl FromStr for Timestamp {
     }
 }
 
+/// `+` and `-` stop at [`Timestamp::MIN`] and [`Timestamp::MAX`]. A word
+/// can declare a long duration, for example a `max_age` of `P9999999D`; a
+/// time beyond the range is then "never" or "always".
 impl std::ops::Add<SignedDuration> for Timestamp {
     type Output = Self;
 
     fn add(self, duration: SignedDuration) -> Self {
-        Self(self.0 + duration)
+        match self.0.checked_add(duration) {
+            Ok(time) => Self(time),
+            Err(_) if duration.is_negative() => Self::MIN,
+            Err(_) => Self::MAX,
+        }
     }
 }
 
 impl std::ops::AddAssign<SignedDuration> for Timestamp {
     fn add_assign(&mut self, duration: SignedDuration) {
-        self.0 += duration;
+        *self = *self + duration;
     }
 }
 
@@ -99,7 +111,11 @@ impl std::ops::Sub<SignedDuration> for Timestamp {
     type Output = Self;
 
     fn sub(self, duration: SignedDuration) -> Self {
-        Self(self.0 - duration)
+        match self.0.checked_sub(duration) {
+            Ok(time) => Self(time),
+            Err(_) if duration.is_negative() => Self::MAX,
+            Err(_) => Self::MIN,
+        }
     }
 }
 
@@ -349,6 +365,26 @@ mod tests {
         let a = ids.ulid();
         let b = ids.ulid();
         assert!(b > a);
+    }
+
+    #[test]
+    fn time_arithmetic_stops_at_the_ends_of_the_range() {
+        let now: Timestamp = "2026-12-07T08:30:00Z".parse().unwrap();
+        let long = days(9_999_999);
+        assert_eq!(now - long, Timestamp::MIN);
+        assert_eq!(now + long, Timestamp::MAX);
+        assert_eq!(now + -long, Timestamp::MIN);
+        assert_eq!(now - -long, Timestamp::MAX);
+        let mut later = now;
+        later += long;
+        assert_eq!(later, Timestamp::MAX);
+        assert_eq!(now + days(1) - days(1), now);
+        assert_eq!(
+            Timestamp::MAX - Timestamp::MIN,
+            Timestamp::MAX
+                .to_jiff()
+                .duration_since(Timestamp::MIN.to_jiff())
+        );
     }
 
     #[test]
