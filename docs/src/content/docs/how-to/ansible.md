@@ -79,7 +79,7 @@ The callback reads `BEMBEL_TOKEN`. It maps `distribution`, `kernel`, `product_se
 
 At the end of the play the callback sends `config/run` with the status and counts. It finds a host by `fqdn` = `inventory_hostname`.
 
-Set `BEMBEL_CHANGE_SET` to link the run to a change set. When Bembel is down, the batches wait in `~/.cache/bembel/spool`.
+Set `BEMBEL_CHANGE_SET` to link the run to a change set. When Bembel is down, or answers `401`, `403` or `404`, the batches wait in `~/.cache/bembel/spool`. Only the next run with the same `url`, `space` and token sends them.
 
 ## 4. Lint the variable names
 

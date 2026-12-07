@@ -108,20 +108,24 @@ def test_check_mode_sends_no_run_status(tmp_path):
 
 
 def test_a_batch_waits_in_the_spool_until_bembel_answers(tmp_path):
-    with FakeBembel() as down:
-        down.route("POST", PATH, {"code": "server.unavailable"}, status=503)
-        first = run_playbook(tmp_path, down.url)
-    assert "waits in the spool" in " ".join((first.stdout + first.stderr).split())
-    spool = tmp_path / "spool"
-    files = os.listdir(spool)
-    assert len(files) == 1
-    assert stat.S_IMODE(os.stat(spool / files[0]).st_mode) == 0o600
-
     with FakeBembel() as fake:
+        fake.route("POST", PATH, {"code": "server.unavailable"}, status=503)
+        first = run_playbook(tmp_path, fake.url)
+        assert "waits in the spool" in " ".join((first.stdout + first.stderr).split())
+        spool = tmp_path / "spool"
+        files = os.listdir(spool)
+        assert len(files) == 1
+        assert stat.S_IMODE(os.stat(spool / files[0]).st_mode) == 0o600
+        spooled = json.loads((spool / files[0]).read_text(encoding="utf-8"))
+        assert spooled["url"] == fake.url
+        assert spooled["space"] == "cfg"
+        assert "bmb_svc_test" not in json.dumps(spooled)
+
+        down = len(fake.calls)
         fake.route("POST", PATH, {"accepted": 1, "rejected": []})
         run_playbook(tmp_path, fake.url)
     assert os.listdir(spool) == []
-    posts = [call for call in fake.calls if call["path"] == PATH]
+    posts = [call for call in fake.calls[down:] if call["path"] == PATH]
     assert len(posts) == 2
     assert posts[0]["body"]["items"] == json.loads(json.dumps(posts[0]["body"]["items"]))
     assert by_field(posts[0]["body"]["items"])["config/run.status"]["value"] == "changed"
@@ -166,21 +170,28 @@ def test_run_status(stats, status):
 
 
 class FakeClient:
-    def __init__(self, fail=False):
+    def __init__(self, fail=False, error=None):
         self.batches = []
-        self.fail = fail
+        self.error = error or (BembelError("down", retry=True) if fail else None)
 
     def post_observations(self, space, source, items):
-        if self.fail:
-            raise BembelError("down", retry=True)
+        if self.error:
+            raise self.error
         self.batches.append(list(items))
         return {"accepted": len(items), "rejected": []}
 
 
-def callback(tmp_path, client):
+def callback(tmp_path, client, **options):
     plugin = CallbackModule()
-    options = {"space": "cfg", "spool_dir": str(tmp_path / "spool"), "change_set": None}
-    plugin.get_option = options.get
+    full = {
+        "url": "https://bembel.example.org",
+        "token": "bmb_svc_test",
+        "space": "cfg",
+        "spool_dir": str(tmp_path / "spool"),
+        "change_set": None,
+    }
+    full.update(options)
+    plugin.get_option = full.get
     plugin.client = client
     return plugin
 
@@ -203,3 +214,52 @@ def test_spooled_batches_go_first_and_in_order(tmp_path):
     up = callback(tmp_path, client)
     up.send_spool()
     assert client.batches == [[{"n": 1}], [{"n": 2}]]
+
+
+def test_a_spooled_batch_goes_only_with_its_url_space_and_token(tmp_path):
+    down = callback(tmp_path, FakeClient(fail=True), space="lab")
+    down.items = [{"n": 1}]
+    down.flush()
+    for other in (
+        {"space": "cfg"},
+        {"space": "lab", "url": "https://other.example.org"},
+        {"space": "lab", "token": "bmb_svc_other"},
+    ):
+        client = FakeClient()
+        callback(tmp_path, client, **other).send_spool()
+        assert client.batches == []
+    assert len(os.listdir(tmp_path / "spool")) == 1
+
+    client = FakeClient()
+    callback(tmp_path, client, space="lab", url="https://bembel.example.org/").send_spool()
+    assert client.batches == [[{"n": 1}]]
+    assert os.listdir(tmp_path / "spool") == []
+
+
+@pytest.mark.parametrize("status", [401, 403, 404])
+def test_a_refused_batch_stays_in_the_spool(tmp_path, status):
+    down = callback(tmp_path, FakeClient(fail=True))
+    down.items = [{"n": 1}]
+    down.flush()
+    refused = FakeClient(error=BembelError("Bembel answered %d" % status, status=status))
+    callback(tmp_path, refused).send_spool()
+    assert len(os.listdir(tmp_path / "spool")) == 1
+
+    # A live batch with the same answer waits in the spool too.
+    live = callback(tmp_path, refused)
+    live.items = [{"n": 2}]
+    live.flush()
+    assert len(os.listdir(tmp_path / "spool")) == 2
+
+    client = FakeClient()
+    callback(tmp_path, client).send_spool()
+    assert client.batches == [[{"n": 1}], [{"n": 2}]]
+
+
+def test_a_malformed_batch_is_dropped(tmp_path):
+    down = callback(tmp_path, FakeClient(fail=True))
+    down.items = [{"n": 1}]
+    down.flush()
+    bad = FakeClient(error=BembelError("Bembel answered 422", status=422))
+    callback(tmp_path, bad).send_spool()
+    assert os.listdir(tmp_path / "spool") == []

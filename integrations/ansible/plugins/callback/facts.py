@@ -14,8 +14,8 @@ description:
     name and the change set.
   - In check mode the plugin sends facts and no run status.
   - It finds a host by the key C(fqdn) = C(inventory_hostname).
-  - It sends in batches of 500. When Bembel does not answer, it keeps the batch in O(spool_dir) and sends it in
-    the next run.
+  - It sends in batches of 500. When Bembel does not answer, or answers 401, 403 or 404, it keeps the batch in
+    O(spool_dir). The next run with the same O(url), O(space) and O(token) sends it.
 requirements:
   - Enable the plugin in C(callbacks_enabled).
 options:
@@ -82,6 +82,7 @@ options:
 """
 
 import datetime
+import hashlib
 import json
 import os
 import tempfile
@@ -96,6 +97,9 @@ from ansible_collections.bembel.core.plugins.plugin_utils.api import BembelError
 SOURCE = "ansible"
 BATCH = 500
 SKIP = ("NA", "None", "")
+# Bembel may take a batch with these answers later: a token gets its grant,
+# a host gets its record. The batch waits in the spool.
+KEEP = (401, 403, 404)
 
 
 def now():
@@ -220,11 +224,11 @@ class CallbackModule(CallbackBase):
                 self.spool(batch)
 
     def send(self, batch):
-        """Sends one batch. False when Bembel did not answer."""
+        """Sends one batch. False when the batch must wait in the spool."""
         try:
             answer = self.client.post_observations(self.get_option("space"), SOURCE, batch)
         except BembelError as e:
-            if e.retry:
+            if e.retry or e.status in KEEP:
                 self._display.warning("bembel.core.facts: %s; the batch waits in the spool" % e)
                 return False
             self._display.warning("bembel.core.facts: %s; the batch is dropped" % e)
@@ -237,6 +241,15 @@ class CallbackModule(CallbackBase):
     def spool_dir(self):
         return os.path.expanduser(self.get_option("spool_dir"))
 
+    def binding(self):
+        """The options of a spooled batch: only a run with the same URL, space and token sends it."""
+        token = self.get_option("token") or ""
+        return {
+            "url": (self.get_option("url") or "").rstrip("/"),
+            "space": self.get_option("space"),
+            "token_sha256": hashlib.sha256(token.encode("utf-8")).hexdigest(),
+        }
+
     def spool(self, batch):
         directory = self.spool_dir()
         try:
@@ -245,27 +258,33 @@ class CallbackModule(CallbackBase):
             name = "%020d-%s.json" % (time.time_ns(), uuid.uuid4().hex)
             fd, tmp = tempfile.mkstemp(dir=directory, prefix=".spool-")
             with os.fdopen(fd, "w", encoding="utf-8") as f:
-                json.dump(batch, f)
+                json.dump(dict(self.binding(), items=batch), f)
             os.chmod(tmp, 0o600)
             os.replace(tmp, os.path.join(directory, name))
         except OSError as e:
             self._display.warning("bembel.core.facts: cannot write the spool file: %s" % e)
 
     def send_spool(self):
-        """Sends the spooled batches, the oldest first. Stops when Bembel does not answer."""
+        """Sends the spooled batches of this URL, space and token, the oldest first.
+
+        A batch of other options stays for a run with them. The first batch that must wait stops the sending.
+        """
         directory = self.spool_dir()
         try:
             names = sorted(n for n in os.listdir(directory) if n.endswith(".json") and not n.startswith("."))
         except OSError:
             return
+        binding = self.binding()
         for name in names:
             path = os.path.join(directory, name)
             try:
                 with open(path, encoding="utf-8") as f:
-                    batch = json.load(f)
+                    spooled = json.load(f)
             except (OSError, ValueError):
                 continue
-            if not self.send(batch):
+            if not isinstance(spooled, dict) or any(spooled.get(k) != v for k, v in binding.items()):
+                continue
+            if not self.send(spooled.get("items") or []):
                 return
             try:
                 os.unlink(path)
