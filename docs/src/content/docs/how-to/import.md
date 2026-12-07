@@ -90,7 +90,7 @@ The helper reads one tab-separated file per table, as `mysql --batch` writes it.
    change set cs_01JF…
    ```
 
-   The command gives exit code 0 when the uploads work, also with row problems. `--dsn` is not in this build: dump the tables as in step 1.
+   The command gives exit code 0 when the uploads work, also with row problems.
 
 - The `cfg` branch opens the change set, and the `net` branch joins it at once. So a `net` address can name an interface that the `cfg` branch proposes.
 - Each record gets the key `ona-ref` = `ona:<table>:<id>`, so a second import updates the same records.

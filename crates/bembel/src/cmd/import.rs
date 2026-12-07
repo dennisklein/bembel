@@ -42,12 +42,9 @@ pub enum ImportCommand {
         #[arg(long)]
         map: PathBuf,
         /// A directory with one `<table>.tsv` of `mysql --batch` for each
-        /// table.
-        #[arg(long, conflicts_with = "dsn")]
-        tables: Option<PathBuf>,
-        /// The URL of the database with a read-only account.
+        /// table. A missing file counts as an empty table.
         #[arg(long)]
-        dsn: Option<String>,
+        tables: PathBuf,
         /// The space of the hosts.
         #[arg(long, default_value = "cfg")]
         cfg_space: SpaceName,
@@ -262,11 +259,9 @@ async fn csv(
     Ok(())
 }
 
-#[allow(clippy::too_many_arguments)]
 async fn ona_import(
     map: PathBuf,
-    tables: Option<PathBuf>,
-    dsn: Option<String>,
+    dir: PathBuf,
     cfg_space: SpaceName,
     net_space: SpaceName,
     branch: Option<String>,
@@ -274,16 +269,6 @@ async fn ona_import(
     remote: RemoteArgs,
 ) -> Result<(), Failure> {
     let map = ona::read_map(&read_text(&map)?).map_err(Failure::usage)?;
-    let dir = match (tables, dsn) {
-        (Some(dir), _) => dir,
-        (None, Some(_)) => {
-            return Err(Failure::usage(
-                "this build reads no MariaDB database; write each table with \
-                 `mysql --batch -e 'SELECT * FROM <table>' > <table>.tsv` and give --tables",
-            ));
-        }
-        (None, None) => return Err(Failure::usage("give --tables")),
-    };
     let mut tables = ona::Tables::new();
     for table in ona::TABLES {
         let path = dir.join(format!("{table}.tsv"));
@@ -357,12 +342,11 @@ pub async fn run(args: ImportArgs) -> Result<(), Failure> {
         ImportCommand::Ona {
             map,
             tables,
-            dsn,
             cfg_space,
             net_space,
             branch,
             out,
             remote,
-        } => ona_import(map, tables, dsn, cfg_space, net_space, branch, out, remote).await,
+        } => ona_import(map, tables, cfg_space, net_space, branch, out, remote).await,
     }
 }

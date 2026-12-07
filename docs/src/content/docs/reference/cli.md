@@ -254,14 +254,13 @@ Import data of another tool as commands on a branch.
 Import an OpenNetAdmin database into `cfg` and `net`.
 
 ```text
-bembel import ona [OPTIONS] --map <MAP>
+bembel import ona [OPTIONS] --map <MAP> --tables <TABLES>
 ```
 
 | Flag | Meaning |
 |---|---|
 | `--map <MAP>` | The map file: VRFs, blocks, zones, owner team, attributes. Required. |
-| `--tables <TABLES>` | A directory with one `<table>.tsv` of `mysql --batch` for each table. |
-| `--dsn <DSN>` | The URL of the database with a read-only account. |
+| `--tables <TABLES>` | A directory with one `<table>.tsv` of `mysql --batch` for each table. A missing file counts as an empty table. Required. |
 | `--cfg-space <CFG_SPACE>` | The space of the hosts. Default: `cfg`. |
 | `--net-space <NET_SPACE>` | The space of the network records: VRFs, VLANs, prefixes and DNS zones. Default: `net`. |
 | `--branch <BRANCH>` | The name of the import branches. Default: `import/ona-<date>`. |

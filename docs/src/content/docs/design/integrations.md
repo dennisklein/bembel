@@ -373,7 +373,7 @@ An import creates a branch with commands. `imports.create` takes only command fi
 
 ### OpenNetAdmin (L5)
 
-`bembel import ona --dsn <mariadb-url> --map map.yaml` reads the OpenNetAdmin database with a read-only database account. It uploads one command file to `cfg` and one to `net`. Then it puts the two import branches into one change set with `change-sets.create` and `branches[]`.
+`bembel import ona --tables <dir> --map map.yaml` reads the tables of the OpenNetAdmin database: one file per table, as `mysql --batch` writes it with a read-only database account. It uploads one command file to `cfg` and one to `net`. Then it puts the two import branches into one change set with `change-sets.create` and `branches[]`.
 
 | OpenNetAdmin table | Bembel kind |
 |---|---|

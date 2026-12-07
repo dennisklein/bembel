@@ -111,3 +111,23 @@ async fn migrate_up_and_status(pool: PgPool) {
     let check = bembel(&["config", "check", "--config", &config]);
     assert!(check.status.success(), "{}", text(&check.stderr));
 }
+
+#[test]
+fn import_ona_reads_table_files() {
+    // The helper reads the dumped tables; it has no database flag.
+    let help = text(&bembel(&["import", "ona", "--help"]).stdout);
+    assert!(help.contains("--tables"), "{help}");
+    assert!(!help.contains("--dsn"), "{help}");
+    let output = bembel(&["import", "ona", "--map", "ona-map.yaml"]);
+    assert_eq!(output.status.code(), Some(2));
+    assert!(text(&output.stderr).contains("--tables"));
+    let dsn = [
+        "import",
+        "ona",
+        "--map",
+        "ona-map.yaml",
+        "--dsn",
+        "mysql://ona.example.org/ona",
+    ];
+    assert_eq!(bembel(&dsn).status.code(), Some(2));
+}
