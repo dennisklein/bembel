@@ -914,42 +914,40 @@ async fn apply_record(
     Ok(())
 }
 
-/// Replaces the `sensitive` and `secret-ref` values of a forecast result
-/// with `"[redacted]"`: in the merged records, in the record conflicts and
-/// in the messages of the new findings. The error texts of `rule.error`
-/// findings and of gate gaps go as a whole. A field counts when one of the
-/// word sets marks it. `hidden` holds more value texts that the messages
-/// must not show, for example the values of the records of the findings.
-fn redact_result(result: &mut ForecastResult, sets: &[&WordSet], mut hidden: BTreeSet<String>) {
+/// Redacts a forecast result for an agent. The `sensitive` and
+/// `secret-ref` values give `"[redacted]"` in the merged records and in
+/// the record conflicts. The messages of the new findings and of the gate
+/// gaps give fixed texts, as [`findings::redact_messages`] says. A field
+/// counts when one of the word sets marks it. `hidden` holds the things
+/// whose record on main holds such a value.
+fn redact_result(result: &mut ForecastResult, sets: &[&WordSet], mut hidden: BTreeSet<Uuid>) {
     let marked = |path: &FieldPath| sets.iter().any(|words| is_redacted(words, path));
     for record in &mut result.records {
-        findings::hidden_texts(&record.values, sets, &mut hidden);
+        if findings::holds_hidden(&record.values, sets) {
+            hidden.insert(record.thing.uuid());
+        }
         sets.iter()
             .for_each(|words| redact_values(words, &mut record.values));
     }
     for conflict in &mut result.conflicts {
-        let hidden_path = conflict.thing.is_some()
-            && conflict
-                .path
-                .as_deref()
-                .and_then(|p| p.parse::<FieldPath>().ok())
-                .is_some_and(|path| marked(&path));
-        if hidden_path {
+        let hidden_path = conflict
+            .path
+            .as_deref()
+            .and_then(|p| p.parse::<FieldPath>().ok())
+            .is_some_and(|path| marked(&path));
+        if let (true, Some(thing)) = (hidden_path, &conflict.thing) {
+            hidden.insert(thing.uuid());
             let sides = [&mut conflict.base, &mut conflict.ours, &mut conflict.theirs];
             for value in sides.into_iter().flatten() {
-                hidden.extend(findings::value_texts(value));
                 *value = Value::String(REDACTED.into());
             }
         }
     }
-    findings::redact_messages(
-        result.findings.new.iter_mut().map(|f| &mut f.message),
-        hidden,
-    );
-    findings::redact_errors(result.findings.new.iter_mut(), sets);
+    findings::redact_messages(result.findings.new.iter_mut(), &hidden, sets);
     for gate in &mut result.gates {
         for failure in &mut gate.failing {
-            profiles::redact_gap(&mut failure.gap);
+            let whole = hidden.contains(&failure.thing.uuid());
+            profiles::redact_gap(&mut failure.gap, whole);
         }
     }
 }
@@ -1072,11 +1070,23 @@ impl Engine {
                                 .await?;
                         let sets = [&*cx.words, &ours];
                         let (space, main) = (cx.space.id, cx.main);
-                        let things: Vec<Uuid> =
-                            shown.findings.new.iter().map(|f| f.thing.uuid()).collect();
-                        let texts =
-                            findings::record_texts(cx.conn, space, &[main], &things, &sets).await?;
-                        redact_result(&mut shown, &sets, texts);
+                        // Main holds the merged records in this transaction.
+                        let things: Vec<Uuid> = shown
+                            .findings
+                            .new
+                            .iter()
+                            .map(|f| f.thing.uuid())
+                            .chain(
+                                shown
+                                    .gates
+                                    .iter()
+                                    .flat_map(|g| g.failing.iter().map(|f| f.thing.uuid())),
+                            )
+                            .collect();
+                        let hidden =
+                            findings::hidden_things(cx.conn, space, &[main], &things, &sets)
+                                .await?;
+                        redact_result(&mut shown, &sets, hidden);
                     }
                     Ok((row.id, steps, shown, cx.now()))
                 })

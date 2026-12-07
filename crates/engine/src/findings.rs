@@ -65,44 +65,29 @@ fn not_owned() -> Vec<String> {
     NOT_OWNED.iter().map(|s| (*s).to_owned()).collect()
 }
 
-/// The forms in which a message can show a value: a string as it is and
-/// in its JSON form, another value in its JSON form.
-pub(crate) fn value_texts(value: &Value) -> Vec<String> {
-    match value {
-        Value::String(text) => {
-            let json = value.to_string();
-            let quoted = json[1..json.len() - 1].to_owned();
-            vec![text.clone(), quoted]
-        }
-        other => vec![other.to_string()],
-    }
+/// True when a value map holds a value of a `sensitive` or `secret-ref`
+/// field. A field counts when one of the word sets marks it.
+pub(crate) fn holds_hidden(values: &Values, sets: &[&WordSet]) -> bool {
+    values
+        .iter()
+        .any(|(path, value)| !value.is_null() && sets.iter().any(|w| is_redacted(w, path)))
 }
 
-/// The texts of the `sensitive` and `secret-ref` values of a value map. A
-/// field counts when one of the word sets marks it.
-pub(crate) fn hidden_texts(values: &Values, sets: &[&WordSet], out: &mut BTreeSet<String>) {
-    for (path, value) in values {
-        if sets.iter().any(|words| is_redacted(words, path)) {
-            out.extend(value_texts(value));
-        }
-    }
-}
-
-/// The texts of the `sensitive` and `secret-ref` values of records, as
-/// the branches hold them.
-pub(crate) async fn record_texts(
+/// The things of `things` whose record, as one of the branches holds it,
+/// has a value of a `sensitive` or `secret-ref` field.
+pub(crate) async fn hidden_things(
     conn: &mut Conn,
     space: i16,
     branches: &[Uuid],
     things: &[Uuid],
     sets: &[&WordSet],
-) -> Result<BTreeSet<String>> {
-    let mut texts = BTreeSet::new();
+) -> Result<BTreeSet<Uuid>> {
+    let mut out = BTreeSet::new();
     if things.is_empty() {
-        return Ok(texts);
+        return Ok(out);
     }
-    let rows: Vec<Value> = sqlx::query_scalar(
-        "SELECT vals FROM record WHERE space = $1 AND branch = ANY($2) AND thing = ANY($3)",
+    let rows: Vec<(Uuid, Value)> = sqlx::query_as(
+        "SELECT thing, vals FROM record WHERE space = $1 AND branch = ANY($2) AND thing = ANY($3)",
     )
     .bind(space)
     .bind(branches)
@@ -110,31 +95,13 @@ pub(crate) async fn record_texts(
     .fetch_all(conn)
     .await
     .db()?;
-    for row in rows {
-        let values: Values = serde_json::from_value(row).map_err(Problem::internal)?;
-        hidden_texts(&values, sets, &mut texts);
-    }
-    Ok(texts)
-}
-
-/// Replaces each hidden text in the messages with `"[redacted]"`. A message
-/// of a rule can quote a value: an evaluation error (`rule.error`) quotes
-/// the values that it could not use.
-pub(crate) fn redact_messages<'a>(
-    messages: impl IntoIterator<Item = &'a mut String>,
-    hidden: BTreeSet<String>,
-) {
-    // The longest text first, so that a text inside another one does not
-    // leave a part of the other.
-    let mut hidden: Vec<String> = hidden.into_iter().filter(|t| !t.is_empty()).collect();
-    hidden.sort_by_key(|text| std::cmp::Reverse(text.len()));
-    for message in messages {
-        for text in &hidden {
-            if message.contains(text.as_str()) {
-                *message = message.replace(text.as_str(), REDACTED);
-            }
+    for (thing, vals) in rows {
+        let values: Values = serde_json::from_value(vals).map_err(Problem::internal)?;
+        if holds_hidden(&values, sets) {
+            out.insert(thing);
         }
     }
+    Ok(out)
 }
 
 /// True when the text is the key `team/name@release` of a rule that one
@@ -153,17 +120,28 @@ fn is_rule_key(text: &str, sets: &[&WordSet]) -> bool {
     })
 }
 
-/// Replaces the error texts of `rule.error` findings with `"[redacted]"`.
-/// An evaluation error can quote a value of each record that the rule
-/// reads: a reference, a facet, a parent. The finding does not tell which
-/// records these are, so the whole error text goes. The keys of the rules
-/// stay; a part that does not start with a known rule key goes as well.
-pub(crate) fn redact_errors<'a>(
+/// Redacts the messages of findings for an agent. The rule and the level
+/// stay; only fixed texts replace the message:
+///
+/// - `rule.error`: an evaluation error can quote a value of each record
+///   that the rule reads, such as a reference, a facet or a parent. The
+///   finding does not name these records, so each error text gives
+///   `"[redacted]"`. The keys of the rules stay; a part that does not
+///   start with a known rule key goes as well.
+/// - Another finding of a record in `hidden`, the records with a value of
+///   a `sensitive` or `secret-ref` field: the whole message gives
+///   `"[redacted]"`. A text replacement inside the message would tell an
+///   agent whether a text of its own equals a hidden value.
+pub(crate) fn redact_messages<'a>(
     findings: impl IntoIterator<Item = &'a mut Finding>,
+    hidden: &BTreeSet<Uuid>,
     sets: &[&WordSet],
 ) {
     for finding in findings {
         if finding.rule != finding_rule::RULE_ERROR {
+            if hidden.contains(&finding.thing.uuid()) {
+                finding.message = REDACTED.to_owned();
+            }
             continue;
         }
         // The run joins the errors of a record as `<key>: <error>; ...`.
@@ -187,10 +165,8 @@ pub(crate) fn redact_errors<'a>(
     }
 }
 
-/// Redacts the messages of findings for an agent: the `sensitive` and
-/// `secret-ref` values of the records of the findings, as the branch and
-/// main hold them, give `"[redacted]"`, and so does the error text of a
-/// `rule.error` finding.
+/// Redacts the messages of findings for an agent, as [`redact_messages`]
+/// says, with the records as the branches hold them.
 pub(crate) async fn redact_findings(
     conn: &mut Conn,
     space: i16,
@@ -199,9 +175,8 @@ pub(crate) async fn redact_findings(
     findings: &mut [Finding],
 ) -> Result<()> {
     let things: Vec<Uuid> = findings.iter().map(|f| f.thing.uuid()).collect();
-    let texts = record_texts(conn, space, branches, &things, sets).await?;
-    redact_messages(findings.iter_mut().map(|f| &mut f.message), texts);
-    redact_errors(findings.iter_mut(), sets);
+    let hidden = hidden_things(conn, space, branches, &things, sets).await?;
+    redact_messages(findings.iter_mut(), &hidden, sets);
     Ok(())
 }
 

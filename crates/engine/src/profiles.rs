@@ -12,6 +12,7 @@ use bembel_rules::{EvalError, EvalInput, RuleContext, RuleEngine, Snapshot, Valu
 use bembel_store::{Conn, DbResultExt, state};
 
 use crate::engine::Engine;
+use crate::findings;
 use crate::read::SpaceView;
 use crate::rules_run::compile::{self, Profile};
 use crate::rules_run::loader::{self, Reader};
@@ -36,13 +37,16 @@ const WHEN_ERROR: &str = "when gives an error: ";
 /// The start of the message of an evaluation error of a rule.
 const RULE_ERROR: &str = "the rule gives an error: ";
 
-/// Replaces the error texts in a gap with `"[redacted]"`, for an agent. An
-/// evaluation error can quote a value of each record that the expression
-/// reads, so the whole error text goes. The messages of failing rules
-/// quote only placeholders, which never show a `sensitive` value.
-pub(crate) fn redact_gap(gap: &mut ProfileGap) {
+/// Redacts the messages of a gap for an agent. An evaluation error can
+/// quote a value of each record that the expression reads, so its whole
+/// error text gives `"[redacted]"`. When the record holds a value of a
+/// `sensitive` or `secret-ref` field (`hidden`), each message gives
+/// `"[redacted]"`, as in [`crate::findings::redact_messages`].
+pub(crate) fn redact_gap(gap: &mut ProfileGap, hidden: bool) {
     for item in &mut gap.failing {
-        if let Some(start) = [WHEN_ERROR, RULE_ERROR]
+        if hidden {
+            item.message = REDACTED.to_owned();
+        } else if let Some(start) = [WHEN_ERROR, RULE_ERROR]
             .into_iter()
             .find(|start| item.message.starts_with(start))
         {
@@ -231,7 +235,7 @@ impl Engine {
             self.clock.now(),
         );
         let mut reader = scope.reader();
-        gaps(
+        let mut gap = gaps(
             &mut conn,
             &mut reader,
             &scope.view,
@@ -241,12 +245,19 @@ impl Engine {
         )
         .await?
         .remove(&thing.ulid)
-        .ok_or_else(|| Problem::not_found(format!("no record {thing} in {space}")))
-        .map(|mut gap| {
-            if actor.is_agent() {
-                redact_gap(&mut gap);
-            }
-            gap
-        })
+        .ok_or_else(|| Problem::not_found(format!("no record {thing} in {space}")))?;
+        if actor.is_agent() {
+            let branches = [branch.id, main.id];
+            let hidden = findings::hidden_things(
+                &mut conn,
+                space_row.id,
+                &branches,
+                &[thing.uuid()],
+                &[&words],
+            )
+            .await?;
+            redact_gap(&mut gap, !hidden.is_empty());
+        }
+        Ok(gap)
     }
 }

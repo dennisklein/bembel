@@ -1490,6 +1490,13 @@ async fn agents_get_no_related_values_in_rule_errors(pool: PgPool) {
     let cel = bembel_engine::Engine::new(w.pool.clone(), Default::default(), Default::default());
     w.engine = w.engine.clone().with_rules(cel.rules);
     w.seed_words(&lab(), &[PORT_TOKEN_RULE, PORT_READY]).await;
+    // A join gate checks each port against the profile.
+    sqlx::query("UPDATE space SET settings = $2 WHERE id = $1")
+        .bind(w.lab.id)
+        .bind(json!({"profile_gates": [{"profile": "lab/port-ready", "kinds": ["lab/port"]}]}))
+        .execute(&w.pool)
+        .await
+        .unwrap();
     let agent = w.agent(&w.person).await;
     let branch = w.branch(&w.lab, &agent).await;
     let secret = "vault://kv/secret";
@@ -1550,6 +1557,18 @@ async fn agents_get_no_related_values_in_rule_errors(pool: PgPool) {
     assert_eq!(errors(&shown.result.findings.new), redacted);
     let text = serde_json::to_string(&shown.result).unwrap();
     assert!(!text.contains(secret), "{text}");
+    // The gate gap shows the error text to the person only.
+    let gap_message = |forecast: &bembel_core::Forecast| {
+        forecast.result.gates[0].failing[0].gap.failing[0]
+            .message
+            .clone()
+    };
+    assert!(
+        gap_message(&real).contains(secret),
+        "{:?}",
+        real.result.gates
+    );
+    assert_eq!(gap_message(&shown), "the rule gives an error: [redacted]");
     assert_eq!(real.hash, shown.hash);
 
     // `records.profile-gap`.
@@ -1661,4 +1680,87 @@ async fn agents_never_see_values_that_main_hides(pool: PgPool) {
         )
         .await;
     assert_eq!(code(dropped), "word.breaking");
+}
+
+const NAME_RULE: &str = "
+word: rule
+name: lab/name-short
+description: The name of a device is short.
+on: lab/device
+check: size(self.device.name) < 8
+level: warning
+message: 'Device {device.name} has a long name.'
+";
+
+/// A finding of a record with a hidden value gives an agent a fixed text,
+/// so that the message never tells whether a text equals a hidden value.
+#[sqlx::test(migrator = "bembel_store::MIGRATOR")]
+async fn agents_get_fixed_texts_for_findings_of_hidden_records(pool: PgPool) {
+    use bembel_core::dto::rules::FindingsQuery;
+    let mut w = world(pool).await;
+    let cel = bembel_engine::Engine::new(w.pool.clone(), Default::default(), Default::default());
+    w.engine = w.engine.clone().with_rules(cel.rules);
+    w.seed_words(&lab(), &[NAME_RULE]).await;
+    let agent = w.agent(&w.person).await;
+    let branch = w.branch(&w.lab, &agent).await;
+    let create = |name: &str, token: Option<&str>| {
+        let mut set = json!({"lab/device.name": name});
+        if let Some(token) = token {
+            set["lab/device.token"] = json!(token);
+        }
+        json!([{"op": "record.create", "kind": "lab/device", "set": set}])
+    };
+    // The name of the agent quotes the hidden token.
+    let answer = w
+        .submit(
+            &agent,
+            &lab(),
+            &branch,
+            create("guess vault://kv/a", Some("vault://kv/a")),
+        )
+        .await
+        .unwrap();
+    let messages: Vec<&str> = answer
+        .findings
+        .added
+        .iter()
+        .map(|f| f.message.as_str())
+        .collect();
+    assert_eq!(messages, ["[redacted]"]);
+    // A record without a hidden value keeps its message.
+    let answer = w
+        .submit(&agent, &lab(), &branch, create("a long name", None))
+        .await
+        .unwrap();
+    assert_eq!(
+        answer.findings.added[0].message,
+        "Device a long name has a long name."
+    );
+    let query = FindingsQuery {
+        branch: Some(branch),
+        ..FindingsQuery::default()
+    };
+    let page = w
+        .engine
+        .findings_list(&agent, &lab(), &query)
+        .await
+        .unwrap();
+    let mut listed: Vec<&str> = page.items.iter().map(|f| f.message.as_str()).collect();
+    listed.sort_unstable();
+    assert_eq!(
+        listed,
+        ["Device a long name has a long name.", "[redacted]"]
+    );
+    let real = w
+        .engine
+        .findings_list(&w.person, &lab(), &query)
+        .await
+        .unwrap();
+    assert!(
+        real.items
+            .iter()
+            .any(|f| f.message == "Device guess vault://kv/a has a long name."),
+        "{:?}",
+        real.items
+    );
 }
