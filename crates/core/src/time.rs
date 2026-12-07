@@ -13,7 +13,9 @@ use ulid::Ulid;
 pub use jiff::SignedDuration;
 
 /// A point in time, in UTC. The text form and the wire form are RFC 3339,
-/// for example `2026-12-07T08:30:00Z`.
+/// for example `2026-12-07T08:30:00Z`. The fraction of a second has 0, 3,
+/// 6 or 9 digits, the fewest that hold it: `08:30:00.500Z`. Stored values,
+/// events and exports keep this one form.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Timestamp(jiff::Timestamp);
 
@@ -74,7 +76,17 @@ impl From<Timestamp> for jiff::Timestamp {
 
 impl fmt::Display for Timestamp {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        self.0.fmt(f)
+        let nanos = self.0.subsec_nanosecond();
+        let digits = if nanos == 0 {
+            0
+        } else if nanos % 1_000_000 == 0 {
+            3
+        } else if nanos % 1_000 == 0 {
+            6
+        } else {
+            9
+        };
+        write!(f, "{:.digits$}", self.0)
     }
 }
 
@@ -129,7 +141,7 @@ impl std::ops::Sub<Timestamp> for Timestamp {
 
 impl Serialize for Timestamp {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
-        self.0.serialize(s)
+        s.collect_str(self)
     }
 }
 
@@ -370,6 +382,33 @@ mod tests {
         let a = ids.ulid();
         let b = ids.ulid();
         assert!(b > a);
+    }
+
+    #[test]
+    fn the_text_form_has_3_6_or_9_fraction_digits() {
+        for (input, text) in [
+            ("2026-12-07T08:30:00Z", "2026-12-07T08:30:00Z"),
+            ("2026-12-07T08:30:00.000Z", "2026-12-07T08:30:00Z"),
+            ("2026-12-07T08:30:00.5Z", "2026-12-07T08:30:00.500Z"),
+            ("2026-12-07T08:30:00.12Z", "2026-12-07T08:30:00.120Z"),
+            ("2026-12-07T08:30:00.0005Z", "2026-12-07T08:30:00.000500Z"),
+            (
+                "2026-12-07T08:30:00.123456789Z",
+                "2026-12-07T08:30:00.123456789Z",
+            ),
+            (
+                "2026-12-07T08:30:00.10000001Z",
+                "2026-12-07T08:30:00.100000010Z",
+            ),
+            ("2026-12-07T09:30:00.25+01:00", "2026-12-07T08:30:00.250Z"),
+            ("1969-12-31T23:59:59.5Z", "1969-12-31T23:59:59.500Z"),
+        ] {
+            let time: Timestamp = input.parse().unwrap();
+            assert_eq!(time.to_string(), text, "{input}");
+            assert_eq!(serde_json::to_value(time).unwrap(), text, "{input}");
+            let back: Timestamp = serde_json::from_value(text.into()).unwrap();
+            assert_eq!(back, time);
+        }
     }
 
     #[test]

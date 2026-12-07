@@ -466,6 +466,11 @@ mod tests {
             check("{type: timestamp}", json!("2026-11-04T19:02:41+01:00")).unwrap(),
             "2026-11-04T18:02:41Z"
         );
+        // The fraction keeps 3, 6 or 9 digits, as stored values have it.
+        assert_eq!(
+            check("{type: timestamp}", json!("2026-11-04T19:02:41.5+01:00")).unwrap(),
+            "2026-11-04T18:02:41.500Z"
+        );
     }
 
     #[test]
