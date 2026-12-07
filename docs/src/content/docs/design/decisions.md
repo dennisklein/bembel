@@ -13,7 +13,7 @@ sidebar:
 
 **Consequences.**
 - One image and one binary for all roles; no OpenSSL with `rustls`.
-- The type system and `sqlx` query checks catch many errors at build time.
+- The type system catches many errors at build time. The database tests check each SQL query.
 - Fewer contributors know Rust than Go or Python. The design keeps the code plain: no custom macros beyond derive, no async trait tricks where a plain function works.
 - The Ansible collection (Python) and the Ohai plugin (Ruby) stay in the languages of their tools.
 - Only `bembel-rules` imports `cel`, at a pinned version, because the crate is before 1.0.

@@ -87,7 +87,7 @@ Pure properties compare with the reference model. Database properties use a stat
 ## CI
 
 - Database tests run against PostgreSQL 16 and the newest PostgreSQL release, as service containers.
-- Builds use the committed `.sqlx/` with `SQLX_OFFLINE=true`; see [development setup](/bembel/design/operations/#development-setup).
+- A build needs no database. The database tests run each SQL query; see [development setup](/bembel/design/operations/#development-setup).
 - Tests run with `cargo nextest`.
 - The fake OIDC issuer serves discovery, JWKS, token and device endpoints. Keycloak runs only in the cluster tier.
 

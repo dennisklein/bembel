@@ -222,13 +222,10 @@ Not in the database: the configuration, the secrets, the export signing key, the
 
 mise installs the tools and runs the tasks. There is no Makefile.
 
-`mise.toml` pins an exact version of each tool, also `cargo:sqlx-cli` and `cargo:cargo-nextest`. CI and development use the same versions.
+`mise.toml` pins an exact version of each tool, also `cargo:cargo-nextest`. CI and development use the same versions.
 
 ```toml
 # mise.toml (excerpt)
-[env]
-SQLX_OFFLINE = "true"
-
 [tasks.build]
 run = "npm --prefix ui ci && npm --prefix ui run build && cargo build --release"
 
@@ -236,19 +233,20 @@ run = "npm --prefix ui ci && npm --prefix ui run build && cargo build --release"
 run = "deploy/dev/up.sh"
 
 [tasks."dev:down"]
-run = "kind delete cluster --name bembel-dev"
+run = "deploy/dev/down.sh"
 ```
 
 | Task | Does |
 |---|---|
 | `mise run build` | Builds the UI, then the binary with the UI embedded (`rust-embed`). |
 | `mise run test` | `cargo nextest run` and the UI tests; see [testing](/bembel/design/testing/). |
-| `mise run lint` | `cargo fmt --check`, `cargo clippy -D warnings`, `cargo sqlx prepare --check --workspace`, UI lint, `helm lint`, `ansible-lint`, `rubocop` for the Ohai plugin. |
+| `mise run lint` | `cargo fmt --check`, `cargo clippy -D warnings`, UI lint, `helm lint`, `ansible-lint`, `rubocop` for the Ohai plugin. |
 | `mise run docs` | Builds this site. |
 | `mise run db:up`, `db:down` | Starts or stops a PostgreSQL container for local mode. |
-| `mise run db:prepare` | `cargo sqlx prepare --workspace`. The repository commits `.sqlx/`. |
 | `mise run dev:up` | Creates the kind cluster `bembel-dev` (see below). |
 | `mise run dev:down` | Deletes the kind cluster. |
+
+The SQL queries are checked at run time. The database tests run each query, so a build needs no database.
 
 `mise run dev:up` does these steps:
 
