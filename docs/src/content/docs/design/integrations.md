@@ -142,8 +142,10 @@ compose:
       "bembel_secret_refs": {"bmc_password": "vault:kv/hpc/bmc/cn-017#password"},
       "bembel_context": "main", "bembel_words_version": 42
     }}},
-  "all": {"children": ["ungrouped", "bembel_role_compute", "bembel_group_slurm_gpu"]},
+  "all": {"children": ["ungrouped", "bembel_role_compute", "bembel_state_active", "bembel_site_site_a", "bembel_group_slurm_gpu"]},
   "bembel_role_compute": {"hosts": ["cn-017.example.org"]},
+  "bembel_state_active": {"hosts": ["cn-017.example.org"]},
+  "bembel_site_site_a": {"hosts": ["cn-017.example.org"]},
   "bembel_group_slurm_gpu": {"hosts": ["cn-017.example.org"]}
 }
 ```

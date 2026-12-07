@@ -757,6 +757,23 @@ impl Engine {
         .await
     }
 
+    /// The spaces that have observed values or drift rows.
+    pub async fn drift_spaces(&self) -> Result<Vec<SpaceName>> {
+        let mut conn = self.pool.acquire().await.db()?;
+        let names: Vec<String> = sqlx::query_scalar(
+            "SELECT s.name FROM space s WHERE \
+             EXISTS (SELECT 1 FROM observed_value o WHERE o.space = s.id) \
+             OR EXISTS (SELECT 1 FROM drift d WHERE d.space = s.id) ORDER BY s.name",
+        )
+        .fetch_all(&mut *conn)
+        .await
+        .db()?;
+        names
+            .iter()
+            .map(|n| n.parse().map_err(Problem::internal))
+            .collect()
+    }
+
     /// Recomputes the drift of a space: rows that exist and fields of mode
     /// `both` with observed values. It reports drift that became due and
     /// clears drift that ended, for example when an observation became

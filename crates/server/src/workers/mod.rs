@@ -10,6 +10,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::state::AppState;
 
+pub mod drift;
 pub mod export_builder;
 pub mod lease;
 pub mod outbox;
@@ -36,6 +37,7 @@ pub fn all() -> Vec<Arc<dyn Worker>> {
     [
         reaper::workers(),
         rule_runner::workers(),
+        drift::workers(),
         export_builder::workers(),
         outbox::workers(),
         partitions::workers(),

@@ -117,6 +117,7 @@ Each replica runs the contract and all workers as tokio tasks. No replica is a l
 | Adapter runner (Later) | One adapter | Lease `adapter:<name>` | Trigger or poll interval |
 | Projector (Later) | Event logs of all spaces | Lease `projector` | At once, poll 5 s |
 | Rule runner | Full run of one space | Lease `rules:<space>` | Nightly |
+| Drift sweep | Drift of one space that became due or ended | Lease `drift.sweep` | 60 s |
 | Reaper | Holds, idempotency keys, sessions, outbox rows, observation partitions, audit partitions, agent branches; later inbox rows and chat turns | `FOR UPDATE SKIP LOCKED`, 500 rows | 60 s |
 
 - A lease is a row in `job_lease` with a holder, a `generation` and an end time (TTL 2 minutes) in database time. The holder renews it every 30 s.
