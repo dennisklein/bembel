@@ -358,18 +358,36 @@ fn time_arithmetic_overflows_to_an_error() {
 #[test]
 fn regular_expressions_are_bounded() {
     let fx = long_notes(slow());
-    // A pattern that compiles to more than 1 MiB: the check refuses a
+    // A pattern that compiles to more than 10 MiB: the check refuses a
     // literal, the evaluation a built pattern.
-    for pattern in [r"\w{100}\w{100}b", r"(\w{50}){20}b", r"\w{1000}c"] {
+    for pattern in [r"\w{300}b", r"(\w{50}){20}b", r"\w{1000}c"] {
         refused(
             &fx,
             &format!("self.rack.notes.matches(r'{pattern}')"),
-            "more than 1024 KiB",
+            "more than 10 MiB",
         );
         failed(
             &fx,
             &format!("matches(self.rack.notes, trim(r'{pattern}'))"),
-            "more than 1024 KiB",
+            "more than 10 MiB",
+        );
+    }
+    // Common Unicode patterns compile, as a literal and as a built one.
+    for (pattern, name_matches) in [
+        (r"^\w{1,64}$", true),
+        (r"^[\w.-]{1,63}$", true),
+        (r"^(\w+\s?){1,50}$", true),
+        (r"^\p{Lu}[\p{L} ]{1,200}$", false),
+    ] {
+        gives(
+            &fx,
+            &format!("self.rack.name.matches(r'{pattern}')"),
+            Value::Bool(name_matches),
+        );
+        gives(
+            &fx,
+            &format!("matches(self.rack.name, trim(r'{pattern}'))"),
+            Value::Bool(name_matches),
         );
     }
     // The error of a bad pattern does not repeat the pattern.

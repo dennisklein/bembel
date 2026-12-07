@@ -57,9 +57,11 @@ const METER: &str = "@meter";
 /// The function that the check puts in place of each `matches()`. It
 /// compiles the pattern with the limits of [`regex`].
 const MATCHES: &str = "@matches";
-/// A regular expression compiles to at most this many bytes. A larger one
-/// can take seconds for one match on a string of 64 KiB.
-pub(crate) const MAX_REGEX: usize = 1024 * 1024;
+/// A regular expression compiles to at most this many bytes, the default
+/// of the `regex` crate. Common Unicode patterns such as `^\w{1,64}$` need
+/// more than 1 MiB. The width of a pattern and the deadline bound the cost
+/// of a match; see [`Pattern`].
+pub(crate) const MAX_REGEX: usize = 10 * 1024 * 1024;
 
 /// A compiled pattern of `matches()` and its width: the number of
 /// characters and classes that it can match at the same time, with each
@@ -85,8 +87,8 @@ pub(crate) fn regex(pattern: &str) -> Result<Pattern, String> {
         .build()
         .map_err(|error| match error {
             regex::Error::CompiledTooBig(_) => format!(
-                "the regular expression compiles to more than {} KiB",
-                MAX_REGEX / 1024
+                "the regular expression compiles to more than {} MiB",
+                MAX_REGEX / (1024 * 1024)
             ),
             _ => BAD_PATTERN.to_owned(),
         })?;

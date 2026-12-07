@@ -142,7 +142,7 @@ The `cel` crate gives an iteration limit and a cancellation deadline. Bembel set
 - An exceeded budget or deadline ends the evaluation with the finding `rule.cost-exceeded` at level `warning`.
 - Lists in record values are at most 1000 items. Thus macros over values stay bounded.
 - A string or a `bytes` value is at most 64 KiB. A list that `+` builds is at most 10 000 items.
-- The pattern of `matches()` compiles to at most 1 MiB, one time for each evaluation. A larger pattern can take seconds for one match; it gives `rule.error`.
+- The pattern of `matches()` compiles to at most 10 MiB, one time for each evaluation. Common Unicode patterns such as `^\w{1,64}$` fit. A larger pattern gives `rule.error`.
 - The width of a pattern is the number of characters and classes that it holds, with each repetition counted out: `a{3}b` has a width of 4. One match can do this many steps for each byte of the text. Thus `a{3000}c` on a text of 64 KiB exceeds the budget before the match.
 - A window is at most 366 days long. Its `rrule` has at most 96 start times in a day, and no `BYSECOND`, `COUNT` or `DTSTART`.
 
