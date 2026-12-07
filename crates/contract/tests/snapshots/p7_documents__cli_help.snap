@@ -2,6 +2,468 @@
 source: crates/contract/tests/p7_documents.rs
 expression: text
 ---
+$ bembel records --help
+Call the records operations.
+
+Usage: bembel records <COMMAND>
+
+Commands:
+  get          Read one record in a context.
+  query        Query the records of a kind in a context.
+  history      List the events of a record, newest first.
+  backlinks    List the records that refer to a thing.
+  profile-gap  Read the gap of a record to a profile.
+  help         Print this message or the help of the given subcommand(s)
+
+Options:
+  -h, --help  Print help
+
+$ bembel records get --help
+Read one record in a context.
+
+The answer holds the observed values, the computed columns of `fields`, the command ops that the actor may send in `allowed`, and in `denied` the columns that cross into a space the actor cannot read.
+
+Usage: bembel records get [OPTIONS] --space <SPACE> --thing <THING>
+
+Options:
+      --space <SPACE>
+          The space in the path.
+
+      --thing <THING>
+          The thing in the path.
+
+      --context <CONTEXT>
+          `main` (default), `branch:<id>` or `changeset:<id>`.
+
+      --as-of <AS_OF>
+          RFC 3339. Works on main only.
+
+      --as-of-seq <NUMBER>
+          The `seq` of an earlier answer. It repeats that read exactly.
+
+      --fields <VALUE>
+          Field paths and CEL expressions. Each gives a member of `fields`. Separate values with commas.
+
+  -o, --output <FORM>
+          The output form. Default: table on a terminal, else json.
+          
+          [possible values: table, json, yaml]
+
+      --url <URL>
+          The base URL of the server, for example https://bembel.example.org.
+          
+          [env: BEMBEL_URL]
+
+      --token <TOKEN>
+          A bmb_* token.
+          
+          [env: BEMBEL_TOKEN]
+
+  -h, --help
+          Print help (see a summary with '-h')
+
+Operation records.get: GET /v1/spaces/{space}/records/{thing}
+
+$ bembel records query --help
+Query the records of a kind in a context.
+
+A CEL `where` filters the records. Without `sort` the page follows the ULID order and stays stable under writes. A query beyond the limits of `query` gives `query.too-costly`.
+
+Usage: bembel records query [OPTIONS] --space <SPACE>
+
+Options:
+      --space <SPACE>
+          The space in the path.
+
+      --of <OF>
+          The kind: `team/name`, or a pin of a published kind of another space.
+
+      --where <WHERE>
+          A CEL filter over `self` and `params`.
+
+      --params <JSON>
+          (JSON)
+
+      --fields <VALUE>
+          Field paths and CEL expressions. Each gives a member of `fields`. Separate values with commas.
+
+      --sort <VALUE>
+          Field paths. A leading `-` sorts down. The id ends each sort. Separate values with commas.
+
+      --context <CONTEXT>
+          `main` (default), `branch:<id>` or `changeset:<id>`.
+
+      --as-of <AS_OF>
+          RFC 3339. Works on main only.
+
+      --as-of-seq <NUMBER>
+          The `seq` of an earlier answer. It repeats that read exactly.
+
+      --count <VALUE>
+          [possible values: estimate, exact]
+
+      --page-size <NUMBER>
+          
+
+      --page-token <PAGE_TOKEN>
+          
+
+      --json <JSON>
+          The full request body as JSON text. Flags go over it.
+
+      --file <PATH>
+          A file with the full request body (JSON). Flags go over it.
+
+  -o, --output <FORM>
+          The output form. Default: table on a terminal, else json.
+          
+          [possible values: table, json, yaml]
+
+      --url <URL>
+          The base URL of the server, for example https://bembel.example.org.
+          
+          [env: BEMBEL_URL]
+
+      --token <TOKEN>
+          A bmb_* token.
+          
+          [env: BEMBEL_TOKEN]
+
+  -h, --help
+          Print help (see a summary with '-h')
+
+Operation records.query: POST /v1/spaces/{space}/records/query
+
+$ bembel records history --help
+List the events of a record, newest first.
+
+Usage: bembel records history [OPTIONS] --space <SPACE> --thing <THING>
+
+Options:
+      --space <SPACE>            The space in the path.
+      --thing <THING>            The thing in the path.
+      --branch <BRANCH>          `main`, or a branch id. Default: main and the branches that the actor can read.
+      --page-size <NUMBER>       
+      --page-token <PAGE_TOKEN>  
+  -o, --output <FORM>            The output form. Default: table on a terminal, else json. [possible values: table, json, yaml]
+      --url <URL>                The base URL of the server, for example https://bembel.example.org. [env: BEMBEL_URL]
+      --token <TOKEN>            A bmb_* token. [env: BEMBEL_TOKEN]
+  -h, --help                     Print help
+
+Operation records.history: GET /v1/spaces/{space}/records/{thing}/history
+
+$ bembel records backlinks --help
+List the records that refer to a thing.
+
+Only references from readable spaces count.
+
+Usage: bembel records backlinks [OPTIONS] --space <SPACE> --thing <THING>
+
+Options:
+      --space <SPACE>
+          The space in the path.
+
+      --thing <THING>
+          The thing in the path.
+
+      --page-size <NUMBER>
+          
+
+      --page-token <PAGE_TOKEN>
+          
+
+  -o, --output <FORM>
+          The output form. Default: table on a terminal, else json.
+          
+          [possible values: table, json, yaml]
+
+      --url <URL>
+          The base URL of the server, for example https://bembel.example.org.
+          
+          [env: BEMBEL_URL]
+
+      --token <TOKEN>
+          A bmb_* token.
+          
+          [env: BEMBEL_TOKEN]
+
+  -h, --help
+          Print help (see a summary with '-h')
+
+Operation records.backlinks: GET /v1/spaces/{space}/records/{thing}/backlinks
+
+$ bembel records profile-gap --help
+Read the gap of a record to a profile.
+
+The missing fields and the failing rules, with their messages. A record whose `when` is false passes.
+
+Usage: bembel records profile-gap [OPTIONS] --space <SPACE> --thing <THING> --profile <PROFILE>
+
+Options:
+      --space <SPACE>
+          The space in the path.
+
+      --thing <THING>
+          The thing in the path.
+
+      --profile <PROFILE>
+          `team/name` of the profile.
+
+      --context <CONTEXT>
+          `main` (default), `branch:<id>` or `changeset:<id>`.
+
+  -o, --output <FORM>
+          The output form. Default: table on a terminal, else json.
+          
+          [possible values: table, json, yaml]
+
+      --url <URL>
+          The base URL of the server, for example https://bembel.example.org.
+          
+          [env: BEMBEL_URL]
+
+      --token <TOKEN>
+          A bmb_* token.
+          
+          [env: BEMBEL_TOKEN]
+
+  -h, --help
+          Print help (see a summary with '-h')
+
+Operation records.profile-gap: GET /v1/spaces/{space}/records/{thing}/profiles/{profile}
+
+$ bembel things --help
+Call the things operations.
+
+Usage: bembel things <COMMAND>
+
+Commands:
+  get     Read the registry row of a thing.
+  lookup  Find things by a landscape key.
+  help    Print this message or the help of the given subcommand(s)
+
+Options:
+  -h, --help  Print help
+
+$ bembel things get --help
+Read the registry row of a thing.
+
+Usage: bembel things get [OPTIONS] --thing <THING>
+
+Options:
+      --thing <THING>  The thing in the path.
+  -o, --output <FORM>  The output form. Default: table on a terminal, else json. [possible values: table, json, yaml]
+      --url <URL>      The base URL of the server, for example https://bembel.example.org. [env: BEMBEL_URL]
+      --token <TOKEN>  A bmb_* token. [env: BEMBEL_TOKEN]
+  -h, --help           Print help
+
+Operation things.get: GET /v1/things/{thing}
+
+$ bembel things lookup --help
+Find things by a landscape key.
+
+The key is `<name>:<value>`, for example a serial number.
+
+Usage: bembel things lookup [OPTIONS] --key <KEY>
+
+Options:
+      --key <KEY>
+          `<name>:<value>` of a landscape key, for example `serial:CZ2D1A0B7`.
+
+  -o, --output <FORM>
+          The output form. Default: table on a terminal, else json.
+          
+          [possible values: table, json, yaml]
+
+      --url <URL>
+          The base URL of the server, for example https://bembel.example.org.
+          
+          [env: BEMBEL_URL]
+
+      --token <TOKEN>
+          A bmb_* token.
+          
+          [env: BEMBEL_TOKEN]
+
+  -h, --help
+          Print help (see a summary with '-h')
+
+Operation things.lookup: GET /v1/things
+
+$ bembel search --help
+Call the search operations.
+
+Usage: bembel search <COMMAND>
+
+Commands:
+  run   Search the records of main in readable spaces.
+  help  Print this message or the help of the given subcommand(s)
+
+Options:
+  -h, --help  Print help
+
+$ bembel search run --help
+Search the records of main in readable spaces.
+
+The text matches values, ids and keys. Sensitive fields are not searched.
+
+Usage: bembel search run [OPTIONS] --q <Q>
+
+Options:
+      --q <Q>
+          The text to find, 1 to 256 characters.
+
+      --spaces <SPACES>
+          Space names, separated by commas. Default: all readable spaces.
+
+      --page-size <NUMBER>
+          
+
+      --page-token <PAGE_TOKEN>
+          
+
+  -o, --output <FORM>
+          The output form. Default: table on a terminal, else json.
+          
+          [possible values: table, json, yaml]
+
+      --url <URL>
+          The base URL of the server, for example https://bembel.example.org.
+          
+          [env: BEMBEL_URL]
+
+      --token <TOKEN>
+          A bmb_* token.
+          
+          [env: BEMBEL_TOKEN]
+
+  -h, --help
+          Print help (see a summary with '-h')
+
+Operation search.run: GET /v1/search
+
+$ bembel findings --help
+Call the findings operations.
+
+Usage: bembel findings <COMMAND>
+
+Commands:
+  list  List the findings of a space or a branch.
+  help  Print this message or the help of the given subcommand(s)
+
+Options:
+  -h, --help  Print help
+
+$ bembel findings list --help
+List the findings of a space or a branch.
+
+The findings of the rules, by thing and rule. A branch sees its own findings for the records that its commands checked, else those of main.
+
+Usage: bembel findings list [OPTIONS] --space <SPACE>
+
+Options:
+      --space <SPACE>
+          The space in the path.
+
+      --branch <BRANCH>
+          `main`, or a branch id. Default `main`. A branch sees its own findings for the records that it checked, else those of main.
+
+      --level <VALUE>
+          Only findings at this level.
+          
+          [possible values: info, warning, stop]
+
+      --thing <THING>
+          Only findings of this thing.
+
+      --page-size <NUMBER>
+          
+
+      --page-token <PAGE_TOKEN>
+          
+
+  -o, --output <FORM>
+          The output form. Default: table on a terminal, else json.
+          
+          [possible values: table, json, yaml]
+
+      --url <URL>
+          The base URL of the server, for example https://bembel.example.org.
+          
+          [env: BEMBEL_URL]
+
+      --token <TOKEN>
+          A bmb_* token.
+          
+          [env: BEMBEL_TOKEN]
+
+  -h, --help
+          Print help (see a summary with '-h')
+
+Operation findings.list: GET /v1/spaces/{space}/findings
+
+$ bembel tasks --help
+Call the tasks operations.
+
+Usage: bembel tasks <COMMAND>
+
+Commands:
+  list   List the tasks of a space.
+  close  Close a task as done or dismissed.
+  help   Print this message or the help of the given subcommand(s)
+
+Options:
+  -h, --help  Print help
+
+$ bembel tasks list --help
+List the tasks of a space.
+
+Usage: bembel tasks list [OPTIONS] --space <SPACE>
+
+Options:
+      --space <SPACE>            The space in the path.
+      --state <VALUE>            Only tasks in this state. [possible values: open, done, dismissed]
+      --team <TEAM>              Only tasks of the team with this handle.
+      --page-size <NUMBER>       
+      --page-token <PAGE_TOKEN>  
+  -o, --output <FORM>            The output form. Default: table on a terminal, else json. [possible values: table, json, yaml]
+      --url <URL>                The base URL of the server, for example https://bembel.example.org. [env: BEMBEL_URL]
+      --token <TOKEN>            A bmb_* token. [env: BEMBEL_TOKEN]
+  -h, --help                     Print help
+
+Operation tasks.list: GET /v1/spaces/{space}/tasks
+
+$ bembel tasks close --help
+Close a task as done or dismissed.
+
+Usage: bembel tasks close [OPTIONS] --space <SPACE> --task <TASK>
+
+Options:
+      --space <SPACE>
+          The space in the path.
+      --task <TASK>
+          The task in the path.
+      --idempotency-key <IDEMPOTENCY_KEY>
+          The idempotency key: 8 to 255 characters. A retry with the same key and input gives the first answer. When it is missing, a new key is made.
+      --state <VALUE>
+          `done` or `dismissed`. [possible values: open, done, dismissed]
+      --note <NOTE>
+          
+      --json <JSON>
+          The full request body as JSON text. Flags go over it.
+      --file <PATH>
+          A file with the full request body (JSON). Flags go over it.
+  -o, --output <FORM>
+          The output form. Default: table on a terminal, else json. [possible values: table, json, yaml]
+      --url <URL>
+          The base URL of the server, for example https://bembel.example.org. [env: BEMBEL_URL]
+      --token <TOKEN>
+          A bmb_* token. [env: BEMBEL_TOKEN]
+  -h, --help
+          Print help
+
+Operation tasks.close: POST /v1/spaces/{space}/tasks/{task}/close
+
 $ bembel commands --help
 Call the commands operations.
 
@@ -378,6 +840,648 @@ Options:
 
 Operation declarations.check: POST /v1/declarations/check
 
+$ bembel branches --help
+Call the branches operations.
+
+Usage: bembel branches <COMMAND>
+
+Commands:
+  create          Open a branch in a space.
+  list            List the branches of a space.
+  get             Get a branch.
+  diff            List the changed records and words of a branch.
+  evidence-add    Add a file or a link to a branch.
+  evidence-list   List the evidence of a branch.
+  forecast        Forecast the join of a branch.
+  request-review  Ask for a review of a branch.
+  close           Close a branch without a join.
+  approve         Approve the forecast of a branch.
+  reject          Send a branch in review back to open.
+  join            Join an approved branch into main.
+  help            Print this message or the help of the given subcommand(s)
+
+Options:
+  -h, --help  Print help
+
+$ bembel branches create --help
+Open a branch in a space.
+
+A private branch is seen only by its author and the person it acts for, until a review request. An agent has at most 20 open branches.
+
+Usage: bembel branches create [OPTIONS] --space <SPACE>
+
+Options:
+      --space <SPACE>
+          The space in the path.
+
+      --idempotency-key <IDEMPOTENCY_KEY>
+          The idempotency key: 8 to 255 characters. A retry with the same key and input gives the first answer. When it is missing, a new key is made.
+
+      --name <NAME>
+          `^[a-z0-9][a-z0-9._/-]{0,63}$`, unique in the space.
+
+      --visibility <VALUE>
+          Default `space`.
+          
+          [possible values: space, private]
+
+      --change-set <CHANGE_SET>
+          The change set that the branch joins.
+
+      --json <JSON>
+          The full request body as JSON text. Flags go over it.
+
+      --file <PATH>
+          A file with the full request body (JSON). Flags go over it.
+
+  -o, --output <FORM>
+          The output form. Default: table on a terminal, else json.
+          
+          [possible values: table, json, yaml]
+
+      --url <URL>
+          The base URL of the server, for example https://bembel.example.org.
+          
+          [env: BEMBEL_URL]
+
+      --token <TOKEN>
+          A bmb_* token.
+          
+          [env: BEMBEL_TOKEN]
+
+  -h, --help
+          Print help (see a summary with '-h')
+
+Operation branches.create: POST /v1/spaces/{space}/branches
+
+$ bembel branches list --help
+List the branches of a space.
+
+Usage: bembel branches list [OPTIONS] --space <SPACE>
+
+Options:
+      --space <SPACE>            The space in the path.
+      --state <VALUE>            [possible values: open, review, approved, joined, closed]
+      --author <VALUE>           `me`: only the branches of the actor. [possible values: me]
+      --page-size <NUMBER>       
+      --page-token <PAGE_TOKEN>  
+  -o, --output <FORM>            The output form. Default: table on a terminal, else json. [possible values: table, json, yaml]
+      --url <URL>                The base URL of the server, for example https://bembel.example.org. [env: BEMBEL_URL]
+      --token <TOKEN>            A bmb_* token. [env: BEMBEL_TOKEN]
+  -h, --help                     Print help
+
+Operation branches.list: GET /v1/spaces/{space}/branches
+
+$ bembel branches get --help
+Get a branch.
+
+Usage: bembel branches get [OPTIONS] --space <SPACE> --branch <BRANCH>
+
+Options:
+      --space <SPACE>    The space in the path.
+      --branch <BRANCH>  The branch in the path.
+  -o, --output <FORM>    The output form. Default: table on a terminal, else json. [possible values: table, json, yaml]
+      --url <URL>        The base URL of the server, for example https://bembel.example.org. [env: BEMBEL_URL]
+      --token <TOKEN>    A bmb_* token. [env: BEMBEL_TOKEN]
+  -h, --help             Print help
+
+Operation branches.get: GET /v1/spaces/{space}/branches/{branch}
+
+$ bembel branches diff --help
+List the changed records and words of a branch.
+
+Each item has base (main at the first touch), ours (the branch) and theirs (main now). Records come first.
+
+Usage: bembel branches diff [OPTIONS] --space <SPACE> --branch <BRANCH>
+
+Options:
+      --space <SPACE>
+          The space in the path.
+
+      --branch <BRANCH>
+          The branch in the path.
+
+      --page-size <NUMBER>
+          
+
+      --page-token <PAGE_TOKEN>
+          
+
+  -o, --output <FORM>
+          The output form. Default: table on a terminal, else json.
+          
+          [possible values: table, json, yaml]
+
+      --url <URL>
+          The base URL of the server, for example https://bembel.example.org.
+          
+          [env: BEMBEL_URL]
+
+      --token <TOKEN>
+          A bmb_* token.
+          
+          [env: BEMBEL_TOKEN]
+
+  -h, --help
+          Print help (see a summary with '-h')
+
+Operation branches.diff: GET /v1/spaces/{space}/branches/{branch}/diff
+
+$ bembel branches evidence-add --help
+Add a file or a link to a branch.
+
+The media is text/plain, application/json or text/uri-list. The body has at most 1 MiB.
+
+Usage: bembel branches evidence-add [OPTIONS] --space <SPACE> --branch <BRANCH>
+
+Options:
+      --space <SPACE>
+          The space in the path.
+
+      --branch <BRANCH>
+          The branch in the path.
+
+      --idempotency-key <IDEMPOTENCY_KEY>
+          The idempotency key: 8 to 255 characters. A retry with the same key and input gives the first answer. When it is missing, a new key is made.
+
+      --json <JSON>
+          The full request body as JSON text. Flags go over it.
+
+      --file <PATH>
+          A file with the full request body (JSON). Flags go over it.
+
+  -o, --output <FORM>
+          The output form. Default: table on a terminal, else json.
+          
+          [possible values: table, json, yaml]
+
+      --url <URL>
+          The base URL of the server, for example https://bembel.example.org.
+          
+          [env: BEMBEL_URL]
+
+      --token <TOKEN>
+          A bmb_* token.
+          
+          [env: BEMBEL_TOKEN]
+
+  -h, --help
+          Print help (see a summary with '-h')
+
+Operation branches.evidence-add: POST /v1/spaces/{space}/branches/{branch}/evidence
+
+$ bembel branches evidence-list --help
+List the evidence of a branch.
+
+Usage: bembel branches evidence-list [OPTIONS] --space <SPACE> --branch <BRANCH>
+
+Options:
+      --space <SPACE>            The space in the path.
+      --branch <BRANCH>          The branch in the path.
+      --page-size <NUMBER>       
+      --page-token <PAGE_TOKEN>  
+  -o, --output <FORM>            The output form. Default: table on a terminal, else json. [possible values: table, json, yaml]
+      --url <URL>                The base URL of the server, for example https://bembel.example.org. [env: BEMBEL_URL]
+      --token <TOKEN>            A bmb_* token. [env: BEMBEL_TOKEN]
+  -h, --help                     Print help
+
+Operation branches.evidence-list: GET /v1/spaces/{space}/branches/{branch}/evidence
+
+$ bembel branches forecast --help
+Forecast the join of a branch.
+
+Runs the join steps without a change: merged words and records, conflicts, new and cleared findings, gates. The hash binds an approval.
+
+Usage: bembel branches forecast [OPTIONS] --space <SPACE> --branch <BRANCH>
+
+Options:
+      --space <SPACE>
+          The space in the path.
+
+      --branch <BRANCH>
+          The branch in the path.
+
+  -o, --output <FORM>
+          The output form. Default: table on a terminal, else json.
+          
+          [possible values: table, json, yaml]
+
+      --url <URL>
+          The base URL of the server, for example https://bembel.example.org.
+          
+          [env: BEMBEL_URL]
+
+      --token <TOKEN>
+          A bmb_* token.
+          
+          [env: BEMBEL_TOKEN]
+
+  -h, --help
+          Print help (see a summary with '-h')
+
+Operation branches.forecast: POST /v1/spaces/{space}/branches/{branch}/forecast
+
+$ bembel branches request-review --help
+Ask for a review of a branch.
+
+An open branch goes to review. A private branch becomes visible to the readers of the space.
+
+Usage: bembel branches request-review [OPTIONS] --space <SPACE> --branch <BRANCH>
+
+Options:
+      --space <SPACE>
+          The space in the path.
+
+      --branch <BRANCH>
+          The branch in the path.
+
+      --idempotency-key <IDEMPOTENCY_KEY>
+          The idempotency key: 8 to 255 characters. A retry with the same key and input gives the first answer. When it is missing, a new key is made.
+
+      --note <NOTE>
+          
+
+      --json <JSON>
+          The full request body as JSON text. Flags go over it.
+
+      --file <PATH>
+          A file with the full request body (JSON). Flags go over it.
+
+  -o, --output <FORM>
+          The output form. Default: table on a terminal, else json.
+          
+          [possible values: table, json, yaml]
+
+      --url <URL>
+          The base URL of the server, for example https://bembel.example.org.
+          
+          [env: BEMBEL_URL]
+
+      --token <TOKEN>
+          A bmb_* token.
+          
+          [env: BEMBEL_TOKEN]
+
+  -h, --help
+          Print help (see a summary with '-h')
+
+Operation branches.request-review: POST /v1/spaces/{space}/branches/{branch}/request-review
+
+$ bembel branches close --help
+Close a branch without a join.
+
+Its proposed things are discarded and its holds are released. The author closes with join.request; others need space.admin.
+
+Usage: bembel branches close [OPTIONS] --space <SPACE> --branch <BRANCH>
+
+Options:
+      --space <SPACE>
+          The space in the path.
+
+      --branch <BRANCH>
+          The branch in the path.
+
+      --idempotency-key <IDEMPOTENCY_KEY>
+          The idempotency key: 8 to 255 characters. A retry with the same key and input gives the first answer. When it is missing, a new key is made.
+
+      --reason <REASON>
+          
+
+      --json <JSON>
+          The full request body as JSON text. Flags go over it.
+
+      --file <PATH>
+          A file with the full request body (JSON). Flags go over it.
+
+  -o, --output <FORM>
+          The output form. Default: table on a terminal, else json.
+          
+          [possible values: table, json, yaml]
+
+      --url <URL>
+          The base URL of the server, for example https://bembel.example.org.
+          
+          [env: BEMBEL_URL]
+
+      --token <TOKEN>
+          A bmb_* token.
+          
+          [env: BEMBEL_TOKEN]
+
+  -h, --help
+          Print help (see a summary with '-h')
+
+Operation branches.close: POST /v1/spaces/{space}/branches/{branch}/close
+
+$ bembel branches approve --help
+Approve the forecast of a branch.
+
+The approval binds to the forecast hash and lists the accepted warnings. Under four-eyes the approver took no part in the branch.
+
+Usage: bembel branches approve [OPTIONS] --space <SPACE> --branch <BRANCH>
+
+Options:
+      --space <SPACE>
+          The space in the path.
+
+      --branch <BRANCH>
+          The branch in the path.
+
+      --idempotency-key <IDEMPOTENCY_KEY>
+          The idempotency key: 8 to 255 characters. A retry with the same key and input gives the first answer. When it is missing, a new key is made.
+
+      --forecast-hash <FORECAST_HASH>
+          The hash of the forecast that the approval binds to.
+
+      --accept <VALUE>
+          The new warnings of the forecast that the approver accepts. Each new warning must be in the list. One JSON value for each flag.
+
+      --note <NOTE>
+          
+
+      --json <JSON>
+          The full request body as JSON text. Flags go over it.
+
+      --file <PATH>
+          A file with the full request body (JSON). Flags go over it.
+
+  -o, --output <FORM>
+          The output form. Default: table on a terminal, else json.
+          
+          [possible values: table, json, yaml]
+
+      --url <URL>
+          The base URL of the server, for example https://bembel.example.org.
+          
+          [env: BEMBEL_URL]
+
+      --token <TOKEN>
+          A bmb_* token.
+          
+          [env: BEMBEL_TOKEN]
+
+  -h, --help
+          Print help (see a summary with '-h')
+
+Operation branches.approve: POST /v1/spaces/{space}/branches/{branch}/approve
+
+$ bembel branches reject --help
+Send a branch in review back to open.
+
+Usage: bembel branches reject [OPTIONS] --space <SPACE> --branch <BRANCH>
+
+Options:
+      --space <SPACE>
+          The space in the path.
+      --branch <BRANCH>
+          The branch in the path.
+      --idempotency-key <IDEMPOTENCY_KEY>
+          The idempotency key: 8 to 255 characters. A retry with the same key and input gives the first answer. When it is missing, a new key is made.
+      --reason <REASON>
+          
+      --json <JSON>
+          The full request body as JSON text. Flags go over it.
+      --file <PATH>
+          A file with the full request body (JSON). Flags go over it.
+  -o, --output <FORM>
+          The output form. Default: table on a terminal, else json. [possible values: table, json, yaml]
+      --url <URL>
+          The base URL of the server, for example https://bembel.example.org. [env: BEMBEL_URL]
+      --token <TOKEN>
+          A bmb_* token. [env: BEMBEL_TOKEN]
+  -h, --help
+          Print help
+
+Operation branches.reject: POST /v1/spaces/{space}/branches/{branch}/reject
+
+$ bembel branches join --help
+Join an approved branch into main.
+
+Under the policy owner a valid approver approves and joins in one call. A changed forecast gives 409 join.stale and sets the branch back to review.
+
+Usage: bembel branches join [OPTIONS] --space <SPACE> --branch <BRANCH>
+
+Options:
+      --space <SPACE>
+          The space in the path.
+
+      --branch <BRANCH>
+          The branch in the path.
+
+      --idempotency-key <IDEMPOTENCY_KEY>
+          The idempotency key: 8 to 255 characters. A retry with the same key and input gives the first answer. When it is missing, a new key is made.
+
+      --forecast-hash <FORECAST_HASH>
+          The approved hash. Under the policy `owner` on a branch without an approval: the hash of the forecast to approve and join.
+
+      --json <JSON>
+          The full request body as JSON text. Flags go over it.
+
+      --file <PATH>
+          A file with the full request body (JSON). Flags go over it.
+
+  -o, --output <FORM>
+          The output form. Default: table on a terminal, else json.
+          
+          [possible values: table, json, yaml]
+
+      --url <URL>
+          The base URL of the server, for example https://bembel.example.org.
+          
+          [env: BEMBEL_URL]
+
+      --token <TOKEN>
+          A bmb_* token.
+          
+          [env: BEMBEL_TOKEN]
+
+  -h, --help
+          Print help (see a summary with '-h')
+
+Operation branches.join: POST /v1/spaces/{space}/branches/{branch}/join
+
+$ bembel change-sets --help
+Call the change-sets operations.
+
+Usage: bembel change-sets <COMMAND>
+
+Commands:
+  create     Open a change set across spaces.
+  list       List the change sets.
+  get        Get a change set with its branches and holds.
+  add-space  Add a space to a change set with a new branch.
+  stop       Stop a change set.
+  help       Print this message or the help of the given subcommand(s)
+
+Options:
+  -h, --help  Print help
+
+$ bembel change-sets create --help
+Open a change set across spaces.
+
+Each space of spaces gets a new branch; each of branches joins the set. At most one branch for each space.
+
+Usage: bembel change-sets create [OPTIONS]
+
+Options:
+      --idempotency-key <IDEMPOTENCY_KEY>
+          The idempotency key: 8 to 255 characters. A retry with the same key and input gives the first answer. When it is missing, a new key is made.
+
+      --title <TITLE>
+          
+
+      --external-ref <EXTERNAL_REF>
+          A link, for example to the issue that opened the change set.
+
+      --spaces <VALUE>
+          The spaces that get a new branch. Separate values with commas.
+
+      --branches <VALUE>
+          Open branches that join the set. At most one branch per space. Separate values with commas.
+
+      --json <JSON>
+          The full request body as JSON text. Flags go over it.
+
+      --file <PATH>
+          A file with the full request body (JSON). Flags go over it.
+
+  -o, --output <FORM>
+          The output form. Default: table on a terminal, else json.
+          
+          [possible values: table, json, yaml]
+
+      --url <URL>
+          The base URL of the server, for example https://bembel.example.org.
+          
+          [env: BEMBEL_URL]
+
+      --token <TOKEN>
+          A bmb_* token.
+          
+          [env: BEMBEL_TOKEN]
+
+  -h, --help
+          Print help (see a summary with '-h')
+
+Operation change-sets.create: POST /v1/change-sets
+
+$ bembel change-sets list --help
+List the change sets.
+
+Usage: bembel change-sets list [OPTIONS]
+
+Options:
+      --state <VALUE>            [possible values: open, joining, joined, stopped]
+      --page-size <NUMBER>       
+      --page-token <PAGE_TOKEN>  
+  -o, --output <FORM>            The output form. Default: table on a terminal, else json. [possible values: table, json, yaml]
+      --url <URL>                The base URL of the server, for example https://bembel.example.org. [env: BEMBEL_URL]
+      --token <TOKEN>            A bmb_* token. [env: BEMBEL_TOKEN]
+  -h, --help                     Print help
+
+Operation change-sets.list: GET /v1/change-sets
+
+$ bembel change-sets get --help
+Get a change set with its branches and holds.
+
+The state derives from the branches: open, joining, joined or stopped.
+
+Usage: bembel change-sets get [OPTIONS] --cs <CS>
+
+Options:
+      --cs <CS>
+          The cs in the path.
+
+  -o, --output <FORM>
+          The output form. Default: table on a terminal, else json.
+          
+          [possible values: table, json, yaml]
+
+      --url <URL>
+          The base URL of the server, for example https://bembel.example.org.
+          
+          [env: BEMBEL_URL]
+
+      --token <TOKEN>
+          A bmb_* token.
+          
+          [env: BEMBEL_TOKEN]
+
+  -h, --help
+          Print help (see a summary with '-h')
+
+Operation change-sets.get: GET /v1/change-sets/{cs}
+
+$ bembel change-sets add-space --help
+Add a space to a change set with a new branch.
+
+Usage: bembel change-sets add-space [OPTIONS] --cs <CS>
+
+Options:
+      --cs <CS>
+          The cs in the path.
+      --idempotency-key <IDEMPOTENCY_KEY>
+          The idempotency key: 8 to 255 characters. A retry with the same key and input gives the first answer. When it is missing, a new key is made.
+      --space <SPACE>
+          
+      --json <JSON>
+          The full request body as JSON text. Flags go over it.
+      --file <PATH>
+          A file with the full request body (JSON). Flags go over it.
+  -o, --output <FORM>
+          The output form. Default: table on a terminal, else json. [possible values: table, json, yaml]
+      --url <URL>
+          The base URL of the server, for example https://bembel.example.org. [env: BEMBEL_URL]
+      --token <TOKEN>
+          A bmb_* token. [env: BEMBEL_TOKEN]
+  -h, --help
+          Print help
+
+Operation change-sets.add-space: POST /v1/change-sets/{cs}/branches
+
+$ bembel change-sets stop --help
+Stop a change set.
+
+Closes all open branches of the set and releases its holds.
+
+Usage: bembel change-sets stop [OPTIONS] --cs <CS>
+
+Options:
+      --cs <CS>
+          The cs in the path.
+
+      --idempotency-key <IDEMPOTENCY_KEY>
+          The idempotency key: 8 to 255 characters. A retry with the same key and input gives the first answer. When it is missing, a new key is made.
+
+      --reason <REASON>
+          
+
+      --json <JSON>
+          The full request body as JSON text. Flags go over it.
+
+      --file <PATH>
+          A file with the full request body (JSON). Flags go over it.
+
+  -o, --output <FORM>
+          The output form. Default: table on a terminal, else json.
+          
+          [possible values: table, json, yaml]
+
+      --url <URL>
+          The base URL of the server, for example https://bembel.example.org.
+          
+          [env: BEMBEL_URL]
+
+      --token <TOKEN>
+          A bmb_* token.
+          
+          [env: BEMBEL_TOKEN]
+
+  -h, --help
+          Print help (see a summary with '-h')
+
+Operation change-sets.stop: POST /v1/change-sets/{cs}/stop
+
 $ bembel holds --help
 Call the holds operations.
 
@@ -517,6 +1621,685 @@ Options:
           Print help
 
 Operation holds.release: POST /v1/spaces/{space}/holds/{hold}/release
+
+$ bembel screens --help
+Call the screens operations.
+
+Usage: bembel screens <COMMAND>
+
+Commands:
+  list    List the own screens and the team defaults.
+  get     Read a screen: the own one, else the team default.
+  put     Create or change an own screen.
+  delete  Delete an own screen.
+  share   Copy an own screen as the default of a team.
+  help    Print this message or the help of the given subcommand(s)
+
+Options:
+  -h, --help  Print help
+
+$ bembel screens list --help
+List the own screens and the team defaults.
+
+Usage: bembel screens list [OPTIONS]
+
+Options:
+  -o, --output <FORM>  The output form. Default: table on a terminal, else json. [possible values: table, json, yaml]
+      --url <URL>      The base URL of the server, for example https://bembel.example.org. [env: BEMBEL_URL]
+      --token <TOKEN>  A bmb_* token. [env: BEMBEL_TOKEN]
+  -h, --help           Print help
+
+Operation screens.list: GET /v1/screens
+
+$ bembel screens get --help
+Read a screen: the own one, else the team default.
+
+Usage: bembel screens get [OPTIONS] --name <NAME>
+
+Options:
+      --name <NAME>    The name in the path.
+  -o, --output <FORM>  The output form. Default: table on a terminal, else json. [possible values: table, json, yaml]
+      --url <URL>      The base URL of the server, for example https://bembel.example.org. [env: BEMBEL_URL]
+      --token <TOKEN>  A bmb_* token. [env: BEMBEL_TOKEN]
+  -h, --help           Print help
+
+Operation screens.get: GET /v1/screens/{name}
+
+$ bembel screens put --help
+Create or change an own screen.
+
+The ETag is the revision. A change of a team default makes a personal copy.
+
+Usage: bembel screens put [OPTIONS] --name <NAME>
+
+Options:
+      --name <NAME>
+          The name in the path.
+
+      --idempotency-key <IDEMPOTENCY_KEY>
+          The idempotency key: 8 to 255 characters. A retry with the same key and input gives the first answer. When it is missing, a new key is made.
+
+      --if-match <IF_MATCH>
+          The ETag that the declaration must have.
+
+      --screen <SCREEN>
+          The name. It equals the name in the path.
+
+      --title <TITLE>
+          
+
+      --reach <VALUE>
+          Who sees a screen or a saved query.
+          
+          [possible values: me, team]
+
+      --from <FROM>
+          The screen that this one copies.
+
+      --context <CONTEXT>
+          The default context.
+
+      --params <JSON>
+          (JSON)
+
+      --layout <JSON>
+          The outer tree of splits and tabs. (JSON)
+
+      --panels <VALUE>
+          One JSON value for each flag.
+
+      --links <VALUE>
+          One JSON value for each flag.
+
+      --print <JSON>
+          (JSON)
+
+      --json <JSON>
+          The full request body as JSON text. Flags go over it.
+
+      --file <PATH>
+          A file with the full request body (JSON). Flags go over it.
+
+  -o, --output <FORM>
+          The output form. Default: table on a terminal, else json.
+          
+          [possible values: table, json, yaml]
+
+      --url <URL>
+          The base URL of the server, for example https://bembel.example.org.
+          
+          [env: BEMBEL_URL]
+
+      --token <TOKEN>
+          A bmb_* token.
+          
+          [env: BEMBEL_TOKEN]
+
+  -h, --help
+          Print help (see a summary with '-h')
+
+Operation screens.put: PUT /v1/screens/{name}
+
+$ bembel screens delete --help
+Delete an own screen.
+
+Usage: bembel screens delete [OPTIONS] --name <NAME>
+
+Options:
+      --name <NAME>    The name in the path.
+  -o, --output <FORM>  The output form. Default: table on a terminal, else json. [possible values: table, json, yaml]
+      --url <URL>      The base URL of the server, for example https://bembel.example.org. [env: BEMBEL_URL]
+      --token <TOKEN>  A bmb_* token. [env: BEMBEL_TOKEN]
+  -h, --help           Print help
+
+Operation screens.delete: DELETE /v1/screens/{name}
+
+$ bembel screens share --help
+Copy an own screen as the default of a team.
+
+Usage: bembel screens share [OPTIONS] --name <NAME>
+
+Options:
+      --name <NAME>
+          The name in the path.
+      --idempotency-key <IDEMPOTENCY_KEY>
+          The idempotency key: 8 to 255 characters. A retry with the same key and input gives the first answer. When it is missing, a new key is made.
+      --team <TEAM>
+          The handle of the team.
+      --json <JSON>
+          The full request body as JSON text. Flags go over it.
+      --file <PATH>
+          A file with the full request body (JSON). Flags go over it.
+  -o, --output <FORM>
+          The output form. Default: table on a terminal, else json. [possible values: table, json, yaml]
+      --url <URL>
+          The base URL of the server, for example https://bembel.example.org. [env: BEMBEL_URL]
+      --token <TOKEN>
+          A bmb_* token. [env: BEMBEL_TOKEN]
+  -h, --help
+          Print help
+
+Operation screens.share: POST /v1/screens/{name}/share
+
+$ bembel queries --help
+Call the queries operations.
+
+Usage: bembel queries <COMMAND>
+
+Commands:
+  list    List the own queries and the team queries of readable spaces.
+  get     Read a saved query.
+  put     Save a new revision of a query.
+  delete  Delete a saved query. Pinned revisions keep working.
+  run     Run a saved query in a context.
+  help    Print this message or the help of the given subcommand(s)
+
+Options:
+  -h, --help  Print help
+
+$ bembel queries list --help
+List the own queries and the team queries of readable spaces.
+
+Usage: bembel queries list [OPTIONS]
+
+Options:
+      --space <SPACE>  
+  -o, --output <FORM>  The output form. Default: table on a terminal, else json. [possible values: table, json, yaml]
+      --url <URL>      The base URL of the server, for example https://bembel.example.org. [env: BEMBEL_URL]
+      --token <TOKEN>  A bmb_* token. [env: BEMBEL_TOKEN]
+  -h, --help           Print help
+
+Operation queries.list: GET /v1/queries
+
+$ bembel queries get --help
+Read a saved query.
+
+Usage: bembel queries get [OPTIONS] --name <NAME>
+
+Options:
+      --name <NAME>        The name in the path.
+      --revision <NUMBER>  Default: the latest revision.
+      --space <SPACE>      Default: the own query, else the team query of a readable space.
+  -o, --output <FORM>      The output form. Default: table on a terminal, else json. [possible values: table, json, yaml]
+      --url <URL>          The base URL of the server, for example https://bembel.example.org. [env: BEMBEL_URL]
+      --token <TOKEN>      A bmb_* token. [env: BEMBEL_TOKEN]
+  -h, --help               Print help
+
+Operation queries.get: GET /v1/queries/{name}
+
+$ bembel queries put --help
+Save a new revision of a query.
+
+A team query needs `branch.write` in its space. Agents change only their own queries.
+
+Usage: bembel queries put [OPTIONS] --name <NAME>
+
+Options:
+      --name <NAME>
+          The name in the path.
+
+      --idempotency-key <IDEMPOTENCY_KEY>
+          The idempotency key: 8 to 255 characters. A retry with the same key and input gives the first answer. When it is missing, a new key is made.
+
+      --if-match <IF_MATCH>
+          The ETag that the declaration must have.
+
+      --query <QUERY>
+          The name. It equals the name in the path.
+
+      --reach <VALUE>
+          Who sees a screen or a saved query.
+          
+          [possible values: me, team]
+
+      --team <TEAM>
+          The handle of the owner team, for `reach: team`.
+
+      --space <SPACE>
+          The space of the query. Default: the space of a pinned `of`.
+
+      --of <OF>
+          
+
+      --where <WHERE>
+          
+
+      --params <JSON>
+          (JSON)
+
+      --fields <VALUE>
+          Separate values with commas.
+
+      --vars <JSON>
+          `bembel_<name>` to a field path or a CEL expression. (JSON)
+
+      --sort <VALUE>
+          Separate values with commas.
+
+      --json <JSON>
+          The full request body as JSON text. Flags go over it.
+
+      --file <PATH>
+          A file with the full request body (JSON). Flags go over it.
+
+  -o, --output <FORM>
+          The output form. Default: table on a terminal, else json.
+          
+          [possible values: table, json, yaml]
+
+      --url <URL>
+          The base URL of the server, for example https://bembel.example.org.
+          
+          [env: BEMBEL_URL]
+
+      --token <TOKEN>
+          A bmb_* token.
+          
+          [env: BEMBEL_TOKEN]
+
+  -h, --help
+          Print help (see a summary with '-h')
+
+Operation queries.put: PUT /v1/queries/{name}
+
+$ bembel queries delete --help
+Delete a saved query. Pinned revisions keep working.
+
+Usage: bembel queries delete [OPTIONS] --name <NAME>
+
+Options:
+      --name <NAME>    The name in the path.
+      --space <SPACE>  
+  -o, --output <FORM>  The output form. Default: table on a terminal, else json. [possible values: table, json, yaml]
+      --url <URL>      The base URL of the server, for example https://bembel.example.org. [env: BEMBEL_URL]
+      --token <TOKEN>  A bmb_* token. [env: BEMBEL_TOKEN]
+  -h, --help           Print help
+
+Operation queries.delete: DELETE /v1/queries/{name}
+
+$ bembel queries run --help
+Run a saved query in a context.
+
+Usage: bembel queries run [OPTIONS] --name <NAME>
+
+Options:
+      --name <NAME>              The name in the path.
+      --revision <NUMBER>        
+      --space <SPACE>            
+      --context <CONTEXT>        `main` (default), `branch:<id>` or `changeset:<id>`.
+      --as-of <AS_OF>            RFC 3339. Works on main only.
+      --as-of-seq <NUMBER>       The `seq` of an earlier answer. It repeats that read exactly.
+      --params <JSON>            (JSON)
+      --count <VALUE>            [possible values: estimate, exact]
+      --page-size <NUMBER>       
+      --page-token <PAGE_TOKEN>  
+      --json <JSON>              The full request body as JSON text. Flags go over it.
+      --file <PATH>              A file with the full request body (JSON). Flags go over it.
+  -o, --output <FORM>            The output form. Default: table on a terminal, else json. [possible values: table, json, yaml]
+      --url <URL>                The base URL of the server, for example https://bembel.example.org. [env: BEMBEL_URL]
+      --token <TOKEN>            A bmb_* token. [env: BEMBEL_TOKEN]
+  -h, --help                     Print help
+
+Operation queries.run: POST /v1/queries/{name}/run
+
+$ bembel requests --help
+Call the requests operations.
+
+Usage: bembel requests <COMMAND>
+
+Commands:
+  create  Send a request to the engineers.
+  list    List the requests.
+  vote    Vote for a request.
+  update  Set the state and the note of a request.
+  help    Print this message or the help of the given subcommand(s)
+
+Options:
+  -h, --help  Print help
+
+$ bembel requests create --help
+Send a request to the engineers.
+
+Usage: bembel requests create [OPTIONS]
+
+Options:
+      --idempotency-key <IDEMPOTENCY_KEY>
+          The idempotency key: 8 to 255 characters. A retry with the same key and input gives the first answer. When it is missing, a new key is made.
+      --title <TITLE>
+          
+      --wish <WISH>
+          What the author wants.
+      --case <CASE>
+          Why: the case for the change.
+      --json <JSON>
+          The full request body as JSON text. Flags go over it.
+      --file <PATH>
+          A file with the full request body (JSON). Flags go over it.
+  -o, --output <FORM>
+          The output form. Default: table on a terminal, else json. [possible values: table, json, yaml]
+      --url <URL>
+          The base URL of the server, for example https://bembel.example.org. [env: BEMBEL_URL]
+      --token <TOKEN>
+          A bmb_* token. [env: BEMBEL_TOKEN]
+  -h, --help
+          Print help
+
+Operation requests.create: POST /v1/requests
+
+$ bembel requests list --help
+List the requests.
+
+Usage: bembel requests list [OPTIONS]
+
+Options:
+      --state <VALUE>            [possible values: open, accepted, done, declined]
+      --page-size <NUMBER>       
+      --page-token <PAGE_TOKEN>  
+  -o, --output <FORM>            The output form. Default: table on a terminal, else json. [possible values: table, json, yaml]
+      --url <URL>                The base URL of the server, for example https://bembel.example.org. [env: BEMBEL_URL]
+      --token <TOKEN>            A bmb_* token. [env: BEMBEL_TOKEN]
+  -h, --help                     Print help
+
+Operation requests.list: GET /v1/requests
+
+$ bembel requests vote --help
+Vote for a request.
+
+Usage: bembel requests vote [OPTIONS] --req <REQ>
+
+Options:
+      --req <REQ>
+          The req in the path.
+      --idempotency-key <IDEMPOTENCY_KEY>
+          The idempotency key: 8 to 255 characters. A retry with the same key and input gives the first answer. When it is missing, a new key is made.
+      --note <NOTE>
+          
+      --json <JSON>
+          The full request body as JSON text. Flags go over it.
+      --file <PATH>
+          A file with the full request body (JSON). Flags go over it.
+  -o, --output <FORM>
+          The output form. Default: table on a terminal, else json. [possible values: table, json, yaml]
+      --url <URL>
+          The base URL of the server, for example https://bembel.example.org. [env: BEMBEL_URL]
+      --token <TOKEN>
+          A bmb_* token. [env: BEMBEL_TOKEN]
+  -h, --help
+          Print help
+
+Operation requests.vote: POST /v1/requests/{req}/vote
+
+$ bembel requests update --help
+Set the state and the note of a request.
+
+Usage: bembel requests update [OPTIONS] --req <REQ>
+
+Options:
+      --req <REQ>
+          The req in the path.
+      --idempotency-key <IDEMPOTENCY_KEY>
+          The idempotency key: 8 to 255 characters. A retry with the same key and input gives the first answer. When it is missing, a new key is made.
+      --state <VALUE>
+          [possible values: open, accepted, done, declined]
+      --note <NOTE>
+          
+      --json <JSON>
+          The full request body as JSON text. Flags go over it.
+      --file <PATH>
+          A file with the full request body (JSON). Flags go over it.
+  -o, --output <FORM>
+          The output form. Default: table on a terminal, else json. [possible values: table, json, yaml]
+      --url <URL>
+          The base URL of the server, for example https://bembel.example.org. [env: BEMBEL_URL]
+      --token <TOKEN>
+          A bmb_* token. [env: BEMBEL_TOKEN]
+  -h, --help
+          Print help
+
+Operation requests.update: PATCH /v1/requests/{req}
+
+$ bembel observations --help
+Call the observations operations.
+
+Usage: bembel observations <COMMAND>
+
+Commands:
+  post  Report observed values of one source.
+  list  List the observed values of a record.
+  help  Print this message or the help of the given subcommand(s)
+
+Options:
+  -h, --help  Print help
+
+$ bembel observations post --help
+Report observed values of one source.
+
+A service token must list the source. Bad items go to `rejected`; the others count as `accepted`.
+
+Usage: bembel observations post [OPTIONS] --space <SPACE>
+
+Options:
+      --space <SPACE>
+          The space in the path.
+
+      --source <SOURCE>
+          
+
+      --items <VALUE>
+          One JSON value for each flag.
+
+      --json <JSON>
+          The full request body as JSON text. Flags go over it.
+
+      --file <PATH>
+          A file with the full request body (JSON). Flags go over it.
+
+  -o, --output <FORM>
+          The output form. Default: table on a terminal, else json.
+          
+          [possible values: table, json, yaml]
+
+      --url <URL>
+          The base URL of the server, for example https://bembel.example.org.
+          
+          [env: BEMBEL_URL]
+
+      --token <TOKEN>
+          A bmb_* token.
+          
+          [env: BEMBEL_TOKEN]
+
+  -h, --help
+          Print help (see a summary with '-h')
+
+Operation observations.post: POST /v1/spaces/{space}/observations
+
+$ bembel observations list --help
+List the observed values of a record.
+
+The latest value of each source, with the effective one marked, and the raw rows inside the retention.
+
+Usage: bembel observations list [OPTIONS] --space <SPACE> --thing <THING>
+
+Options:
+      --space <SPACE>
+          The space in the path.
+
+      --thing <THING>
+          The thing in the path.
+
+      --field <FIELD>
+          
+
+      --source <SOURCE>
+          
+
+      --as-of <AS_OF>
+          RFC 3339. The values as they were at this time.
+
+  -o, --output <FORM>
+          The output form. Default: table on a terminal, else json.
+          
+          [possible values: table, json, yaml]
+
+      --url <URL>
+          The base URL of the server, for example https://bembel.example.org.
+          
+          [env: BEMBEL_URL]
+
+      --token <TOKEN>
+          A bmb_* token.
+          
+          [env: BEMBEL_TOKEN]
+
+  -h, --help
+          Print help (see a summary with '-h')
+
+Operation observations.list: GET /v1/spaces/{space}/records/{thing}/observations
+
+$ bembel drift --help
+Call the drift operations.
+
+Usage: bembel drift <COMMAND>
+
+Commands:
+  list  List the fields whose observed value differs from the intended value.
+  help  Print this message or the help of the given subcommand(s)
+
+Options:
+  -h, --help  Print help
+
+$ bembel drift list --help
+List the fields whose observed value differs from the intended value.
+
+Usage: bembel drift list [OPTIONS] --space <SPACE>
+
+Options:
+      --space <SPACE>            The space in the path.
+      --kind <KIND>              
+      --field <FIELD>            
+      --page-size <NUMBER>       
+      --page-token <PAGE_TOKEN>  
+  -o, --output <FORM>            The output form. Default: table on a terminal, else json. [possible values: table, json, yaml]
+      --url <URL>                The base URL of the server, for example https://bembel.example.org. [env: BEMBEL_URL]
+      --token <TOKEN>            A bmb_* token. [env: BEMBEL_TOKEN]
+  -h, --help                     Print help
+
+Operation drift.list: GET /v1/spaces/{space}/drift
+
+$ bembel inventory --help
+Call the inventory operations.
+
+Usage: bembel inventory <COMMAND>
+
+Commands:
+  ansible       Read the Ansible inventory of a pinned team query.
+  ansible-host  Read the Ansible variables of one host.
+  chef-node     Read the node data of one Chef or Cinc node.
+  help          Print this message or the help of the given subcommand(s)
+
+Options:
+  -h, --help  Print help
+
+$ bembel inventory ansible --help
+Read the Ansible inventory of a pinned team query.
+
+The answer is the Ansible script format. An unpinned query gives `422`; a variable from an unreadable space gives `403`.
+
+Usage: bembel inventory ansible [OPTIONS] --space <SPACE> --query <QUERY>
+
+Options:
+      --space <SPACE>
+          The space in the path.
+
+      --query <QUERY>
+          A pinned team query: `name@revision`.
+
+      --context <CONTEXT>
+          
+
+      --as-of <AS_OF>
+          
+
+  -o, --output <FORM>
+          The output form. Default: table on a terminal, else json.
+          
+          [possible values: table, json, yaml]
+
+      --url <URL>
+          The base URL of the server, for example https://bembel.example.org.
+          
+          [env: BEMBEL_URL]
+
+      --token <TOKEN>
+          A bmb_* token.
+          
+          [env: BEMBEL_TOKEN]
+
+  -h, --help
+          Print help (see a summary with '-h')
+
+Operation inventory.ansible: GET /v1/spaces/{space}/inventory/ansible
+
+$ bembel inventory ansible-host --help
+Read the Ansible variables of one host.
+
+Usage: bembel inventory ansible-host [OPTIONS] --space <SPACE> --name <NAME> --query <QUERY>
+
+Options:
+      --space <SPACE>      The space in the path.
+      --name <NAME>        The name in the path.
+      --query <QUERY>      A pinned team query: `name@revision`.
+      --context <CONTEXT>  
+      --as-of <AS_OF>      
+  -o, --output <FORM>      The output form. Default: table on a terminal, else json. [possible values: table, json, yaml]
+      --url <URL>          The base URL of the server, for example https://bembel.example.org. [env: BEMBEL_URL]
+      --token <TOKEN>      A bmb_* token. [env: BEMBEL_TOKEN]
+  -h, --help               Print help
+
+Operation inventory.ansible-host: GET /v1/spaces/{space}/inventory/ansible/hosts/{name}
+
+$ bembel inventory chef-node --help
+Read the node data of one Chef or Cinc node.
+
+A record-bound token reads only its own record.
+
+Usage: bembel inventory chef-node [OPTIONS] --space <SPACE> --name <NAME>
+
+Options:
+      --space <SPACE>
+          The space in the path.
+
+      --name <NAME>
+          The name in the path.
+
+      --context <CONTEXT>
+          
+
+      --secret-refs [<BOOL>]
+          True: the answer holds `secret_refs`.
+          
+          [possible values: true, false]
+
+  -o, --output <FORM>
+          The output form. Default: table on a terminal, else json.
+          
+          [possible values: table, json, yaml]
+
+      --url <URL>
+          The base URL of the server, for example https://bembel.example.org.
+          
+          [env: BEMBEL_URL]
+
+      --token <TOKEN>
+          A bmb_* token.
+          
+          [env: BEMBEL_TOKEN]
+
+  -h, --help
+          Print help (see a summary with '-h')
+
+Operation inventory.chef-node: GET /v1/spaces/{space}/inventory/chef/nodes/{name}
 
 $ bembel operations --help
 Call the operations operations.

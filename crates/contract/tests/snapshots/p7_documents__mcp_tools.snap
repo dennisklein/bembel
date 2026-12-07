@@ -4,6 +4,905 @@ expression: tools
 ---
 [
   {
+    "name": "records_get",
+    "title": "Read one record in a context",
+    "description": "Read one record in a context.\n\nThe answer holds the observed values, the computed columns of `fields`, the command ops that the actor may send in `allowed`, and in `denied` the columns that cross into a space the actor cannot read.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "space": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,15}$"
+        },
+        "thing": {
+          "type": "string",
+          "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "context": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^(main|branch:br_[0-9A-HJKMNP-TV-Z]{26}|changeset:cs_[0-9A-HJKMNP-TV-Z]{26})$",
+          "description": "`main` (default), `branch:<id>` or `changeset:<id>`."
+        },
+        "as_of": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time",
+          "description": "RFC 3339. Works on main only."
+        },
+        "as_of_seq": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64",
+          "description": "The `seq` of an earlier answer. It repeats that read exactly."
+        },
+        "fields": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Field paths and CEL expressions. Each gives a member of `fields`."
+        }
+      },
+      "required": [
+        "space",
+        "thing"
+      ],
+      "additionalProperties": false
+    },
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,15}/[a-z][a-z0-9-]{0,15}:[a-z][a-z0-9-]{0,47}/[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "space": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,15}$"
+        },
+        "kind": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}$"
+        },
+        "state": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The life-cycle state of the kind."
+        },
+        "sketch": {
+          "type": "boolean"
+        },
+        "seq": {
+          "type": "integer",
+          "format": "int64",
+          "description": "The sequence number of the last change."
+        },
+        "is_home": {
+          "type": "boolean",
+          "description": "True in the home space of the thing."
+        },
+        "values": {
+          "type": "object",
+          "additionalProperties": false,
+          "patternProperties": {
+            "^[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}\\.[a-z][a-z0-9-]{0,47}$": true
+          }
+        },
+        "estimates": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}\\.[a-z][a-z0-9-]{0,47}$"
+          },
+          "description": "The field paths whose values are estimates."
+        },
+        "observed": {
+          "type": "object",
+          "additionalProperties": false,
+          "patternProperties": {
+            "^[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}\\.[a-z][a-z0-9-]{0,47}$": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/ObservedValue"
+              }
+            }
+          },
+          "description": "Observed values per field, in the priority order of the sources."
+        },
+        "fields": {
+          "type": "object",
+          "additionalProperties": true,
+          "description": "Computed columns of the call, keyed by their expression."
+        },
+        "allowed": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The command ops that the actor may send for this record.",
+          "default": []
+        },
+        "denied": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The paths of `fields` that cross into a space the actor cannot read.",
+          "default": []
+        },
+        "as_of_seq": {
+          "type": "object",
+          "additionalProperties": false,
+          "patternProperties": {
+            "^[a-z][a-z0-9-]{0,15}$": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        }
+      },
+      "required": [
+        "id",
+        "space",
+        "kind",
+        "sketch",
+        "seq",
+        "is_home",
+        "values",
+        "estimates",
+        "allowed",
+        "denied"
+      ],
+      "description": "A record with the `seq` of each space that an `as_of` read used.",
+      "$defs": {
+        "ObservedValue": {
+          "type": "object",
+          "properties": {
+            "value": true,
+            "source": {
+              "type": "string"
+            },
+            "as_of": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          "required": [
+            "value",
+            "source",
+            "as_of"
+          ],
+          "description": "One observed value of a field, from one source."
+        }
+      }
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "records_query",
+    "title": "Query the records of a kind in a context",
+    "description": "Query the records of a kind in a context.\n\nA CEL `where` filters the records. Without `sort` the page follows the ULID order and stays stable under writes. A query beyond the limits of `query` gives `query.too-costly`.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "space": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,15}$"
+        },
+        "of": {
+          "type": "string",
+          "pattern": "^([a-z][a-z0-9-]{0,15}:)?[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}(@[1-9][0-9]*)?$",
+          "description": "The kind: `team/name`, or a pin of a published kind of another space."
+        },
+        "where": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "A CEL filter over `self` and `params`."
+        },
+        "params": {
+          "type": "object",
+          "additionalProperties": true
+        },
+        "fields": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Field paths and CEL expressions. Each gives a member of `fields`."
+        },
+        "sort": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Field paths. A leading `-` sorts down. The id ends each sort."
+        },
+        "context": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^(main|branch:br_[0-9A-HJKMNP-TV-Z]{26}|changeset:cs_[0-9A-HJKMNP-TV-Z]{26})$",
+          "description": "`main` (default), `branch:<id>` or `changeset:<id>`."
+        },
+        "as_of": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time",
+          "description": "RFC 3339. Works on main only."
+        },
+        "as_of_seq": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64",
+          "description": "The `seq` of an earlier answer. It repeats that read exactly."
+        },
+        "count": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CountMode"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "page_size": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "page_token": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "space",
+        "of"
+      ],
+      "additionalProperties": false,
+      "$defs": {
+        "CountMode": {
+          "type": "string",
+          "enum": [
+            "estimate",
+            "exact"
+          ],
+          "description": "The kind of total that a list adds."
+        }
+      }
+    },
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Record"
+          }
+        },
+        "next_page_token": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Only `null` ends the list."
+        },
+        "count": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        },
+        "as_of_seq": {
+          "type": "object",
+          "additionalProperties": false,
+          "patternProperties": {
+            "^[a-z][a-z0-9-]{0,15}$": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        }
+      },
+      "required": [
+        "items",
+        "next_page_token"
+      ],
+      "description": "One page of records.",
+      "$defs": {
+        "ObservedValue": {
+          "type": "object",
+          "properties": {
+            "value": true,
+            "source": {
+              "type": "string"
+            },
+            "as_of": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          "required": [
+            "value",
+            "source",
+            "as_of"
+          ],
+          "description": "One observed value of a field, from one source."
+        },
+        "Record": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,15}/[a-z][a-z0-9-]{0,15}:[a-z][a-z0-9-]{0,47}/[0-9A-HJKMNP-TV-Z]{26}$"
+            },
+            "space": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,15}$"
+            },
+            "kind": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}$"
+            },
+            "state": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "The life-cycle state of the kind."
+            },
+            "sketch": {
+              "type": "boolean"
+            },
+            "seq": {
+              "type": "integer",
+              "format": "int64",
+              "description": "The sequence number of the last change."
+            },
+            "is_home": {
+              "type": "boolean",
+              "description": "True in the home space of the thing."
+            },
+            "values": {
+              "type": "object",
+              "additionalProperties": false,
+              "patternProperties": {
+                "^[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}\\.[a-z][a-z0-9-]{0,47}$": true
+              }
+            },
+            "estimates": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}\\.[a-z][a-z0-9-]{0,47}$"
+              },
+              "description": "The field paths whose values are estimates."
+            },
+            "observed": {
+              "type": "object",
+              "additionalProperties": false,
+              "patternProperties": {
+                "^[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}\\.[a-z][a-z0-9-]{0,47}$": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/ObservedValue"
+                  }
+                }
+              },
+              "description": "Observed values per field, in the priority order of the sources."
+            },
+            "fields": {
+              "type": "object",
+              "additionalProperties": true,
+              "description": "Computed columns of the call, keyed by their expression."
+            },
+            "allowed": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "The command ops that the actor may send for this record.",
+              "default": []
+            },
+            "denied": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "The paths of `fields` that cross into a space the actor cannot read.",
+              "default": []
+            }
+          },
+          "required": [
+            "id",
+            "space",
+            "kind",
+            "sketch",
+            "seq",
+            "is_home",
+            "values",
+            "estimates",
+            "allowed",
+            "denied"
+          ],
+          "description": "A record in an answer. See `design/contract#operations`."
+        }
+      }
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "records_history",
+    "title": "List the events of a record, newest first",
+    "description": "List the events of a record, newest first.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "space": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,15}$"
+        },
+        "thing": {
+          "type": "string",
+          "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "branch": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^(main|br_[0-9A-HJKMNP-TV-Z]{26})$",
+          "description": "`main`, or a branch id. Default: main and the branches that the\nactor can read."
+        },
+        "page_size": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "page_token": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "space",
+        "thing"
+      ],
+      "additionalProperties": false
+    },
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CloudEvent"
+          }
+        },
+        "next_page_token": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "count": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0,
+          "description": "The total, when the call asks for `count`."
+        }
+      },
+      "required": [
+        "items",
+        "next_page_token"
+      ],
+      "description": "One page of a list. Only `next_page_token: null` ends the list.",
+      "$defs": {
+        "CloudEvent": {
+          "type": "object",
+          "properties": {
+            "specversion": {
+              "type": "string"
+            },
+            "id": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,15}/[a-z][a-z0-9-]{0,15}/[0-9]+$"
+            },
+            "source": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "description": "`bembel.` plus the event type."
+            },
+            "subject": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "The thing id or the word name of the event."
+            },
+            "time": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "datacontenttype": {
+              "type": "string"
+            },
+            "bembelspace": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,15}$"
+            },
+            "bembelbranch": {
+              "type": "string"
+            },
+            "bembelseq": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "bembelactor": {
+              "type": "string",
+              "pattern": "^(person|team|service|agent|system):[0-9A-HJKMNP-TV-Z]{26}$",
+              "description": "The subject kind and id, never a handle."
+            },
+            "bembelactsfor": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "pattern": "^(person|team|service|agent|system):[0-9A-HJKMNP-TV-Z]{26}$"
+            },
+            "bembelorigin": {
+              "type": "string",
+              "pattern": "^(ui|cli|mcp|chat|system|adapter:[a-z][a-z0-9-]{0,47})$"
+            },
+            "bembelchangeset": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "pattern": "^cs_[0-9A-HJKMNP-TV-Z]{26}$"
+            },
+            "data": true
+          },
+          "required": [
+            "specversion",
+            "id",
+            "source",
+            "type",
+            "time",
+            "datacontenttype",
+            "bembelspace",
+            "bembelbranch",
+            "bembelseq",
+            "bembelactor",
+            "bembelorigin",
+            "data"
+          ],
+          "description": "An event in an answer and in the outbox: CloudEvents 1.0 in JSON."
+        }
+      }
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "search_run",
+    "title": "Search the records of main in readable spaces",
+    "description": "Search the records of main in readable spaces.\n\nThe text matches values, ids and keys. Sensitive fields are not searched.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "q": {
+          "type": "string",
+          "description": "The text to find, 1 to 256 characters."
+        },
+        "spaces": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Space names, separated by commas. Default: all readable spaces."
+        },
+        "page_size": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "page_token": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "q"
+      ],
+      "additionalProperties": false
+    },
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SearchHit"
+          }
+        },
+        "next_page_token": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "count": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0,
+          "description": "The total, when the call asks for `count`."
+        }
+      },
+      "required": [
+        "items",
+        "next_page_token"
+      ],
+      "description": "One page of a list. Only `next_page_token: null` ends the list.",
+      "$defs": {
+        "SearchHit": {
+          "type": "object",
+          "properties": {
+            "thing": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,15}/[a-z][a-z0-9-]{0,15}:[a-z][a-z0-9-]{0,47}/[0-9A-HJKMNP-TV-Z]{26}$"
+            },
+            "space": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,15}$"
+            },
+            "kind": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}$"
+            },
+            "matches": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/SearchMatch"
+              }
+            }
+          },
+          "required": [
+            "thing",
+            "space",
+            "kind",
+            "matches"
+          ],
+          "description": "One record of main that matches the search text."
+        },
+        "SearchMatch": {
+          "type": "object",
+          "properties": {
+            "field": {
+              "type": "string",
+              "description": "A field path, `id`, or `key:<name>`."
+            },
+            "value": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ],
+          "description": "One value that matches the search text."
+        }
+      }
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "findings_list",
+    "title": "List the findings of a space or a branch",
+    "description": "List the findings of a space or a branch.\n\nThe findings of the rules, by thing and rule. A branch sees its own findings for the records that its commands checked, else those of main.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "space": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,15}$"
+        },
+        "branch": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^(main|br_[0-9A-HJKMNP-TV-Z]{26})$",
+          "description": "`main`, or a branch id. Default `main`. A branch sees its own\nfindings for the records that it checked, else those of main."
+        },
+        "level": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Level"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Only findings at this level."
+        },
+        "thing": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[a-z][a-z0-9-]{0,15}/[a-z][a-z0-9-]{0,15}:[a-z][a-z0-9-]{0,47}/[0-9A-HJKMNP-TV-Z]{26}$",
+          "description": "Only findings of this thing."
+        },
+        "page_size": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "page_token": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "space"
+      ],
+      "additionalProperties": false,
+      "$defs": {
+        "Level": {
+          "type": "string",
+          "enum": [
+            "info",
+            "warning",
+            "stop"
+          ],
+          "description": "The level of a rule and of a finding. The order is the severity."
+        }
+      }
+    },
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Finding"
+          }
+        },
+        "next_page_token": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "count": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0,
+          "description": "The total, when the call asks for `count`."
+        }
+      },
+      "required": [
+        "items",
+        "next_page_token"
+      ],
+      "description": "One page of a list. Only `next_page_token: null` ends the list.",
+      "$defs": {
+        "Finding": {
+          "type": "object",
+          "properties": {
+            "thing": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,15}/[a-z][a-z0-9-]{0,15}:[a-z][a-z0-9-]{0,47}/[0-9A-HJKMNP-TV-Z]{26}$"
+            },
+            "rule": {
+              "type": "string",
+              "description": "`team/name@release`, or a name of [`finding_rule`] or of a pack."
+            },
+            "level": {
+              "$ref": "#/$defs/Level"
+            },
+            "message": {
+              "type": "string"
+            },
+            "first_seq": {
+              "type": "integer",
+              "format": "int64",
+              "description": "The `seq` at which the finding appeared."
+            }
+          },
+          "required": [
+            "thing",
+            "rule",
+            "level",
+            "message",
+            "first_seq"
+          ],
+          "description": "A finding of a rule for one record."
+        },
+        "Level": {
+          "type": "string",
+          "enum": [
+            "info",
+            "warning",
+            "stop"
+          ],
+          "description": "The level of a rule and of a finding. The order is the severity."
+        }
+      }
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "openWorldHint": false
+    }
+  },
+  {
     "name": "commands_submit",
     "title": "Run a batch of commands on a branch",
     "description": "Run a batch of commands on a branch.\n\nAll commands commit, or none. The answer holds the events and the findings that the batch adds or clears.",
@@ -2860,6 +3759,4910 @@ expression: tools
     },
     "annotations": {
       "readOnlyHint": false,
+      "destructiveHint": false,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "branches_create",
+    "title": "Open a branch in a space",
+    "description": "Open a branch in a space.\n\nA private branch is seen only by its author and the person it acts for, until a review request. An agent has at most 20 open branches.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "space": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,15}$"
+        },
+        "idempotency_key": {
+          "type": "string",
+          "description": "The idempotency key: 8 to 255 characters. A retry with the same key and input gives the first answer. When it is missing, a new key is made."
+        },
+        "name": {
+          "type": "string",
+          "description": "`^[a-z0-9][a-z0-9._/-]{0,63}$`, unique in the space."
+        },
+        "visibility": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Visibility"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Default `space`."
+        },
+        "change_set": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^cs_[0-9A-HJKMNP-TV-Z]{26}$",
+          "description": "The change set that the branch joins."
+        }
+      },
+      "required": [
+        "space",
+        "name"
+      ],
+      "additionalProperties": false,
+      "$defs": {
+        "Visibility": {
+          "type": "string",
+          "enum": [
+            "space",
+            "private"
+          ],
+          "description": "Who sees a branch."
+        }
+      }
+    },
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^br_[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "space": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,15}$"
+        },
+        "name": {
+          "type": "string"
+        },
+        "is_main": {
+          "type": "boolean"
+        },
+        "author": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^(person|team|service|agent|system):[0-9A-HJKMNP-TV-Z]{26}$",
+          "description": "The subject that opened it. `None` for main."
+        },
+        "acts_for": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^(person|team|service|agent|system):[0-9A-HJKMNP-TV-Z]{26}$",
+          "description": "The person, when the author is an agent."
+        },
+        "change_set": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^cs_[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "visibility": {
+          "$ref": "#/$defs/Visibility"
+        },
+        "state": {
+          "$ref": "#/$defs/BranchState"
+        },
+        "opened_seq": {
+          "type": "integer",
+          "format": "int64",
+          "description": "The `seq` of the space when the branch opened."
+        },
+        "joined_seq": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64"
+        }
+      },
+      "required": [
+        "id",
+        "space",
+        "name",
+        "is_main",
+        "visibility",
+        "state",
+        "opened_seq"
+      ],
+      "description": "A branch of a space.",
+      "$defs": {
+        "BranchState": {
+          "type": "string",
+          "enum": [
+            "open",
+            "review",
+            "approved",
+            "joined",
+            "closed"
+          ],
+          "description": "The state of a branch."
+        },
+        "Visibility": {
+          "type": "string",
+          "enum": [
+            "space",
+            "private"
+          ],
+          "description": "Who sees a branch."
+        }
+      }
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "branches_diff",
+    "title": "List the changed records and words of a branch",
+    "description": "List the changed records and words of a branch.\n\nEach item has base (main at the first touch), ours (the branch) and theirs (main now). Records come first.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "space": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,15}$"
+        },
+        "branch": {
+          "type": "string",
+          "pattern": "^(main|br_[0-9A-HJKMNP-TV-Z]{26})$"
+        },
+        "page_size": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "page_token": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "space",
+        "branch"
+      ],
+      "additionalProperties": false
+    },
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/DiffItem"
+          }
+        },
+        "next_page_token": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "count": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0,
+          "description": "The total, when the call asks for `count`."
+        }
+      },
+      "required": [
+        "items",
+        "next_page_token"
+      ],
+      "description": "One page of a list. Only `next_page_token: null` ends the list.",
+      "$defs": {
+        "Bound": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "format": "int64"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "description": "A bound of a pool domain: a number, or an `integer` field of the pool\nthing."
+        },
+        "Declaration": {
+          "oneOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "word": {
+                  "type": "string",
+                  "const": "kind"
+                },
+                "name": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}$"
+                },
+                "description": {
+                  "type": "string"
+                },
+                "release": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "format": "uint32",
+                  "minimum": 0
+                },
+                "published": {
+                  "type": "boolean"
+                },
+                "keys": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "Landscape key names. A field with `key` gives each value."
+                },
+                "fields": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "$ref": "#/$defs/FieldDef"
+                  }
+                },
+                "life_cycle": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/LifeCycle"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "pools": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "$ref": "#/$defs/PoolDecl"
+                  },
+                  "description": "Named integer pools of each thing. The unnamed pool has the name `\"\"`."
+                },
+                "rules": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^([a-z][a-z0-9-]{0,15}:)?[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}(@[1-9][0-9]*)?$"
+                  }
+                }
+              },
+              "required": [
+                "word",
+                "name",
+                "description"
+              ],
+              "description": "A type of thing."
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "word": {
+                  "type": "string",
+                  "const": "aspect"
+                },
+                "name": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}$"
+                },
+                "description": {
+                  "type": "string"
+                },
+                "release": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "format": "uint32",
+                  "minimum": 0
+                },
+                "published": {
+                  "type": "boolean"
+                },
+                "applies_to": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^([a-z][a-z0-9-]{0,15}:)?[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}(@[1-9][0-9]*)?$"
+                  },
+                  "description": "The kinds. A kind of another space is a pin of a published word."
+                },
+                "fields": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "$ref": "#/$defs/FieldDef"
+                  }
+                },
+                "rules": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^([a-z][a-z0-9-]{0,15}:)?[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}(@[1-9][0-9]*)?$"
+                  }
+                }
+              },
+              "required": [
+                "word",
+                "name",
+                "description",
+                "applies_to"
+              ],
+              "description": "A group of fields and rules for one or more kinds."
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "word": {
+                  "type": "string",
+                  "const": "list"
+                },
+                "name": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}$"
+                },
+                "description": {
+                  "type": "string"
+                },
+                "release": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "format": "uint32",
+                  "minimum": 0
+                },
+                "published": {
+                  "type": "boolean"
+                },
+                "values": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/ListValue"
+                  }
+                }
+              },
+              "required": [
+                "word",
+                "name",
+                "description",
+                "values"
+              ],
+              "description": "Ordered allowed values for `enum` and `set` fields."
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "word": {
+                  "type": "string",
+                  "const": "rule"
+                },
+                "name": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}$"
+                },
+                "description": {
+                  "type": "string"
+                },
+                "release": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "format": "uint32",
+                  "minimum": 0
+                },
+                "published": {
+                  "type": "boolean"
+                },
+                "on": {
+                  "type": "string",
+                  "pattern": "^([a-z][a-z0-9-]{0,15}:)?[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}(@[1-9][0-9]*)?$",
+                  "description": "The kind or aspect whose records the rule checks."
+                },
+                "uses": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "string",
+                    "pattern": "^([a-z][a-z0-9-]{0,15}:)?[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}(@[1-9][0-9]*)?$"
+                  },
+                  "description": "Aliases for words, where the derived aliases clash."
+                },
+                "when": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Precondition. `false` skips the record."
+                },
+                "check": {
+                  "type": "string",
+                  "description": "Boolean CEL. `true` means the record passes."
+                },
+                "level": {
+                  "$ref": "#/$defs/Level"
+                },
+                "message": {
+                  "type": "string",
+                  "description": "Text with `{path}` placeholders."
+                }
+              },
+              "required": [
+                "word",
+                "name",
+                "description",
+                "on",
+                "check",
+                "level",
+                "message"
+              ],
+              "description": "A CEL check with a level."
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "word": {
+                  "type": "string",
+                  "const": "profile"
+                },
+                "name": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}$"
+                },
+                "description": {
+                  "type": "string"
+                },
+                "release": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "format": "uint32",
+                  "minimum": 0
+                },
+                "published": {
+                  "type": "boolean"
+                },
+                "applies_to": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^([a-z][a-z0-9-]{0,15}:)?[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}(@[1-9][0-9]*)?$"
+                  }
+                },
+                "when": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "A record whose `when` is false passes the profile."
+                },
+                "no_sketch": {
+                  "type": "boolean"
+                },
+                "no_estimates": {
+                  "type": "boolean"
+                },
+                "requires": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}\\.[a-z][a-z0-9-]{0,47}$"
+                  }
+                },
+                "rules": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^([a-z][a-z0-9-]{0,15}:)?[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}(@[1-9][0-9]*)?$"
+                  }
+                }
+              },
+              "required": [
+                "word",
+                "name",
+                "description",
+                "applies_to"
+              ],
+              "description": "A named set of rules and required fields."
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "word": {
+                  "type": "string",
+                  "const": "template"
+                },
+                "name": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}$"
+                },
+                "description": {
+                  "type": "string"
+                },
+                "release": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "format": "uint32",
+                  "minimum": 0
+                },
+                "published": {
+                  "type": "boolean"
+                },
+                "kind": {
+                  "type": "string",
+                  "pattern": "^([a-z][a-z0-9-]{0,15}:)?[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}(@[1-9][0-9]*)?$"
+                },
+                "values": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "patternProperties": {
+                    "^[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}\\.[a-z][a-z0-9-]{0,47}$": true
+                  }
+                },
+                "children": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/TemplateChild"
+                  }
+                }
+              },
+              "required": [
+                "word",
+                "name",
+                "description",
+                "kind"
+              ],
+              "description": "Default values and child records for a new record."
+            }
+          ],
+          "description": "The declaration of one word. The member `word` names its type."
+        },
+        "DiffItem": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RecordDiff"
+            },
+            {
+              "$ref": "#/$defs/WordDiff"
+            }
+          ],
+          "description": "One item of `branches.diff`."
+        },
+        "Drift": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "level": {
+              "$ref": "#/$defs/Level",
+              "default": "warning"
+            },
+            "task": {
+              "type": "boolean",
+              "description": "True: drift also opens a task for the owner team of the field.",
+              "default": false
+            },
+            "after": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "ISO 8601 duration. Drift gives a finding after this time."
+            }
+          },
+          "required": [
+            "level",
+            "task"
+          ],
+          "description": "The drift rule of a field with mode `both`."
+        },
+        "End": {
+          "type": "string",
+          "enum": [
+            "a",
+            "b"
+          ],
+          "description": "The end of an edge kind that a `ref` field is."
+        },
+        "FieldDef": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "$ref": "#/$defs/FieldType"
+            },
+            "label": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/LocalText"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "description": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/LocalText"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "required": {
+              "type": "boolean",
+              "description": "True: a record that is not a sketch must have a value."
+            },
+            "list": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "pattern": "^([a-z][a-z0-9-]{0,15}:)?[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}(@[1-9][0-9]*)?$",
+              "description": "For `enum` and `set`: the list."
+            },
+            "target": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "pattern": "^([a-z][a-z0-9-]{0,15}:)?[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}(@[1-9][0-9]*)?$",
+              "description": "For `ref`: the kind."
+            },
+            "unit": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "For `quantity`: a unit of the unit table."
+            },
+            "default": {
+              "description": "A value for new records."
+            },
+            "from": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "A `ref` field of the record, with an optional `.field`. The value\ncomes from the referenced record unless the record sets it."
+            },
+            "compute": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "A CEL expression. The field is read only."
+            },
+            "key": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "A landscape key name. The value becomes a registry key."
+            },
+            "unique": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/UniqueScope"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "mode": {
+              "$ref": "#/$defs/Mode"
+            },
+            "sources": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "For `observed` and `both`: allowed sources in priority order."
+            },
+            "max_age": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "ISO 8601 duration. Older observed values do not count. Default `P7D`."
+            },
+            "drift": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Drift"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "sensitive": {
+              "type": "boolean",
+              "description": "True: never sent to an agent, a log or an export."
+            },
+            "pattern": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "For `string`: a regular expression."
+            },
+            "min": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64",
+              "description": "For `integer`: the lowest value."
+            },
+            "max": {
+              "anyOf": [
+                {
+                  "oneOf": [
+                    {
+                      "type": "integer"
+                    },
+                    {
+                      "const": "none"
+                    }
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "For `integer`: the highest value. For an edge end: the limit of\nedges, default 1."
+            },
+            "schema": {
+              "description": "For `json`: a JSON Schema without external `$ref`."
+            },
+            "parent": {
+              "type": "boolean",
+              "description": "For `ref`: this field is the parent link of the kind (tree)."
+            },
+            "end": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/End"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "For `ref`: this field is an end of the edge kind (graph)."
+            },
+            "pool": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "For `integer`: the value is a span in a pool. Names the `ref` field\nthat points to the pool thing, with an optional `#name`."
+            },
+            "members": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "pattern": "^([a-z][a-z0-9-]{0,15}:)?[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}(@[1-9][0-9]*)?$",
+              "description": "For `text`: the value is the CEL filter of a computed group. Names\nthe kind of the members."
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "description": "The definition of one field of a kind or an aspect."
+        },
+        "FieldType": {
+          "type": "string",
+          "enum": [
+            "string",
+            "text",
+            "integer",
+            "decimal",
+            "boolean",
+            "date",
+            "timestamp",
+            "duration",
+            "quantity",
+            "enum",
+            "set",
+            "ref",
+            "url",
+            "json",
+            "secret-ref",
+            "window",
+            "ip",
+            "cidr",
+            "mac",
+            "units"
+          ],
+          "description": "The type of a field. `ip`, `cidr` and `mac` come from the Network\npack; `units` comes from the Physical pack."
+        },
+        "Level": {
+          "type": "string",
+          "enum": [
+            "info",
+            "warning",
+            "stop"
+          ],
+          "description": "The level of a rule and of a finding. The order is the severity."
+        },
+        "LifeCycle": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "states": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "initial": {
+              "type": "string"
+            },
+            "transitions": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "description": "From a state to the states that may follow it."
+            }
+          },
+          "required": [
+            "states",
+            "initial",
+            "transitions"
+          ],
+          "description": "The life cycle of a kind: states, the initial state, allowed transitions."
+        },
+        "ListValue": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "string"
+            },
+            "label": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/LocalText"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "description": "One allowed value of a list. Records store only `value`."
+        },
+        "LocalText": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              }
+            }
+          ],
+          "description": "Text for forms and docs: one string, or a map of BCP 47 tags."
+        },
+        "Mode": {
+          "type": "string",
+          "enum": [
+            "intended",
+            "observed",
+            "both"
+          ],
+          "description": "Who writes the values of a field."
+        },
+        "PoolDecl": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "min": {
+              "$ref": "#/$defs/Bound"
+            },
+            "max": {
+              "$ref": "#/$defs/Bound"
+            }
+          },
+          "required": [
+            "min",
+            "max"
+          ],
+          "description": "An integer pool that each thing of a kind has. A pack defines the pools\nof its own kinds in code."
+        },
+        "RecordDiff": {
+          "type": "object",
+          "properties": {
+            "thing": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,15}/[a-z][a-z0-9-]{0,15}:[a-z][a-z0-9-]{0,47}/[0-9A-HJKMNP-TV-Z]{26}$"
+            },
+            "kind": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}$"
+            },
+            "base": {
+              "type": [
+                "object",
+                "null"
+              ],
+              "additionalProperties": false,
+              "patternProperties": {
+                "^[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}\\.[a-z][a-z0-9-]{0,47}$": true
+              },
+              "description": "Main at the first touch. `None` for a record that the branch created."
+            },
+            "ours": {
+              "type": [
+                "object",
+                "null"
+              ],
+              "additionalProperties": false,
+              "patternProperties": {
+                "^[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}\\.[a-z][a-z0-9-]{0,47}$": true
+              },
+              "description": "The branch. `None` for a record that the branch deleted."
+            },
+            "theirs": {
+              "type": [
+                "object",
+                "null"
+              ],
+              "additionalProperties": false,
+              "patternProperties": {
+                "^[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}\\.[a-z][a-z0-9-]{0,47}$": true
+              },
+              "description": "Main now. `None` when main does not hold the record."
+            }
+          },
+          "required": [
+            "thing",
+            "kind",
+            "base",
+            "ours",
+            "theirs"
+          ],
+          "description": "One changed record of `branches.diff`."
+        },
+        "TemplateChild": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "type": "string",
+              "pattern": "^([a-z][a-z0-9-]{0,15}:)?[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}(@[1-9][0-9]*)?$"
+            },
+            "count": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0,
+              "default": 1
+            },
+            "name": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "The name of each child. `{n}` is the index, from 0."
+            },
+            "link": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}\\.[a-z][a-z0-9-]{0,47}$",
+              "description": "The `ref` field of the child that points to the new record."
+            },
+            "values": {
+              "type": "object",
+              "additionalProperties": false,
+              "patternProperties": {
+                "^[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}\\.[a-z][a-z0-9-]{0,47}$": true
+              }
+            }
+          },
+          "required": [
+            "kind",
+            "count",
+            "link"
+          ],
+          "description": "Child records that a template adds to a new record."
+        },
+        "UniqueScope": {
+          "type": "string",
+          "enum": [
+            "space"
+          ],
+          "description": "The scope of a unique field."
+        },
+        "WordDiff": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}$"
+            },
+            "base": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Declaration"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "ours": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Declaration"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "theirs": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Declaration"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "name",
+            "base",
+            "ours",
+            "theirs"
+          ],
+          "description": "One changed word of `branches.diff`."
+        }
+      }
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "branches_forecast",
+    "title": "Forecast the join of a branch",
+    "description": "Forecast the join of a branch.\n\nRuns the join steps without a change: merged words and records, conflicts, new and cleared findings, gates. The hash binds an approval.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "space": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,15}$"
+        },
+        "branch": {
+          "type": "string",
+          "pattern": "^(main|br_[0-9A-HJKMNP-TV-Z]{26})$"
+        }
+      },
+      "required": [
+        "space",
+        "branch"
+      ],
+      "additionalProperties": false
+    },
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "branch": {
+          "type": "string",
+          "pattern": "^br_[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "hash": {
+          "type": "string",
+          "description": "SHA-256 over the RFC 8785 form of `result`, in hex."
+        },
+        "result": {
+          "$ref": "#/$defs/ForecastResult"
+        },
+        "counts": {
+          "$ref": "#/$defs/ForecastCounts"
+        },
+        "four_eyes": {
+          "type": "boolean",
+          "description": "True when the `four-eyes` policy applies to this forecast."
+        },
+        "read_set": {
+          "description": "The `seq` of each record, word, pack row and gate input that the\nforecast read."
+        },
+        "created_at": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "branch",
+        "hash",
+        "result",
+        "counts",
+        "four_eyes",
+        "read_set",
+        "created_at"
+      ],
+      "description": "The answer of `branches.forecast`.",
+      "$defs": {
+        "Bound": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "format": "int64"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "description": "A bound of a pool domain: a number, or an `integer` field of the pool\nthing."
+        },
+        "ChangeKind": {
+          "type": "string",
+          "enum": [
+            "created",
+            "changed",
+            "retired",
+            "deleted"
+          ],
+          "description": "What a join does to a record or a word."
+        },
+        "Conflict": {
+          "type": "object",
+          "properties": {
+            "type": {
+              "$ref": "#/$defs/ConflictType"
+            },
+            "thing": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "pattern": "^[a-z][a-z0-9-]{0,15}/[a-z][a-z0-9-]{0,15}:[a-z][a-z0-9-]{0,47}/[0-9A-HJKMNP-TV-Z]{26}$"
+            },
+            "word": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "pattern": "^[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}$"
+            },
+            "path": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "The field path of a record, or the JSON pointer into a word."
+            },
+            "base": true,
+            "ours": true,
+            "theirs": true,
+            "detail": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "description": "One conflict of the forecast. It names a record or a word."
+        },
+        "ConflictType": {
+          "type": "string",
+          "enum": [
+            "field.both-changed",
+            "record.deleted-on-main",
+            "record.changed-on-main",
+            "key.taken",
+            "graph.end-full",
+            "ref.retired",
+            "ref.proposed",
+            "lifecycle.transition",
+            "word.both-changed",
+            "word.retired"
+          ],
+          "description": "The type of a conflict of the forecast."
+        },
+        "Declaration": {
+          "oneOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "word": {
+                  "type": "string",
+                  "const": "kind"
+                },
+                "name": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}$"
+                },
+                "description": {
+                  "type": "string"
+                },
+                "release": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "format": "uint32",
+                  "minimum": 0
+                },
+                "published": {
+                  "type": "boolean"
+                },
+                "keys": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "Landscape key names. A field with `key` gives each value."
+                },
+                "fields": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "$ref": "#/$defs/FieldDef"
+                  }
+                },
+                "life_cycle": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/LifeCycle"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "pools": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "$ref": "#/$defs/PoolDecl"
+                  },
+                  "description": "Named integer pools of each thing. The unnamed pool has the name `\"\"`."
+                },
+                "rules": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^([a-z][a-z0-9-]{0,15}:)?[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}(@[1-9][0-9]*)?$"
+                  }
+                }
+              },
+              "required": [
+                "word",
+                "name",
+                "description"
+              ],
+              "description": "A type of thing."
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "word": {
+                  "type": "string",
+                  "const": "aspect"
+                },
+                "name": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}$"
+                },
+                "description": {
+                  "type": "string"
+                },
+                "release": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "format": "uint32",
+                  "minimum": 0
+                },
+                "published": {
+                  "type": "boolean"
+                },
+                "applies_to": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^([a-z][a-z0-9-]{0,15}:)?[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}(@[1-9][0-9]*)?$"
+                  },
+                  "description": "The kinds. A kind of another space is a pin of a published word."
+                },
+                "fields": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "$ref": "#/$defs/FieldDef"
+                  }
+                },
+                "rules": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^([a-z][a-z0-9-]{0,15}:)?[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}(@[1-9][0-9]*)?$"
+                  }
+                }
+              },
+              "required": [
+                "word",
+                "name",
+                "description",
+                "applies_to"
+              ],
+              "description": "A group of fields and rules for one or more kinds."
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "word": {
+                  "type": "string",
+                  "const": "list"
+                },
+                "name": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}$"
+                },
+                "description": {
+                  "type": "string"
+                },
+                "release": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "format": "uint32",
+                  "minimum": 0
+                },
+                "published": {
+                  "type": "boolean"
+                },
+                "values": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/ListValue"
+                  }
+                }
+              },
+              "required": [
+                "word",
+                "name",
+                "description",
+                "values"
+              ],
+              "description": "Ordered allowed values for `enum` and `set` fields."
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "word": {
+                  "type": "string",
+                  "const": "rule"
+                },
+                "name": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}$"
+                },
+                "description": {
+                  "type": "string"
+                },
+                "release": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "format": "uint32",
+                  "minimum": 0
+                },
+                "published": {
+                  "type": "boolean"
+                },
+                "on": {
+                  "type": "string",
+                  "pattern": "^([a-z][a-z0-9-]{0,15}:)?[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}(@[1-9][0-9]*)?$",
+                  "description": "The kind or aspect whose records the rule checks."
+                },
+                "uses": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "string",
+                    "pattern": "^([a-z][a-z0-9-]{0,15}:)?[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}(@[1-9][0-9]*)?$"
+                  },
+                  "description": "Aliases for words, where the derived aliases clash."
+                },
+                "when": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Precondition. `false` skips the record."
+                },
+                "check": {
+                  "type": "string",
+                  "description": "Boolean CEL. `true` means the record passes."
+                },
+                "level": {
+                  "$ref": "#/$defs/Level"
+                },
+                "message": {
+                  "type": "string",
+                  "description": "Text with `{path}` placeholders."
+                }
+              },
+              "required": [
+                "word",
+                "name",
+                "description",
+                "on",
+                "check",
+                "level",
+                "message"
+              ],
+              "description": "A CEL check with a level."
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "word": {
+                  "type": "string",
+                  "const": "profile"
+                },
+                "name": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}$"
+                },
+                "description": {
+                  "type": "string"
+                },
+                "release": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "format": "uint32",
+                  "minimum": 0
+                },
+                "published": {
+                  "type": "boolean"
+                },
+                "applies_to": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^([a-z][a-z0-9-]{0,15}:)?[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}(@[1-9][0-9]*)?$"
+                  }
+                },
+                "when": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "A record whose `when` is false passes the profile."
+                },
+                "no_sketch": {
+                  "type": "boolean"
+                },
+                "no_estimates": {
+                  "type": "boolean"
+                },
+                "requires": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}\\.[a-z][a-z0-9-]{0,47}$"
+                  }
+                },
+                "rules": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^([a-z][a-z0-9-]{0,15}:)?[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}(@[1-9][0-9]*)?$"
+                  }
+                }
+              },
+              "required": [
+                "word",
+                "name",
+                "description",
+                "applies_to"
+              ],
+              "description": "A named set of rules and required fields."
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "word": {
+                  "type": "string",
+                  "const": "template"
+                },
+                "name": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}$"
+                },
+                "description": {
+                  "type": "string"
+                },
+                "release": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "format": "uint32",
+                  "minimum": 0
+                },
+                "published": {
+                  "type": "boolean"
+                },
+                "kind": {
+                  "type": "string",
+                  "pattern": "^([a-z][a-z0-9-]{0,15}:)?[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}(@[1-9][0-9]*)?$"
+                },
+                "values": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "patternProperties": {
+                    "^[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}\\.[a-z][a-z0-9-]{0,47}$": true
+                  }
+                },
+                "children": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/TemplateChild"
+                  }
+                }
+              },
+              "required": [
+                "word",
+                "name",
+                "description",
+                "kind"
+              ],
+              "description": "Default values and child records for a new record."
+            }
+          ],
+          "description": "The declaration of one word. The member `word` names its type."
+        },
+        "Drift": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "level": {
+              "$ref": "#/$defs/Level",
+              "default": "warning"
+            },
+            "task": {
+              "type": "boolean",
+              "description": "True: drift also opens a task for the owner team of the field.",
+              "default": false
+            },
+            "after": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "ISO 8601 duration. Drift gives a finding after this time."
+            }
+          },
+          "required": [
+            "level",
+            "task"
+          ],
+          "description": "The drift rule of a field with mode `both`."
+        },
+        "End": {
+          "type": "string",
+          "enum": [
+            "a",
+            "b"
+          ],
+          "description": "The end of an edge kind that a `ref` field is."
+        },
+        "FieldDef": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "$ref": "#/$defs/FieldType"
+            },
+            "label": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/LocalText"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "description": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/LocalText"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "required": {
+              "type": "boolean",
+              "description": "True: a record that is not a sketch must have a value."
+            },
+            "list": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "pattern": "^([a-z][a-z0-9-]{0,15}:)?[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}(@[1-9][0-9]*)?$",
+              "description": "For `enum` and `set`: the list."
+            },
+            "target": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "pattern": "^([a-z][a-z0-9-]{0,15}:)?[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}(@[1-9][0-9]*)?$",
+              "description": "For `ref`: the kind."
+            },
+            "unit": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "For `quantity`: a unit of the unit table."
+            },
+            "default": {
+              "description": "A value for new records."
+            },
+            "from": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "A `ref` field of the record, with an optional `.field`. The value\ncomes from the referenced record unless the record sets it."
+            },
+            "compute": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "A CEL expression. The field is read only."
+            },
+            "key": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "A landscape key name. The value becomes a registry key."
+            },
+            "unique": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/UniqueScope"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "mode": {
+              "$ref": "#/$defs/Mode"
+            },
+            "sources": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "For `observed` and `both`: allowed sources in priority order."
+            },
+            "max_age": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "ISO 8601 duration. Older observed values do not count. Default `P7D`."
+            },
+            "drift": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Drift"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "sensitive": {
+              "type": "boolean",
+              "description": "True: never sent to an agent, a log or an export."
+            },
+            "pattern": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "For `string`: a regular expression."
+            },
+            "min": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64",
+              "description": "For `integer`: the lowest value."
+            },
+            "max": {
+              "anyOf": [
+                {
+                  "oneOf": [
+                    {
+                      "type": "integer"
+                    },
+                    {
+                      "const": "none"
+                    }
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "For `integer`: the highest value. For an edge end: the limit of\nedges, default 1."
+            },
+            "schema": {
+              "description": "For `json`: a JSON Schema without external `$ref`."
+            },
+            "parent": {
+              "type": "boolean",
+              "description": "For `ref`: this field is the parent link of the kind (tree)."
+            },
+            "end": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/End"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "For `ref`: this field is an end of the edge kind (graph)."
+            },
+            "pool": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "For `integer`: the value is a span in a pool. Names the `ref` field\nthat points to the pool thing, with an optional `#name`."
+            },
+            "members": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "pattern": "^([a-z][a-z0-9-]{0,15}:)?[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}(@[1-9][0-9]*)?$",
+              "description": "For `text`: the value is the CEL filter of a computed group. Names\nthe kind of the members."
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "description": "The definition of one field of a kind or an aspect."
+        },
+        "FieldType": {
+          "type": "string",
+          "enum": [
+            "string",
+            "text",
+            "integer",
+            "decimal",
+            "boolean",
+            "date",
+            "timestamp",
+            "duration",
+            "quantity",
+            "enum",
+            "set",
+            "ref",
+            "url",
+            "json",
+            "secret-ref",
+            "window",
+            "ip",
+            "cidr",
+            "mac",
+            "units"
+          ],
+          "description": "The type of a field. `ip`, `cidr` and `mac` come from the Network\npack; `units` comes from the Physical pack."
+        },
+        "Finding": {
+          "type": "object",
+          "properties": {
+            "thing": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,15}/[a-z][a-z0-9-]{0,15}:[a-z][a-z0-9-]{0,47}/[0-9A-HJKMNP-TV-Z]{26}$"
+            },
+            "rule": {
+              "type": "string",
+              "description": "`team/name@release`, or a name of [`finding_rule`] or of a pack."
+            },
+            "level": {
+              "$ref": "#/$defs/Level"
+            },
+            "message": {
+              "type": "string"
+            },
+            "first_seq": {
+              "type": "integer",
+              "format": "int64",
+              "description": "The `seq` at which the finding appeared."
+            }
+          },
+          "required": [
+            "thing",
+            "rule",
+            "level",
+            "message",
+            "first_seq"
+          ],
+          "description": "A finding of a rule for one record."
+        },
+        "FindingKey": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "thing": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,15}/[a-z][a-z0-9-]{0,15}:[a-z][a-z0-9-]{0,47}/[0-9A-HJKMNP-TV-Z]{26}$"
+            },
+            "rule": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "thing",
+            "rule"
+          ],
+          "description": "What names a finding: the approver accepts a warning by this pair."
+        },
+        "ForecastCounts": {
+          "type": "object",
+          "properties": {
+            "created": {
+              "type": "integer",
+              "format": "uint64",
+              "minimum": 0
+            },
+            "changed": {
+              "type": "integer",
+              "format": "uint64",
+              "minimum": 0
+            },
+            "retired": {
+              "type": "integer",
+              "format": "uint64",
+              "minimum": 0
+            },
+            "deleted": {
+              "type": "integer",
+              "format": "uint64",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "created",
+            "changed",
+            "retired",
+            "deleted"
+          ],
+          "description": "Counts of the records that a join changes."
+        },
+        "ForecastFindings": {
+          "type": "object",
+          "properties": {
+            "new": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Finding"
+              }
+            },
+            "cleared": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/FindingKey"
+              }
+            },
+            "accepted": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/FindingKey"
+              },
+              "description": "New warnings that an approval of this forecast accepts.",
+              "default": []
+            }
+          },
+          "required": [
+            "new",
+            "cleared",
+            "accepted"
+          ],
+          "description": "The result of the rules step against the findings of main."
+        },
+        "ForecastResult": {
+          "type": "object",
+          "properties": {
+            "words": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/MergedWord"
+              }
+            },
+            "records": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/MergedRecord"
+              }
+            },
+            "conflicts": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Conflict"
+              }
+            },
+            "findings": {
+              "$ref": "#/$defs/ForecastFindings"
+            },
+            "gates": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/GateResult"
+              }
+            }
+          },
+          "required": [
+            "words",
+            "records",
+            "conflicts",
+            "findings",
+            "gates"
+          ],
+          "description": "What the hash of a forecast covers: the result of the join steps. It\nholds no `seq`."
+        },
+        "GapRule": {
+          "type": "object",
+          "properties": {
+            "rule": {
+              "type": "string",
+              "pattern": "^([a-z][a-z0-9-]{0,15}:)?[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}(@[1-9][0-9]*)?$"
+            },
+            "message": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "rule",
+            "message"
+          ],
+          "description": "One failing rule of a profile gap."
+        },
+        "GateFailure": {
+          "type": "object",
+          "properties": {
+            "thing": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,15}/[a-z][a-z0-9-]{0,15}:[a-z][a-z0-9-]{0,47}/[0-9A-HJKMNP-TV-Z]{26}$"
+            },
+            "gap": {
+              "$ref": "#/$defs/ProfileGap"
+            }
+          },
+          "required": [
+            "thing",
+            "gap"
+          ],
+          "description": "A record that keeps a gate closed."
+        },
+        "GateResult": {
+          "type": "object",
+          "properties": {
+            "gtype": {
+              "type": "string",
+              "description": "`profile` in the first release."
+            },
+            "profile": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "pattern": "^([a-z][a-z0-9-]{0,15}:)?[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}(@[1-9][0-9]*)?$",
+              "description": "The profile of a profile gate."
+            },
+            "passes": {
+              "type": "boolean"
+            },
+            "failing": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/GateFailure"
+              },
+              "description": "The records that fail, with their gap."
+            }
+          },
+          "required": [
+            "gtype",
+            "passes"
+          ],
+          "description": "The result of one gate."
+        },
+        "Level": {
+          "type": "string",
+          "enum": [
+            "info",
+            "warning",
+            "stop"
+          ],
+          "description": "The level of a rule and of a finding. The order is the severity."
+        },
+        "LifeCycle": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "states": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "initial": {
+              "type": "string"
+            },
+            "transitions": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "description": "From a state to the states that may follow it."
+            }
+          },
+          "required": [
+            "states",
+            "initial",
+            "transitions"
+          ],
+          "description": "The life cycle of a kind: states, the initial state, allowed transitions."
+        },
+        "ListValue": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "string"
+            },
+            "label": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/LocalText"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "description": "One allowed value of a list. Records store only `value`."
+        },
+        "LocalText": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              }
+            }
+          ],
+          "description": "Text for forms and docs: one string, or a map of BCP 47 tags."
+        },
+        "MergedRecord": {
+          "type": "object",
+          "properties": {
+            "thing": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,15}/[a-z][a-z0-9-]{0,15}:[a-z][a-z0-9-]{0,47}/[0-9A-HJKMNP-TV-Z]{26}$"
+            },
+            "change": {
+              "$ref": "#/$defs/ChangeKind"
+            },
+            "values": {
+              "type": "object",
+              "additionalProperties": false,
+              "patternProperties": {
+                "^[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}\\.[a-z][a-z0-9-]{0,47}$": true
+              }
+            },
+            "estimates": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}\\.[a-z][a-z0-9-]{0,47}$"
+              }
+            },
+            "sketch": {
+              "type": "boolean"
+            },
+            "state": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "thing",
+            "change",
+            "values",
+            "estimates",
+            "sketch"
+          ],
+          "description": "One merged record of the forecast."
+        },
+        "MergedWord": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}$"
+            },
+            "change": {
+              "$ref": "#/$defs/ChangeKind"
+            },
+            "declaration": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Declaration"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The merged declaration. `None` when the word step gives a conflict."
+            }
+          },
+          "required": [
+            "name",
+            "change"
+          ],
+          "description": "One merged word of the forecast."
+        },
+        "Mode": {
+          "type": "string",
+          "enum": [
+            "intended",
+            "observed",
+            "both"
+          ],
+          "description": "Who writes the values of a field."
+        },
+        "PoolDecl": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "min": {
+              "$ref": "#/$defs/Bound"
+            },
+            "max": {
+              "$ref": "#/$defs/Bound"
+            }
+          },
+          "required": [
+            "min",
+            "max"
+          ],
+          "description": "An integer pool that each thing of a kind has. A pack defines the pools\nof its own kinds in code."
+        },
+        "ProfileGap": {
+          "type": "object",
+          "properties": {
+            "profile": {
+              "type": "string",
+              "pattern": "^([a-z][a-z0-9-]{0,15}:)?[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}(@[1-9][0-9]*)?$"
+            },
+            "passes": {
+              "type": "boolean",
+              "description": "True when the record passes the profile."
+            },
+            "missing": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}\\.[a-z][a-z0-9-]{0,47}$"
+              }
+            },
+            "failing": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/GapRule"
+              }
+            },
+            "sketch": {
+              "type": "boolean",
+              "description": "True when `no_sketch` fails."
+            },
+            "estimates": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}\\.[a-z][a-z0-9-]{0,47}$"
+              },
+              "description": "The estimates that `no_estimates` refuses."
+            }
+          },
+          "required": [
+            "profile",
+            "passes",
+            "missing",
+            "failing",
+            "sketch",
+            "estimates"
+          ],
+          "description": "The gap of a record to a profile: missing fields and failing rules."
+        },
+        "TemplateChild": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "type": "string",
+              "pattern": "^([a-z][a-z0-9-]{0,15}:)?[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}(@[1-9][0-9]*)?$"
+            },
+            "count": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0,
+              "default": 1
+            },
+            "name": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "The name of each child. `{n}` is the index, from 0."
+            },
+            "link": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}\\.[a-z][a-z0-9-]{0,47}$",
+              "description": "The `ref` field of the child that points to the new record."
+            },
+            "values": {
+              "type": "object",
+              "additionalProperties": false,
+              "patternProperties": {
+                "^[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}\\.[a-z][a-z0-9-]{0,47}$": true
+              }
+            }
+          },
+          "required": [
+            "kind",
+            "count",
+            "link"
+          ],
+          "description": "Child records that a template adds to a new record."
+        },
+        "UniqueScope": {
+          "type": "string",
+          "enum": [
+            "space"
+          ],
+          "description": "The scope of a unique field."
+        }
+      }
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "branches_request_review",
+    "title": "Ask for a review of a branch",
+    "description": "Ask for a review of a branch.\n\nAn open branch goes to review. A private branch becomes visible to the readers of the space.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "space": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,15}$"
+        },
+        "branch": {
+          "type": "string",
+          "pattern": "^(main|br_[0-9A-HJKMNP-TV-Z]{26})$"
+        },
+        "idempotency_key": {
+          "type": "string",
+          "description": "The idempotency key: 8 to 255 characters. A retry with the same key and input gives the first answer. When it is missing, a new key is made."
+        },
+        "note": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "space",
+        "branch"
+      ],
+      "additionalProperties": false
+    },
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^br_[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "space": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,15}$"
+        },
+        "name": {
+          "type": "string"
+        },
+        "is_main": {
+          "type": "boolean"
+        },
+        "author": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^(person|team|service|agent|system):[0-9A-HJKMNP-TV-Z]{26}$",
+          "description": "The subject that opened it. `None` for main."
+        },
+        "acts_for": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^(person|team|service|agent|system):[0-9A-HJKMNP-TV-Z]{26}$",
+          "description": "The person, when the author is an agent."
+        },
+        "change_set": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^cs_[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "visibility": {
+          "$ref": "#/$defs/Visibility"
+        },
+        "state": {
+          "$ref": "#/$defs/BranchState"
+        },
+        "opened_seq": {
+          "type": "integer",
+          "format": "int64",
+          "description": "The `seq` of the space when the branch opened."
+        },
+        "joined_seq": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64"
+        }
+      },
+      "required": [
+        "id",
+        "space",
+        "name",
+        "is_main",
+        "visibility",
+        "state",
+        "opened_seq"
+      ],
+      "description": "A branch of a space.",
+      "$defs": {
+        "BranchState": {
+          "type": "string",
+          "enum": [
+            "open",
+            "review",
+            "approved",
+            "joined",
+            "closed"
+          ],
+          "description": "The state of a branch."
+        },
+        "Visibility": {
+          "type": "string",
+          "enum": [
+            "space",
+            "private"
+          ],
+          "description": "Who sees a branch."
+        }
+      }
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "screens_put",
+    "title": "Create or change an own screen",
+    "description": "Create or change an own screen.\n\nThe ETag is the revision. A change of a team default makes a personal copy.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "idempotency_key": {
+          "type": "string",
+          "description": "The idempotency key: 8 to 255 characters. A retry with the same key and input gives the first answer. When it is missing, a new key is made."
+        },
+        "if_match": {
+          "type": "string",
+          "description": "The ETag that the declaration must have."
+        },
+        "screen": {
+          "type": "string",
+          "description": "The name. It equals the name in the path."
+        },
+        "title": {
+          "type": "string"
+        },
+        "reach": {
+          "$ref": "#/$defs/Reach",
+          "default": "me",
+          "description": "Who sees a screen or a saved query."
+        },
+        "from": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^scr_[0-9A-HJKMNP-TV-Z]{26}$",
+          "description": "The screen that this one copies."
+        },
+        "context": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^(main|branch:br_[0-9A-HJKMNP-TV-Z]{26}|changeset:cs_[0-9A-HJKMNP-TV-Z]{26})$",
+          "description": "The default context."
+        },
+        "params": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/FieldDef"
+          }
+        },
+        "layout": {
+          "description": "The outer tree of splits and tabs."
+        },
+        "panels": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Panel"
+          }
+        },
+        "links": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Link"
+          }
+        },
+        "print": true
+      },
+      "required": [
+        "name",
+        "screen",
+        "title",
+        "panels"
+      ],
+      "additionalProperties": false,
+      "$defs": {
+        "Colour": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "value": {
+              "type": "string"
+            },
+            "map": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "value",
+            "map"
+          ],
+          "description": "A colour setting: a CEL value and a map from values to theme tokens."
+        },
+        "Drift": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "level": {
+              "$ref": "#/$defs/Level",
+              "default": "warning"
+            },
+            "task": {
+              "type": "boolean",
+              "description": "True: drift also opens a task for the owner team of the field.",
+              "default": false
+            },
+            "after": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "ISO 8601 duration. Drift gives a finding after this time."
+            }
+          },
+          "description": "The drift rule of a field with mode `both`."
+        },
+        "End": {
+          "type": "string",
+          "enum": [
+            "a",
+            "b"
+          ],
+          "description": "The end of an edge kind that a `ref` field is."
+        },
+        "FieldDef": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "$ref": "#/$defs/FieldType"
+            },
+            "label": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/LocalText"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "description": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/LocalText"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "required": {
+              "type": "boolean",
+              "description": "True: a record that is not a sketch must have a value."
+            },
+            "list": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "pattern": "^([a-z][a-z0-9-]{0,15}:)?[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}(@[1-9][0-9]*)?$",
+              "description": "For `enum` and `set`: the list."
+            },
+            "target": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "pattern": "^([a-z][a-z0-9-]{0,15}:)?[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}(@[1-9][0-9]*)?$",
+              "description": "For `ref`: the kind."
+            },
+            "unit": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "For `quantity`: a unit of the unit table."
+            },
+            "default": {
+              "description": "A value for new records."
+            },
+            "from": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "A `ref` field of the record, with an optional `.field`. The value\ncomes from the referenced record unless the record sets it."
+            },
+            "compute": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "A CEL expression. The field is read only."
+            },
+            "key": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "A landscape key name. The value becomes a registry key."
+            },
+            "unique": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/UniqueScope"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "mode": {
+              "$ref": "#/$defs/Mode"
+            },
+            "sources": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "For `observed` and `both`: allowed sources in priority order."
+            },
+            "max_age": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "ISO 8601 duration. Older observed values do not count. Default `P7D`."
+            },
+            "drift": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Drift"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "sensitive": {
+              "type": "boolean",
+              "description": "True: never sent to an agent, a log or an export."
+            },
+            "pattern": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "For `string`: a regular expression."
+            },
+            "min": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64",
+              "description": "For `integer`: the lowest value."
+            },
+            "max": {
+              "anyOf": [
+                {
+                  "oneOf": [
+                    {
+                      "type": "integer"
+                    },
+                    {
+                      "const": "none"
+                    }
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "For `integer`: the highest value. For an edge end: the limit of\nedges, default 1."
+            },
+            "schema": {
+              "description": "For `json`: a JSON Schema without external `$ref`."
+            },
+            "parent": {
+              "type": "boolean",
+              "description": "For `ref`: this field is the parent link of the kind (tree)."
+            },
+            "end": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/End"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "For `ref`: this field is an end of the edge kind (graph)."
+            },
+            "pool": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "For `integer`: the value is a span in a pool. Names the `ref` field\nthat points to the pool thing, with an optional `#name`."
+            },
+            "members": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "pattern": "^([a-z][a-z0-9-]{0,15}:)?[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}(@[1-9][0-9]*)?$",
+              "description": "For `text`: the value is the CEL filter of a computed group. Names\nthe kind of the members."
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "description": "The definition of one field of a kind or an aspect."
+        },
+        "FieldType": {
+          "type": "string",
+          "enum": [
+            "string",
+            "text",
+            "integer",
+            "decimal",
+            "boolean",
+            "date",
+            "timestamp",
+            "duration",
+            "quantity",
+            "enum",
+            "set",
+            "ref",
+            "url",
+            "json",
+            "secret-ref",
+            "window",
+            "ip",
+            "cidr",
+            "mac",
+            "units"
+          ],
+          "description": "The type of a field. `ip`, `cidr` and `mac` come from the Network\npack; `units` comes from the Physical pack."
+        },
+        "Label": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "field": {
+              "type": "string"
+            },
+            "width": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "uint32",
+              "minimum": 0
+            },
+            "cut": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "`end` or `middle`."
+            }
+          },
+          "required": [
+            "field"
+          ],
+          "description": "A label setting of a named part."
+        },
+        "Level": {
+          "type": "string",
+          "enum": [
+            "info",
+            "warning",
+            "stop"
+          ],
+          "description": "The level of a rule and of a finding. The order is the severity."
+        },
+        "Link": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "from": {
+              "type": "string"
+            },
+            "selection": {
+              "type": "string",
+              "description": "`params.<name>` or a panel id."
+            }
+          },
+          "required": [
+            "from",
+            "selection"
+          ],
+          "description": "A link: the selection of one panel goes to a parameter or a panel."
+        },
+        "LocalText": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              }
+            }
+          ],
+          "description": "Text for forms and docs: one string, or a map of BCP 47 tags."
+        },
+        "Mode": {
+          "type": "string",
+          "enum": [
+            "intended",
+            "observed",
+            "both"
+          ],
+          "description": "Who writes the values of a field."
+        },
+        "Panel": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "view": {
+              "type": "string"
+            },
+            "of": {
+              "type": "string",
+              "description": "A kind, or `selection(<panel>)`."
+            },
+            "where": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "uses": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string",
+                "pattern": "^([a-z][a-z0-9-]{0,15}:)?[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}(@[1-9][0-9]*)?$"
+              }
+            },
+            "columns": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "sort": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "colour": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Colour"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "hide": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "label": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Label"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "fields": {
+              "description": "A list of field paths, or `gap(<profile>)`."
+            },
+            "sections": true,
+            "fold": true,
+            "print": true,
+            "style": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "object",
+                "additionalProperties": true
+              },
+              "description": "Named part to style properties."
+            }
+          },
+          "required": [
+            "id",
+            "view",
+            "of"
+          ],
+          "description": "One panel of a screen: a view type with its settings.\nSee `design/screens#settings`."
+        },
+        "Reach": {
+          "type": "string",
+          "enum": [
+            "me",
+            "team"
+          ],
+          "description": "Who sees a screen or a saved query."
+        },
+        "UniqueScope": {
+          "type": "string",
+          "enum": [
+            "space"
+          ],
+          "description": "The scope of a unique field."
+        }
+      }
+    },
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^scr_[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "name": {
+          "type": "string"
+        },
+        "owner": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^(person|team|service|agent|system):[0-9A-HJKMNP-TV-Z]{26}$",
+          "description": "The person of a personal screen."
+        },
+        "team": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The handle of the team of a team default."
+        },
+        "reach": {
+          "$ref": "#/$defs/Reach"
+        },
+        "revision": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "copied_from": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^scr_[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "copied_revision": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "declaration": {
+          "$ref": "#/$defs/ScreenDecl"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "reach",
+        "revision",
+        "declaration"
+      ],
+      "description": "A stored screen.",
+      "$defs": {
+        "Colour": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "value": {
+              "type": "string"
+            },
+            "map": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "value",
+            "map"
+          ],
+          "description": "A colour setting: a CEL value and a map from values to theme tokens."
+        },
+        "Drift": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "level": {
+              "$ref": "#/$defs/Level",
+              "default": "warning"
+            },
+            "task": {
+              "type": "boolean",
+              "description": "True: drift also opens a task for the owner team of the field.",
+              "default": false
+            },
+            "after": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "ISO 8601 duration. Drift gives a finding after this time."
+            }
+          },
+          "required": [
+            "level",
+            "task"
+          ],
+          "description": "The drift rule of a field with mode `both`."
+        },
+        "End": {
+          "type": "string",
+          "enum": [
+            "a",
+            "b"
+          ],
+          "description": "The end of an edge kind that a `ref` field is."
+        },
+        "FieldDef": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "$ref": "#/$defs/FieldType"
+            },
+            "label": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/LocalText"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "description": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/LocalText"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "required": {
+              "type": "boolean",
+              "description": "True: a record that is not a sketch must have a value."
+            },
+            "list": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "pattern": "^([a-z][a-z0-9-]{0,15}:)?[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}(@[1-9][0-9]*)?$",
+              "description": "For `enum` and `set`: the list."
+            },
+            "target": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "pattern": "^([a-z][a-z0-9-]{0,15}:)?[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}(@[1-9][0-9]*)?$",
+              "description": "For `ref`: the kind."
+            },
+            "unit": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "For `quantity`: a unit of the unit table."
+            },
+            "default": {
+              "description": "A value for new records."
+            },
+            "from": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "A `ref` field of the record, with an optional `.field`. The value\ncomes from the referenced record unless the record sets it."
+            },
+            "compute": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "A CEL expression. The field is read only."
+            },
+            "key": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "A landscape key name. The value becomes a registry key."
+            },
+            "unique": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/UniqueScope"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "mode": {
+              "$ref": "#/$defs/Mode"
+            },
+            "sources": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "For `observed` and `both`: allowed sources in priority order."
+            },
+            "max_age": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "ISO 8601 duration. Older observed values do not count. Default `P7D`."
+            },
+            "drift": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Drift"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "sensitive": {
+              "type": "boolean",
+              "description": "True: never sent to an agent, a log or an export."
+            },
+            "pattern": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "For `string`: a regular expression."
+            },
+            "min": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64",
+              "description": "For `integer`: the lowest value."
+            },
+            "max": {
+              "anyOf": [
+                {
+                  "oneOf": [
+                    {
+                      "type": "integer"
+                    },
+                    {
+                      "const": "none"
+                    }
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "For `integer`: the highest value. For an edge end: the limit of\nedges, default 1."
+            },
+            "schema": {
+              "description": "For `json`: a JSON Schema without external `$ref`."
+            },
+            "parent": {
+              "type": "boolean",
+              "description": "For `ref`: this field is the parent link of the kind (tree)."
+            },
+            "end": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/End"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "For `ref`: this field is an end of the edge kind (graph)."
+            },
+            "pool": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "For `integer`: the value is a span in a pool. Names the `ref` field\nthat points to the pool thing, with an optional `#name`."
+            },
+            "members": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "pattern": "^([a-z][a-z0-9-]{0,15}:)?[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}(@[1-9][0-9]*)?$",
+              "description": "For `text`: the value is the CEL filter of a computed group. Names\nthe kind of the members."
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "description": "The definition of one field of a kind or an aspect."
+        },
+        "FieldType": {
+          "type": "string",
+          "enum": [
+            "string",
+            "text",
+            "integer",
+            "decimal",
+            "boolean",
+            "date",
+            "timestamp",
+            "duration",
+            "quantity",
+            "enum",
+            "set",
+            "ref",
+            "url",
+            "json",
+            "secret-ref",
+            "window",
+            "ip",
+            "cidr",
+            "mac",
+            "units"
+          ],
+          "description": "The type of a field. `ip`, `cidr` and `mac` come from the Network\npack; `units` comes from the Physical pack."
+        },
+        "Label": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "field": {
+              "type": "string"
+            },
+            "width": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "uint32",
+              "minimum": 0
+            },
+            "cut": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "`end` or `middle`."
+            }
+          },
+          "required": [
+            "field"
+          ],
+          "description": "A label setting of a named part."
+        },
+        "Level": {
+          "type": "string",
+          "enum": [
+            "info",
+            "warning",
+            "stop"
+          ],
+          "description": "The level of a rule and of a finding. The order is the severity."
+        },
+        "Link": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "from": {
+              "type": "string"
+            },
+            "selection": {
+              "type": "string",
+              "description": "`params.<name>` or a panel id."
+            }
+          },
+          "required": [
+            "from",
+            "selection"
+          ],
+          "description": "A link: the selection of one panel goes to a parameter or a panel."
+        },
+        "LocalText": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              }
+            }
+          ],
+          "description": "Text for forms and docs: one string, or a map of BCP 47 tags."
+        },
+        "Mode": {
+          "type": "string",
+          "enum": [
+            "intended",
+            "observed",
+            "both"
+          ],
+          "description": "Who writes the values of a field."
+        },
+        "Panel": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "view": {
+              "type": "string"
+            },
+            "of": {
+              "type": "string",
+              "description": "A kind, or `selection(<panel>)`."
+            },
+            "where": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "uses": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string",
+                "pattern": "^([a-z][a-z0-9-]{0,15}:)?[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}(@[1-9][0-9]*)?$"
+              }
+            },
+            "columns": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "sort": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "colour": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Colour"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "hide": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "label": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Label"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "fields": {
+              "description": "A list of field paths, or `gap(<profile>)`."
+            },
+            "sections": true,
+            "fold": true,
+            "print": true,
+            "style": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "object",
+                "additionalProperties": true
+              },
+              "description": "Named part to style properties."
+            }
+          },
+          "required": [
+            "id",
+            "view",
+            "of"
+          ],
+          "description": "One panel of a screen: a view type with its settings.\nSee `design/screens#settings`."
+        },
+        "Reach": {
+          "type": "string",
+          "enum": [
+            "me",
+            "team"
+          ],
+          "description": "Who sees a screen or a saved query."
+        },
+        "ScreenDecl": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "screen": {
+              "type": "string",
+              "description": "The name. It equals the name in the path."
+            },
+            "title": {
+              "type": "string"
+            },
+            "reach": {
+              "$ref": "#/$defs/Reach",
+              "default": "me"
+            },
+            "from": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "pattern": "^scr_[0-9A-HJKMNP-TV-Z]{26}$",
+              "description": "The screen that this one copies."
+            },
+            "context": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "pattern": "^(main|branch:br_[0-9A-HJKMNP-TV-Z]{26}|changeset:cs_[0-9A-HJKMNP-TV-Z]{26})$",
+              "description": "The default context."
+            },
+            "params": {
+              "type": "object",
+              "additionalProperties": {
+                "$ref": "#/$defs/FieldDef"
+              }
+            },
+            "layout": {
+              "description": "The outer tree of splits and tabs."
+            },
+            "panels": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Panel"
+              }
+            },
+            "links": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Link"
+              }
+            },
+            "print": true
+          },
+          "required": [
+            "screen",
+            "title",
+            "reach",
+            "panels"
+          ],
+          "description": "A screen declaration. See `design/screens#screen-declaration`."
+        },
+        "UniqueScope": {
+          "type": "string",
+          "enum": [
+            "space"
+          ],
+          "description": "The scope of a unique field."
+        }
+      }
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "queries_put",
+    "title": "Save a new revision of a query",
+    "description": "Save a new revision of a query.\n\nA team query needs `branch.write` in its space. Agents change only their own queries.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "idempotency_key": {
+          "type": "string",
+          "description": "The idempotency key: 8 to 255 characters. A retry with the same key and input gives the first answer. When it is missing, a new key is made."
+        },
+        "if_match": {
+          "type": "string",
+          "description": "The ETag that the declaration must have."
+        },
+        "query": {
+          "type": "string",
+          "description": "The name. It equals the name in the path."
+        },
+        "reach": {
+          "$ref": "#/$defs/Reach",
+          "default": "me",
+          "description": "Who sees a screen or a saved query."
+        },
+        "team": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The handle of the owner team, for `reach: team`."
+        },
+        "space": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[a-z][a-z0-9-]{0,15}$",
+          "description": "The space of the query. Default: the space of a pinned `of`."
+        },
+        "of": {
+          "type": "string",
+          "pattern": "^([a-z][a-z0-9-]{0,15}:)?[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}(@[1-9][0-9]*)?$"
+        },
+        "where": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "params": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/FieldDef"
+          }
+        },
+        "fields": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "vars": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "`bembel_<name>` to a field path or a CEL expression."
+        },
+        "sort": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "name",
+        "query",
+        "of"
+      ],
+      "additionalProperties": false,
+      "$defs": {
+        "Drift": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "level": {
+              "$ref": "#/$defs/Level",
+              "default": "warning"
+            },
+            "task": {
+              "type": "boolean",
+              "description": "True: drift also opens a task for the owner team of the field.",
+              "default": false
+            },
+            "after": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "ISO 8601 duration. Drift gives a finding after this time."
+            }
+          },
+          "description": "The drift rule of a field with mode `both`."
+        },
+        "End": {
+          "type": "string",
+          "enum": [
+            "a",
+            "b"
+          ],
+          "description": "The end of an edge kind that a `ref` field is."
+        },
+        "FieldDef": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "$ref": "#/$defs/FieldType"
+            },
+            "label": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/LocalText"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "description": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/LocalText"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "required": {
+              "type": "boolean",
+              "description": "True: a record that is not a sketch must have a value."
+            },
+            "list": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "pattern": "^([a-z][a-z0-9-]{0,15}:)?[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}(@[1-9][0-9]*)?$",
+              "description": "For `enum` and `set`: the list."
+            },
+            "target": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "pattern": "^([a-z][a-z0-9-]{0,15}:)?[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}(@[1-9][0-9]*)?$",
+              "description": "For `ref`: the kind."
+            },
+            "unit": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "For `quantity`: a unit of the unit table."
+            },
+            "default": {
+              "description": "A value for new records."
+            },
+            "from": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "A `ref` field of the record, with an optional `.field`. The value\ncomes from the referenced record unless the record sets it."
+            },
+            "compute": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "A CEL expression. The field is read only."
+            },
+            "key": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "A landscape key name. The value becomes a registry key."
+            },
+            "unique": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/UniqueScope"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "mode": {
+              "$ref": "#/$defs/Mode"
+            },
+            "sources": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "For `observed` and `both`: allowed sources in priority order."
+            },
+            "max_age": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "ISO 8601 duration. Older observed values do not count. Default `P7D`."
+            },
+            "drift": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Drift"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "sensitive": {
+              "type": "boolean",
+              "description": "True: never sent to an agent, a log or an export."
+            },
+            "pattern": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "For `string`: a regular expression."
+            },
+            "min": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64",
+              "description": "For `integer`: the lowest value."
+            },
+            "max": {
+              "anyOf": [
+                {
+                  "oneOf": [
+                    {
+                      "type": "integer"
+                    },
+                    {
+                      "const": "none"
+                    }
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "For `integer`: the highest value. For an edge end: the limit of\nedges, default 1."
+            },
+            "schema": {
+              "description": "For `json`: a JSON Schema without external `$ref`."
+            },
+            "parent": {
+              "type": "boolean",
+              "description": "For `ref`: this field is the parent link of the kind (tree)."
+            },
+            "end": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/End"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "For `ref`: this field is an end of the edge kind (graph)."
+            },
+            "pool": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "For `integer`: the value is a span in a pool. Names the `ref` field\nthat points to the pool thing, with an optional `#name`."
+            },
+            "members": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "pattern": "^([a-z][a-z0-9-]{0,15}:)?[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}(@[1-9][0-9]*)?$",
+              "description": "For `text`: the value is the CEL filter of a computed group. Names\nthe kind of the members."
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "description": "The definition of one field of a kind or an aspect."
+        },
+        "FieldType": {
+          "type": "string",
+          "enum": [
+            "string",
+            "text",
+            "integer",
+            "decimal",
+            "boolean",
+            "date",
+            "timestamp",
+            "duration",
+            "quantity",
+            "enum",
+            "set",
+            "ref",
+            "url",
+            "json",
+            "secret-ref",
+            "window",
+            "ip",
+            "cidr",
+            "mac",
+            "units"
+          ],
+          "description": "The type of a field. `ip`, `cidr` and `mac` come from the Network\npack; `units` comes from the Physical pack."
+        },
+        "Level": {
+          "type": "string",
+          "enum": [
+            "info",
+            "warning",
+            "stop"
+          ],
+          "description": "The level of a rule and of a finding. The order is the severity."
+        },
+        "LocalText": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              }
+            }
+          ],
+          "description": "Text for forms and docs: one string, or a map of BCP 47 tags."
+        },
+        "Mode": {
+          "type": "string",
+          "enum": [
+            "intended",
+            "observed",
+            "both"
+          ],
+          "description": "Who writes the values of a field."
+        },
+        "Reach": {
+          "type": "string",
+          "enum": [
+            "me",
+            "team"
+          ],
+          "description": "Who sees a screen or a saved query."
+        },
+        "UniqueScope": {
+          "type": "string",
+          "enum": [
+            "space"
+          ],
+          "description": "The scope of a unique field."
+        }
+      }
+    },
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^qry_[0-9A-HJKMNP-TV-Z]{26}$",
+          "description": "Stable across revisions."
+        },
+        "name": {
+          "type": "string"
+        },
+        "owner": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^(person|team|service|agent|system):[0-9A-HJKMNP-TV-Z]{26}$",
+          "description": "The person of a personal query."
+        },
+        "team": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The handle of the team of a team query."
+        },
+        "reach": {
+          "$ref": "#/$defs/Reach"
+        },
+        "space": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,15}$"
+        },
+        "revision": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "deleted": {
+          "type": "boolean"
+        },
+        "created_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "declaration": {
+          "$ref": "#/$defs/QueryDecl"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "reach",
+        "space",
+        "revision",
+        "deleted",
+        "created_at",
+        "declaration"
+      ],
+      "description": "One revision of a saved query.",
+      "$defs": {
+        "Drift": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "level": {
+              "$ref": "#/$defs/Level",
+              "default": "warning"
+            },
+            "task": {
+              "type": "boolean",
+              "description": "True: drift also opens a task for the owner team of the field.",
+              "default": false
+            },
+            "after": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "ISO 8601 duration. Drift gives a finding after this time."
+            }
+          },
+          "required": [
+            "level",
+            "task"
+          ],
+          "description": "The drift rule of a field with mode `both`."
+        },
+        "End": {
+          "type": "string",
+          "enum": [
+            "a",
+            "b"
+          ],
+          "description": "The end of an edge kind that a `ref` field is."
+        },
+        "FieldDef": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "$ref": "#/$defs/FieldType"
+            },
+            "label": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/LocalText"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "description": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/LocalText"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "required": {
+              "type": "boolean",
+              "description": "True: a record that is not a sketch must have a value."
+            },
+            "list": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "pattern": "^([a-z][a-z0-9-]{0,15}:)?[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}(@[1-9][0-9]*)?$",
+              "description": "For `enum` and `set`: the list."
+            },
+            "target": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "pattern": "^([a-z][a-z0-9-]{0,15}:)?[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}(@[1-9][0-9]*)?$",
+              "description": "For `ref`: the kind."
+            },
+            "unit": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "For `quantity`: a unit of the unit table."
+            },
+            "default": {
+              "description": "A value for new records."
+            },
+            "from": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "A `ref` field of the record, with an optional `.field`. The value\ncomes from the referenced record unless the record sets it."
+            },
+            "compute": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "A CEL expression. The field is read only."
+            },
+            "key": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "A landscape key name. The value becomes a registry key."
+            },
+            "unique": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/UniqueScope"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "mode": {
+              "$ref": "#/$defs/Mode"
+            },
+            "sources": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "For `observed` and `both`: allowed sources in priority order."
+            },
+            "max_age": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "ISO 8601 duration. Older observed values do not count. Default `P7D`."
+            },
+            "drift": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Drift"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "sensitive": {
+              "type": "boolean",
+              "description": "True: never sent to an agent, a log or an export."
+            },
+            "pattern": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "For `string`: a regular expression."
+            },
+            "min": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64",
+              "description": "For `integer`: the lowest value."
+            },
+            "max": {
+              "anyOf": [
+                {
+                  "oneOf": [
+                    {
+                      "type": "integer"
+                    },
+                    {
+                      "const": "none"
+                    }
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "For `integer`: the highest value. For an edge end: the limit of\nedges, default 1."
+            },
+            "schema": {
+              "description": "For `json`: a JSON Schema without external `$ref`."
+            },
+            "parent": {
+              "type": "boolean",
+              "description": "For `ref`: this field is the parent link of the kind (tree)."
+            },
+            "end": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/End"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "For `ref`: this field is an end of the edge kind (graph)."
+            },
+            "pool": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "For `integer`: the value is a span in a pool. Names the `ref` field\nthat points to the pool thing, with an optional `#name`."
+            },
+            "members": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "pattern": "^([a-z][a-z0-9-]{0,15}:)?[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}(@[1-9][0-9]*)?$",
+              "description": "For `text`: the value is the CEL filter of a computed group. Names\nthe kind of the members."
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "description": "The definition of one field of a kind or an aspect."
+        },
+        "FieldType": {
+          "type": "string",
+          "enum": [
+            "string",
+            "text",
+            "integer",
+            "decimal",
+            "boolean",
+            "date",
+            "timestamp",
+            "duration",
+            "quantity",
+            "enum",
+            "set",
+            "ref",
+            "url",
+            "json",
+            "secret-ref",
+            "window",
+            "ip",
+            "cidr",
+            "mac",
+            "units"
+          ],
+          "description": "The type of a field. `ip`, `cidr` and `mac` come from the Network\npack; `units` comes from the Physical pack."
+        },
+        "Level": {
+          "type": "string",
+          "enum": [
+            "info",
+            "warning",
+            "stop"
+          ],
+          "description": "The level of a rule and of a finding. The order is the severity."
+        },
+        "LocalText": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              }
+            }
+          ],
+          "description": "Text for forms and docs: one string, or a map of BCP 47 tags."
+        },
+        "Mode": {
+          "type": "string",
+          "enum": [
+            "intended",
+            "observed",
+            "both"
+          ],
+          "description": "Who writes the values of a field."
+        },
+        "QueryDecl": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "query": {
+              "type": "string",
+              "description": "The name. It equals the name in the path."
+            },
+            "reach": {
+              "$ref": "#/$defs/Reach",
+              "default": "me"
+            },
+            "team": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "The handle of the owner team, for `reach: team`."
+            },
+            "space": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "pattern": "^[a-z][a-z0-9-]{0,15}$",
+              "description": "The space of the query. Default: the space of a pinned `of`."
+            },
+            "of": {
+              "type": "string",
+              "pattern": "^([a-z][a-z0-9-]{0,15}:)?[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}(@[1-9][0-9]*)?$"
+            },
+            "where": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "params": {
+              "type": "object",
+              "additionalProperties": {
+                "$ref": "#/$defs/FieldDef"
+              }
+            },
+            "fields": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "vars": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              },
+              "description": "`bembel_<name>` to a field path or a CEL expression."
+            },
+            "sort": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "query",
+            "reach",
+            "of"
+          ],
+          "description": "A saved query declaration. See `design/screens#saved-queries`."
+        },
+        "Reach": {
+          "type": "string",
+          "enum": [
+            "me",
+            "team"
+          ],
+          "description": "Who sees a screen or a saved query."
+        },
+        "UniqueScope": {
+          "type": "string",
+          "enum": [
+            "space"
+          ],
+          "description": "The scope of a unique field."
+        }
+      }
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "queries_run",
+    "title": "Run a saved query in a context",
+    "description": "Run a saved query in a context.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "revision": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "space": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[a-z][a-z0-9-]{0,15}$"
+        },
+        "context": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^(main|branch:br_[0-9A-HJKMNP-TV-Z]{26}|changeset:cs_[0-9A-HJKMNP-TV-Z]{26})$",
+          "description": "`main` (default), `branch:<id>` or `changeset:<id>`."
+        },
+        "as_of": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time",
+          "description": "RFC 3339. Works on main only."
+        },
+        "as_of_seq": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64",
+          "description": "The `seq` of an earlier answer. It repeats that read exactly."
+        },
+        "params": {
+          "type": "object",
+          "additionalProperties": true
+        },
+        "count": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CountMode"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "page_size": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "page_token": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "additionalProperties": false,
+      "$defs": {
+        "CountMode": {
+          "type": "string",
+          "enum": [
+            "estimate",
+            "exact"
+          ],
+          "description": "The kind of total that a list adds."
+        }
+      }
+    },
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Record"
+          }
+        },
+        "next_page_token": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Only `null` ends the list."
+        },
+        "count": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        },
+        "as_of_seq": {
+          "type": "object",
+          "additionalProperties": false,
+          "patternProperties": {
+            "^[a-z][a-z0-9-]{0,15}$": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        }
+      },
+      "required": [
+        "items",
+        "next_page_token"
+      ],
+      "description": "One page of records.",
+      "$defs": {
+        "ObservedValue": {
+          "type": "object",
+          "properties": {
+            "value": true,
+            "source": {
+              "type": "string"
+            },
+            "as_of": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          "required": [
+            "value",
+            "source",
+            "as_of"
+          ],
+          "description": "One observed value of a field, from one source."
+        },
+        "Record": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,15}/[a-z][a-z0-9-]{0,15}:[a-z][a-z0-9-]{0,47}/[0-9A-HJKMNP-TV-Z]{26}$"
+            },
+            "space": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,15}$"
+            },
+            "kind": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}$"
+            },
+            "state": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "The life-cycle state of the kind."
+            },
+            "sketch": {
+              "type": "boolean"
+            },
+            "seq": {
+              "type": "integer",
+              "format": "int64",
+              "description": "The sequence number of the last change."
+            },
+            "is_home": {
+              "type": "boolean",
+              "description": "True in the home space of the thing."
+            },
+            "values": {
+              "type": "object",
+              "additionalProperties": false,
+              "patternProperties": {
+                "^[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}\\.[a-z][a-z0-9-]{0,47}$": true
+              }
+            },
+            "estimates": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}\\.[a-z][a-z0-9-]{0,47}$"
+              },
+              "description": "The field paths whose values are estimates."
+            },
+            "observed": {
+              "type": "object",
+              "additionalProperties": false,
+              "patternProperties": {
+                "^[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}\\.[a-z][a-z0-9-]{0,47}$": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/ObservedValue"
+                  }
+                }
+              },
+              "description": "Observed values per field, in the priority order of the sources."
+            },
+            "fields": {
+              "type": "object",
+              "additionalProperties": true,
+              "description": "Computed columns of the call, keyed by their expression."
+            },
+            "allowed": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "The command ops that the actor may send for this record.",
+              "default": []
+            },
+            "denied": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "The paths of `fields` that cross into a space the actor cannot read.",
+              "default": []
+            }
+          },
+          "required": [
+            "id",
+            "space",
+            "kind",
+            "sketch",
+            "seq",
+            "is_home",
+            "values",
+            "estimates",
+            "allowed",
+            "denied"
+          ],
+          "description": "A record in an answer. See `design/contract#operations`."
+        }
+      }
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "requests_create",
+    "title": "Send a request to the engineers",
+    "description": "Send a request to the engineers.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "idempotency_key": {
+          "type": "string",
+          "description": "The idempotency key: 8 to 255 characters. A retry with the same key and input gives the first answer. When it is missing, a new key is made."
+        },
+        "title": {
+          "type": "string"
+        },
+        "wish": {
+          "type": "string",
+          "description": "What the author wants."
+        },
+        "case": {
+          "type": "string",
+          "description": "Why: the case for the change."
+        }
+      },
+      "required": [
+        "title",
+        "wish",
+        "case"
+      ],
+      "additionalProperties": false
+    },
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^req_[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "author": {
+          "type": "string",
+          "pattern": "^(person|team|service|agent|system):[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "title": {
+          "type": "string"
+        },
+        "wish": {
+          "type": "string"
+        },
+        "case": {
+          "type": "string"
+        },
+        "state": {
+          "$ref": "#/$defs/RequestState"
+        },
+        "note": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "votes": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "created_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updated_at": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "author",
+        "title",
+        "wish",
+        "case",
+        "state",
+        "votes",
+        "created_at",
+        "updated_at"
+      ],
+      "description": "A request to the engineers: the fifth change door.",
+      "$defs": {
+        "RequestState": {
+          "type": "string",
+          "enum": [
+            "open",
+            "accepted",
+            "done",
+            "declined"
+          ],
+          "description": "The state of a request to the engineers."
+        }
+      }
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "observations_list",
+    "title": "List the observed values of a record",
+    "description": "List the observed values of a record.\n\nThe latest value of each source, with the effective one marked, and the raw rows inside the retention.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "space": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,15}$"
+        },
+        "thing": {
+          "type": "string",
+          "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "field": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}\\.[a-z][a-z0-9-]{0,47}$"
+        },
+        "source": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "as_of": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time",
+          "description": "RFC 3339. The values as they were at this time."
+        }
+      },
+      "required": [
+        "space",
+        "thing"
+      ],
+      "additionalProperties": false
+    },
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "thing": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,15}/[a-z][a-z0-9-]{0,15}:[a-z][a-z0-9-]{0,47}/[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "latest": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ObservationEntry"
+          },
+          "description": "The latest value of each field and source."
+        },
+        "raw": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ObservationEntry"
+          },
+          "description": "Raw observations within the retention, newest first."
+        }
+      },
+      "required": [
+        "thing",
+        "latest",
+        "raw"
+      ],
+      "description": "The answer of `observations.list`.",
+      "$defs": {
+        "ObservationEntry": {
+          "type": "object",
+          "properties": {
+            "field": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}\\.[a-z][a-z0-9-]{0,47}$"
+            },
+            "source": {
+              "type": "string"
+            },
+            "value": true,
+            "as_of": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "received_at": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "effective": {
+              "type": "boolean",
+              "description": "True for the effective observed value of the field.",
+              "default": false
+            }
+          },
+          "required": [
+            "field",
+            "source",
+            "value",
+            "as_of",
+            "received_at",
+            "effective"
+          ],
+          "description": "One observed value of one field from one source."
+        }
+      }
+    },
+    "annotations": {
+      "readOnlyHint": true,
       "destructiveHint": false,
       "openWorldHint": false
     }
