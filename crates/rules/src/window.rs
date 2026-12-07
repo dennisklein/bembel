@@ -18,6 +18,10 @@ use rrule::RRuleSet;
 const MAX_STEPS: usize = 10_000;
 /// The longest duration of a window.
 const MAX_DAYS: i64 = bembel_core::limits::WINDOW_DAYS;
+/// The most periods that the anchor moves back to leave a local time that
+/// a time zone skips or names twice. Such a gap or fold is an hour, as a
+/// rule; a rule of seconds needs the most steps to pass it.
+const MAX_BACK_STEPS: usize = 3_601;
 /// The most start times of a window rule in one day: the count of
 /// `BYHOUR` values times the count of `BYMINUTE` values. The rule crate
 /// builds all occurrences of one period at once; this bounds them.
@@ -177,6 +181,34 @@ impl Window {
         unit.checked_mul(i32::try_from(self.interval).ok()?)
     }
 
+    /// The anchor, or an earlier one by whole periods, whose local time
+    /// names one instant. The rule takes the time of day of its first
+    /// occurrence from the anchor. So a time that a time zone skips (the
+    /// start of summer time) or names twice (its end) moves the anchor
+    /// back a period, never its time of day.
+    fn unambiguous(&self, anchor: DateTime) -> Result<DateTime, String> {
+        let interval = i64::from(self.interval);
+        let period = match self.freq {
+            Freq::Yearly => jiff::Span::new().try_years(interval),
+            Freq::Monthly => jiff::Span::new().try_months(interval),
+            Freq::Weekly => jiff::Span::new().try_weeks(interval),
+            Freq::Daily => jiff::Span::new().try_days(interval),
+            Freq::Hourly => jiff::Span::new().try_hours(interval),
+            Freq::Minutely => jiff::Span::new().try_minutes(interval),
+            Freq::Secondly => jiff::Span::new().try_seconds(interval),
+        };
+        let missing = || "the start of the window does not exist in its time zone".to_owned();
+        let period = period.map_err(|_| missing())?;
+        let mut local = anchor;
+        for _ in 0..=MAX_BACK_STEPS {
+            if self.tz.to_ambiguous_timestamp(local).unambiguous().is_ok() {
+                return Ok(local);
+            }
+            local = local.checked_sub(period).map_err(|_| missing())?;
+        }
+        Err(missing())
+    }
+
     /// The occurrences from the anchor before `from` on.
     fn occurrences(&self, from: Timestamp) -> Result<impl Iterator<Item = Timestamp>, String> {
         let too_long = || "the window is too long".to_owned();
@@ -185,14 +217,7 @@ impl Window {
             .and_then(|period| period.checked_mul(2))
             .and_then(|twice| self.duration.checked_add(twice))
             .ok_or_else(too_long)?;
-        let anchor = self.anchor(from.checked_add(-back).ok_or_else(too_long)?);
-        // A local time that a time zone skips moves one hour on.
-        let local = match self.tz.to_ambiguous_timestamp(anchor).unambiguous() {
-            Ok(_) => anchor,
-            Err(_) => anchor
-                .checked_add(SignedDuration::from_hours(1))
-                .map_err(|_| "the start of the window does not exist in its time zone")?,
-        };
+        let local = self.unambiguous(self.anchor(from.checked_add(-back).ok_or_else(too_long)?))?;
         let text = format!(
             "DTSTART;TZID={}:{}\nRRULE:{}",
             self.tz_name,
@@ -280,6 +305,42 @@ mod tests {
         let w = window("FREQ=DAILY", "02:30", "PT1H", Some("Europe/Berlin"));
         assert!(w.contains(utc("2027-07-01T00:30:00Z")).unwrap());
         assert!(w.contains(utc("2027-01-01T01:30:00Z")).unwrap());
+    }
+
+    #[test]
+    fn the_start_holds_after_a_change_of_summer_time() {
+        let w = window("FREQ=DAILY", "02:30", "PT1H", Some("Europe/Berlin"));
+        // Summer time ends on 2026-10-25: 02:30 is there twice. The two
+        // days after it still start at 02:30 in UTC+1.
+        for day in ["2026-10-26", "2026-10-27"] {
+            let at = |time: &str| utc(&format!("{day}T{time}Z"));
+            assert!(w.contains(at("01:45:00")).unwrap(), "{day}");
+            assert!(!w.contains(at("02:45:00")).unwrap(), "{day}");
+            assert_eq!(w.next(at("00:00:00")).unwrap(), Some(at("01:30:00")));
+        }
+        // Summer time starts on 2027-03-28: 02:30 does not exist. The days
+        // after it start at 02:30 in UTC+2.
+        for day in ["2027-03-29", "2027-03-30", "2027-03-31"] {
+            let at = |time: &str| utc(&format!("{day}T{time}Z"));
+            assert!(w.contains(at("00:45:00")).unwrap(), "{day}");
+            assert!(!w.contains(at("01:45:00")).unwrap(), "{day}");
+            assert_eq!(w.next(at("00:00:00")).unwrap(), Some(at("00:30:00")));
+        }
+        // A weekly window on the Sunday of the change keeps its time too.
+        let w = window(
+            "FREQ=WEEKLY;BYDAY=SU",
+            "02:30",
+            "PT1H",
+            Some("Europe/Berlin"),
+        );
+        assert_eq!(
+            w.next(utc("2026-10-30T00:00:00Z")).unwrap(),
+            Some(utc("2026-11-01T01:30:00Z"))
+        );
+        assert_eq!(
+            w.next(utc("2027-04-02T00:00:00Z")).unwrap(),
+            Some(utc("2027-04-04T00:30:00Z"))
+        );
     }
 
     #[test]
