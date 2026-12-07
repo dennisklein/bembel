@@ -14,7 +14,7 @@ A pool is a thing with a domain. An allocation is a **span** of that domain. Spa
 | Pool | Domain | Span |
 |---|---|---|
 | Subnet `192.0.2.0/24` | Host addresses | One address |
-| Container prefix `198.51.100.0/22` | Child prefixes | One prefix, for example a `/26` |
+| Container prefix `198.51.100.0/24` | Child prefixes | One prefix, for example a `/26` |
 | VLAN domain | VLAN ids 1 to 4094 | One VLAN id |
 | Rack `R07`, face `front` | Rack units | For example units 12 to 15 |
 
