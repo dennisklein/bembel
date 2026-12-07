@@ -1,0 +1,13 @@
+---
+source: crates/adapters/src/bind.rs
+expression: conf
+---
+// Bembel export dns-primary: zones of view default. Do not edit.
+zone "2.0.192.in-addr.arpa" {
+	type primary;
+	file "/var/lib/bembel/bind/current/zones/default/2.0.192.in-addr.arpa.zone";
+};
+zone "example.org" {
+	type primary;
+	file "/var/lib/bembel/bind/current/zones/default/example.org.zone";
+};

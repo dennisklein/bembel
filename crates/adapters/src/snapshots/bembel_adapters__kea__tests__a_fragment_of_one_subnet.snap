@@ -1,0 +1,36 @@
+---
+source: crates/adapters/src/kea.rs
+expression: fragment.text
+---
+[
+  {
+    "id": 17,
+    "subnet": "192.0.2.0/24",
+    "pools": [
+      {
+        "pool": "192.0.2.100 - 192.0.2.199"
+      }
+    ],
+    "option-data": [
+      {
+        "name": "domain-name-servers",
+        "data": "192.0.2.53, 198.51.100.53"
+      },
+      {
+        "name": "routers",
+        "data": "192.0.2.1"
+      }
+    ],
+    "reservations": [
+      {
+        "client-id": "01:00:00:5e:00:53:21",
+        "ip-address": "192.0.2.16"
+      },
+      {
+        "hw-address": "00:00:5e:00:53:22",
+        "ip-address": "192.0.2.17",
+        "hostname": "cn-017.example.org"
+      }
+    ]
+  }
+]

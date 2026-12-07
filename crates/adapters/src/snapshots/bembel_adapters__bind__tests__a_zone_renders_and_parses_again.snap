@@ -1,0 +1,17 @@
+---
+source: crates/adapters/src/bind.rs
+expression: rendered.text
+---
+; Bembel export dns-primary: zone example.org, view default. Do not edit.
+$ORIGIN example.org.
+$TTL 3600
+@	3600	IN	SOA	ns1.example.org. hostmaster.example.org. 2026120700 3600 900 604800 300
+@	3600	IN	MX	10 mail.example.org.
+@	3600	IN	NS	ns1.example.org.
+@	3600	IN	TXT	"v=spf1 -all"
+_ldap._tcp	3600	IN	SRV	0 5 389 ldap.example.org.
+mail	3600	IN	A	192.0.2.25
+ns1	3600	IN	A	192.0.2.53
+web	3600	IN	CNAME	www.example.org.
+www	3600	IN	A	192.0.2.10
+www	3600	IN	AAAA	2001:db8::10
