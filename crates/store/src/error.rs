@@ -1,0 +1,141 @@
+//! Maps database errors to problems, and repeats a transaction after a
+//! serialisation failure. See `design/primitives#constraints-the-engine-enforces`.
+
+use bembel_core::problem::{Code, Problem};
+
+use crate::pool::{Pool, Tx};
+
+/// The problem code of a unique or exclusion violation, by constraint name.
+fn constraint_code(constraint: &str) -> Option<Code> {
+    Some(match constraint {
+        "thing_key_unique" | "record_unique_value" => Code::KeyTaken,
+        "edge_end_single" => Code::GraphEndFull,
+        c if c.starts_with("pool_span")
+            || c.starts_with("net_span")
+            || c.starts_with("net_prefix")
+            || c.starts_with("net_address")
+            || c.starts_with("net_range") =>
+        {
+            Code::PoolOverlap
+        }
+        _ => return None,
+    })
+}
+
+/// True for a serialisation failure or a deadlock: the transaction can run
+/// again.
+pub fn is_retryable(error: &sqlx::Error) -> bool {
+    matches!(
+        error.as_database_error().and_then(|e| e.code()).as_deref(),
+        Some("40001" | "40P01")
+    )
+}
+
+/// The problem of a database error. The detail of a fault goes to the log.
+pub fn problem_from_db(error: sqlx::Error) -> Problem {
+    if let Some(db) = error.as_database_error() {
+        let code = db.code().unwrap_or_default().into_owned();
+        match code.as_str() {
+            // unique_violation, exclusion_violation
+            "23505" | "23P01" => {
+                if let Some(code) = db.constraint().and_then(constraint_code) {
+                    return Problem::new(code).with("constraint", db.constraint());
+                }
+            }
+            // lock_not_available: the sequence lock stays taken
+            "55P03" => return Problem::new(Code::SpaceBusy).with("retry_after", 1),
+            // cannot_connect_now, too_many_connections, admin_shutdown
+            "57P03" | "53300" | "57P01" => {
+                return Problem::new(Code::ServerUnavailable).with("retry_after", 5);
+            }
+            _ => {}
+        }
+        return Problem::internal(format!("database error {code}: {}", db.message()));
+    }
+    match error {
+        sqlx::Error::PoolTimedOut | sqlx::Error::PoolClosed | sqlx::Error::Io(_) => {
+            Problem::new(Code::ServerUnavailable).with("retry_after", 5)
+        }
+        other => Problem::internal(other),
+    }
+}
+
+/// `.db()?` turns a database result into a contract result.
+pub trait DbResultExt<T> {
+    fn db(self) -> Result<T, Problem>;
+}
+
+impl<T> DbResultExt<T> for Result<T, sqlx::Error> {
+    fn db(self) -> Result<T, Problem> {
+        self.map_err(problem_from_db)
+    }
+}
+
+/// The error of a transaction body: a problem, or a database error.
+#[derive(Debug)]
+pub enum TxError {
+    Problem(Problem),
+    Db(sqlx::Error),
+}
+
+impl From<Problem> for TxError {
+    fn from(problem: Problem) -> Self {
+        TxError::Problem(problem)
+    }
+}
+
+impl From<sqlx::Error> for TxError {
+    fn from(error: sqlx::Error) -> Self {
+        TxError::Db(error)
+    }
+}
+
+impl From<TxError> for Problem {
+    fn from(error: TxError) -> Self {
+        match error {
+            TxError::Problem(problem) => problem,
+            TxError::Db(error) => problem_from_db(error),
+        }
+    }
+}
+
+/// What a transaction body decides.
+pub enum Outcome<T> {
+    Commit(T),
+    /// Roll back and return the value: a dry run.
+    Rollback(T),
+}
+
+/// Runs `body` in one transaction. It repeats the transaction up to 3 times
+/// after a serialisation failure.
+pub async fn transact<T>(
+    pool: &Pool,
+    mut body: impl AsyncFnMut(&mut Tx<'_>) -> Result<Outcome<T>, TxError>,
+) -> Result<T, Problem> {
+    let mut attempt = 0;
+    loop {
+        attempt += 1;
+        let mut tx = pool.begin().await.db()?;
+        let result = match body(&mut tx).await {
+            Ok(Outcome::Commit(value)) => tx.commit().await.map(|()| value).map_err(TxError::Db),
+            Ok(Outcome::Rollback(value)) => {
+                tx.rollback().await.map(|()| value).map_err(TxError::Db)
+            }
+            Err(error) => {
+                // The drop of `tx` also rolls back; this waits for it.
+                let _ = tx.rollback().await;
+                Err(error)
+            }
+        };
+        match result {
+            Ok(value) => return Ok(value),
+            Err(TxError::Db(error)) if is_retryable(&error) && attempt < 3 => {
+                tracing::debug!(
+                    attempt,
+                    "repeat the transaction after a serialisation failure"
+                );
+            }
+            Err(error) => return Err(error.into()),
+        }
+    }
+}
