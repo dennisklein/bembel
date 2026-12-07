@@ -37,7 +37,7 @@ jobs:
     name: Format and clippy
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
           toolchain: ${{ env.RUST_VERSION }}
@@ -63,7 +63,7 @@ jobs:
     env:
       DATABASE_URL: postgres://bembel:bembel@localhost:5432/bembel
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
           toolchain: ${{ env.RUST_VERSION }}
@@ -73,14 +73,45 @@ jobs:
           tool: cargo-nextest@0.9.152
       - run: cargo nextest run --workspace --locked --no-tests=pass
 
+  # cargo-deny: advisories, licences, bans and sources (deny.toml).
+  deny:
+    name: cargo deny
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: ${{ env.RUST_VERSION }}
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-deny@0.22.3
+      - run: cargo deny --locked check
+
+  # cargo audit fails on a vulnerability. An unmaintained crate gives only
+  # a warning; deny.toml names the known ones.
+  audit:
+    name: cargo audit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-audit@0.23.0
+      - run: cargo audit
+
   image:
     name: Image
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
-      - uses: docker/setup-buildx-action@v3
+      - uses: actions/checkout@v7
+      # The chart uses its appVersion as the default image tag, so the
+      # chart, the crates and the packages must hold one version.
+      - name: Check that all files hold one version
+        run: deploy/release/check-version.sh
+      - uses: docker/setup-buildx-action@v4
+      # The Dockerfile builds the UI and embeds it; it fails without it.
       - name: Build the image without a push
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: .
           push: false
