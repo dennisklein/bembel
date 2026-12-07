@@ -1,0 +1,3 @@
+Id,A Site,A Room,A Device,A Port,B Site,B Room,B Device,B Port,Media,Length,Label
+61,site-a,hall-1,cn-017,eno1,site-a,hall-1,sw-01,swp1,dac,2.5,C-0001
+62,site-a,hall-1,cn-018,eno1,site-a,hall-1,sw-01,swp1,dac,2,C-0002

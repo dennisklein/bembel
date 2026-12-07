@@ -1,0 +1,5 @@
+Id,Site,Room,Rack,Name,Position (U),Face,Vendor,Model,Serial
+41,site-a,hall-1,R07,cn-017,10,front,Example,Node 4U,SN-0017
+42,site-a,hall-1,R07,sw-01,42,rear,Example,Switch 1U,N/A
+43,site-a,hall-1,R09,cn-018,14,front,Example,Node 4U,SN-0018
+44,site-a,hall-1,,spare-01,,,Example,Node 4U,

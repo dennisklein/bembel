@@ -1,0 +1,384 @@
+---
+source: crates/adapters/tests/p9_imports.rs
+expression: "report(&[&out.cfg, &out.net], &out.problems)"
+---
+==> command file of cfg
+{
+  "format": 1,
+  "source": "bembel import ona",
+  "space": "cfg",
+  "branch": "import/ona",
+  "key": "ona-ref",
+  "items": [
+    {
+      "origin": "hosts:1",
+      "kind": "config/host",
+      "key": "ona:hosts:1",
+      "set": {
+        "config/host.fqdn": "cn-017.example.org",
+        "config/host.team": "network",
+        "ona/attributes.asset-tag": "AT-0017"
+      }
+    },
+    {
+      "origin": "hosts:2",
+      "kind": "config/host",
+      "key": "ona:hosts:2",
+      "set": {
+        "config/host.fqdn": "ns1.example.org",
+        "config/host.team": "network"
+      }
+    },
+    {
+      "origin": "interfaces:1",
+      "kind": "config/interface",
+      "key": "ona:interfaces:1",
+      "set": {
+        "config/interface.mac": "00:00:5e:00:53:22",
+        "config/interface.name": "eno1"
+      },
+      "refs": {
+        "config/interface.host": "ona:hosts:1"
+      }
+    },
+    {
+      "origin": "interfaces:3",
+      "kind": "config/interface",
+      "key": "ona:interfaces:3",
+      "set": {
+        "config/interface.name": "eth0"
+      },
+      "refs": {
+        "config/interface.host": "ona:hosts:2"
+      }
+    },
+    {
+      "origin": "interfaces:4",
+      "kind": "config/interface",
+      "key": "ona:interfaces:4",
+      "set": {
+        "config/interface.mac": "00:00:5e:00:53:23",
+        "config/interface.name": "bmc"
+      },
+      "refs": {
+        "config/interface.host": "ona:hosts:1"
+      }
+    }
+  ]
+}
+==> command file of net
+{
+  "format": 1,
+  "source": "bembel import ona",
+  "space": "net",
+  "branch": "import/ona",
+  "key": "ona-ref",
+  "items": [
+    {
+      "origin": "vrf:global",
+      "kind": "network/vrf",
+      "key": "ona:vrf:global",
+      "set": {
+        "network/vrf.name": "global"
+      }
+    },
+    {
+      "origin": "vrf:mgmt",
+      "kind": "network/vrf",
+      "key": "ona:vrf:mgmt",
+      "set": {
+        "network/vrf.name": "mgmt"
+      }
+    },
+    {
+      "origin": "vlan_campuses:1",
+      "kind": "network/vlan-domain",
+      "key": "ona:vlan_campuses:1",
+      "set": {
+        "network/vlan-domain.name": "campus-a"
+      }
+    },
+    {
+      "origin": "vlans:1",
+      "kind": "network/vlan",
+      "key": "ona:vlans:1",
+      "set": {
+        "network/vlan.name": "servers",
+        "network/vlan.vid": 100
+      },
+      "refs": {
+        "network/vlan.domain": "ona:vlan_campuses:1"
+      }
+    },
+    {
+      "origin": "blocks:1",
+      "kind": "network/prefix",
+      "key": "ona:blocks:1",
+      "set": {
+        "network/prefix.cidr": "192.0.2.0/23",
+        "network/prefix.role": "container",
+        "network/prefix.team": "network"
+      },
+      "refs": {
+        "network/prefix.vrf": "ona:vrf:global"
+      }
+    },
+    {
+      "origin": "subnets:1",
+      "kind": "network/prefix",
+      "key": "ona:subnets:1",
+      "set": {
+        "network/prefix.cidr": "192.0.2.0/24",
+        "network/prefix.role": "subnet",
+        "network/prefix.team": "network",
+        "ona/attributes.name": "servers-a"
+      },
+      "refs": {
+        "network/prefix.vlan": "ona:vlans:1",
+        "network/prefix.vrf": "ona:vrf:global"
+      }
+    },
+    {
+      "origin": "subnets:2",
+      "kind": "network/prefix",
+      "key": "ona:subnets:2",
+      "set": {
+        "network/prefix.cidr": "198.51.100.0/24",
+        "network/prefix.role": "subnet",
+        "network/prefix.team": "network",
+        "ona/attributes.name": "mgmt"
+      },
+      "refs": {
+        "network/prefix.vrf": "ona:vrf:mgmt"
+      }
+    },
+    {
+      "origin": "subnets:3",
+      "kind": "network/prefix",
+      "key": "ona:subnets:3",
+      "set": {
+        "network/prefix.cidr": "2001:db8:4200::/64",
+        "network/prefix.role": "subnet",
+        "network/prefix.team": "network",
+        "ona/attributes.name": "servers-a-v6"
+      },
+      "refs": {
+        "network/prefix.vlan": "ona:vlans:1",
+        "network/prefix.vrf": "ona:vrf:global"
+      }
+    },
+    {
+      "origin": "blocks:2",
+      "kind": "network/range",
+      "key": "ona:blocks:2",
+      "set": {
+        "network/range.first": "192.0.2.240",
+        "network/range.last": "192.0.2.250",
+        "network/range.purpose": "reserved"
+      },
+      "refs": {
+        "network/range.subnet": "ona:subnets:1"
+      }
+    },
+    {
+      "origin": "blocks:3",
+      "kind": "network/range",
+      "key": "ona:blocks:3",
+      "set": {
+        "network/range.first": "198.51.100.1",
+        "network/range.last": "198.51.100.9",
+        "network/range.purpose": "reserved"
+      },
+      "refs": {
+        "network/range.subnet": "ona:subnets:2"
+      }
+    },
+    {
+      "origin": "dhcp_pools:1",
+      "kind": "network/range",
+      "key": "ona:dhcp_pools:1",
+      "set": {
+        "network/range.first": "192.0.2.100",
+        "network/range.last": "192.0.2.199",
+        "network/range.purpose": "dhcp-pool"
+      },
+      "refs": {
+        "network/range.subnet": "ona:subnets:1"
+      }
+    },
+    {
+      "origin": "domains:1",
+      "kind": "network/zone",
+      "key": "ona:domains:1",
+      "set": {
+        "network/zone.name": "example.org",
+        "network/zone.views": [
+          "internal"
+        ]
+      }
+    },
+    {
+      "origin": "domains:2",
+      "kind": "network/zone",
+      "key": "ona:domains:2",
+      "set": {
+        "network/zone.name": "lab.example.org"
+      }
+    },
+    {
+      "origin": "domains:3",
+      "kind": "network/zone",
+      "key": "ona:domains:3",
+      "set": {
+        "network/zone.name": "2.0.192.in-addr.arpa"
+      }
+    },
+    {
+      "origin": "dhcp_server_subnets:1",
+      "kind": "network/dhcp-scope",
+      "key": "ona:dhcp_server_subnets:1",
+      "set": {
+        "network/dhcp-scope.options": {
+          "domain-name-servers": "192.0.2.53",
+          "routers": "192.0.2.1"
+        },
+        "network/dhcp-scope.servers": [
+          "ns1.example.org"
+        ]
+      },
+      "refs": {
+        "network/dhcp-scope.subnet": "ona:subnets:1"
+      }
+    },
+    {
+      "origin": "interfaces:1",
+      "kind": "network/address",
+      "key": "ona:addresses:1",
+      "set": {
+        "network/address.fqdn": "cn-017.example.org",
+        "network/address.ip": "192.0.2.17",
+        "network/address.status": "allocated"
+      },
+      "refs": {
+        "network/address.interface": "ona:interfaces:1",
+        "network/address.vrf": "ona:vrf:global"
+      }
+    },
+    {
+      "origin": "interfaces:2",
+      "kind": "network/address",
+      "key": "ona:addresses:2",
+      "set": {
+        "network/address.fqdn": "cn-017.example.org",
+        "network/address.ip": "2001:db8:4200::17",
+        "network/address.status": "allocated"
+      },
+      "refs": {
+        "network/address.interface": "ona:interfaces:1",
+        "network/address.vrf": "ona:vrf:global"
+      }
+    },
+    {
+      "origin": "interfaces:3",
+      "kind": "network/address",
+      "key": "ona:addresses:3",
+      "set": {
+        "network/address.fqdn": "ns1.example.org",
+        "network/address.ip": "192.0.2.53",
+        "network/address.status": "allocated"
+      },
+      "refs": {
+        "network/address.interface": "ona:interfaces:3",
+        "network/address.vrf": "ona:vrf:global"
+      }
+    },
+    {
+      "origin": "interfaces:4",
+      "kind": "network/address",
+      "key": "ona:addresses:4",
+      "set": {
+        "network/address.ip": "198.51.100.17",
+        "network/address.status": "allocated"
+      },
+      "refs": {
+        "network/address.interface": "ona:interfaces:4",
+        "network/address.vrf": "ona:vrf:mgmt"
+      }
+    },
+    {
+      "origin": "dns:5",
+      "kind": "network/dns-record",
+      "key": "ona:dns:5",
+      "set": {
+        "network/dns-record.data": "cn-017.example.org.",
+        "network/dns-record.name": "www",
+        "network/dns-record.ttl": 300,
+        "network/dns-record.type": "CNAME"
+      },
+      "refs": {
+        "network/dns-record.zone": "ona:domains:1"
+      }
+    },
+    {
+      "origin": "dns:6",
+      "kind": "network/dns-record",
+      "key": "ona:dns:6",
+      "set": {
+        "network/dns-record.data": "ns1.example.org.",
+        "network/dns-record.name": "@",
+        "network/dns-record.type": "NS"
+      },
+      "refs": {
+        "network/dns-record.zone": "ona:domains:1"
+      }
+    },
+    {
+      "origin": "dns:7",
+      "kind": "network/dns-record",
+      "key": "ona:dns:7",
+      "set": {
+        "network/dns-record.data": "10 ns1.example.org.",
+        "network/dns-record.name": "@",
+        "network/dns-record.type": "MX",
+        "network/dns-record.view": "internal"
+      },
+      "refs": {
+        "network/dns-record.zone": "ona:domains:1"
+      }
+    },
+    {
+      "origin": "dns:8",
+      "kind": "network/dns-record",
+      "key": "ona:dns:8",
+      "set": {
+        "network/dns-record.data": "EXAMPLE.ORG",
+        "network/dns-record.name": "_kerberos",
+        "network/dns-record.type": "TXT"
+      },
+      "refs": {
+        "network/dns-record.zone": "ona:domains:1"
+      }
+    },
+    {
+      "origin": "dns:9",
+      "kind": "network/dns-record",
+      "key": "ona:dns:9",
+      "set": {
+        "network/dns-record.data": "cn-017.example.org.",
+        "network/dns-record.name": "build",
+        "network/dns-record.type": "CNAME"
+      },
+      "refs": {
+        "network/dns-record.zone": "ona:domains:2"
+      }
+    }
+  ]
+}
+==> row problems
+custom_attributes:2: the attribute Asset Tag names ona:hosts:9, which is not imported
+dhcp_option_entries:3: domain-name-servers is an option of a host or a server; set it on the scope by hand
+dns:4: compute17.example.org is a second name of the address; add a CNAME to cn-017.example.org
+hosts:3: the host has no primary name
+interfaces:5: the host of the interface is not imported
+subnets:4: the mask does not fit the address
+vlans:2: the number 5000 is no VLAN id

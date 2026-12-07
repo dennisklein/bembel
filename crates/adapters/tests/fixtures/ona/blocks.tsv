@@ -1,0 +1,4 @@
+id	ip_addr_start	ip_addr_end	name	notes
+1	3221225984	3221226495	lab	NULL
+2	3221226224	3221226234	reserved-top	NULL
+3	3325256705	3325256713	odd	NULL

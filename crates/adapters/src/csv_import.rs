@@ -1,1 +1,568 @@
 //! The DCIM CSV import. See `design/integrations#dcim-csv-import`.
+//!
+//! The helper reads one CSV file per kind and a map file. It gives a
+//! command file and the problems of the rows that stay out of it.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use bembel_core::id::{FieldPath, WordName};
+use bembel_core::{SpaceName, Values};
+use serde::Deserialize;
+use serde_json::Value;
+
+use crate::command_file::{Allocation, CommandFile, Ends, FORMAT, Item, KeyRef, RowProblem};
+
+/// The known files in the order of the import: name, required columns
+/// and the columns that name a row for a lookup.
+pub const FILES: &[(&str, &[&str], &[&str])] = &[
+    ("sites.csv", &["name"], &["name"]),
+    ("rooms.csv", &["site", "name"], &["site", "name"]),
+    (
+        "racks.csv",
+        &["site", "room", "name", "height"],
+        &["site", "room", "name"],
+    ),
+    (
+        "device-types.csv",
+        &["vendor", "model", "height", "depth"],
+        &["vendor", "model"],
+    ),
+    (
+        "devices.csv",
+        &[
+            "site", "room", "rack", "name", "position", "face", "vendor", "model",
+        ],
+        &["site", "room", "name"],
+    ),
+    (
+        "ports.csv",
+        &["device", "name", "media", "speed"],
+        &["device", "name"],
+    ),
+    (
+        "cables.csv",
+        &[
+            "a_site", "a_room", "a_device", "a_port", "b_site", "b_room", "b_device", "b_port",
+            "media", "length", "label",
+        ],
+        &["label"],
+    ),
+];
+
+/// The columns whose values are integers unless the map says otherwise.
+const INTEGER_COLUMNS: &[&str] = &["height", "depth", "position"];
+
+/// The landscape key of the rows of a file.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct KeySpec {
+    /// The key name, for example `dcim-ref`.
+    pub name: String,
+    /// The column of the row id.
+    pub column: String,
+}
+
+/// The type of the values of a column.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ValueType {
+    Text,
+    Integer,
+    Number,
+    Boolean,
+}
+
+/// What a column gives.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ColumnSpec {
+    pub field: FieldPath,
+    /// Values that set nothing. An empty value never sets a field.
+    #[serde(default)]
+    pub ignore: Vec<String>,
+    /// Columns whose values name a row of another file. The field gets
+    /// the record of that row.
+    #[serde(default)]
+    pub lookup: Vec<String>,
+    /// The file of the lookup. Default: the file whose kind has the name
+    /// of the field.
+    #[serde(default)]
+    pub from: Option<String>,
+    #[serde(default, rename = "type")]
+    pub value_type: Option<ValueType>,
+    /// The pool of a position: `<ref field>#<pool>`. Default for a field
+    /// `position`: `<kind>.rack#<face>`.
+    #[serde(default)]
+    pub allocate: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(untagged)]
+enum ColumnForm {
+    Field(FieldPath),
+    Spec(ColumnSpec),
+}
+
+impl From<ColumnForm> for ColumnSpec {
+    fn from(form: ColumnForm) -> Self {
+        match form {
+            ColumnForm::Spec(spec) => spec,
+            ColumnForm::Field(field) => ColumnSpec {
+                field,
+                ignore: Vec::new(),
+                lookup: Vec::new(),
+                from: None,
+                value_type: None,
+                allocate: None,
+            },
+        }
+    }
+}
+
+/// The map of one file.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FileMap {
+    pub kind: WordName,
+    pub key: KeySpec,
+    #[serde(deserialize_with = "columns")]
+    pub columns: Vec<(String, ColumnSpec)>,
+    /// The first life-cycle state of new records.
+    #[serde(default)]
+    pub state: Option<String>,
+    /// True for an edge kind: the fields `a` and `b` give the ends.
+    #[serde(default)]
+    pub edge: bool,
+}
+
+fn columns<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<(String, ColumnSpec)>, D::Error> {
+    let map: serde_yaml_ng::Mapping = Deserialize::deserialize(d)?;
+    let mut out = Vec::new();
+    for (name, form) in map {
+        let name = name
+            .as_str()
+            .ok_or_else(|| serde::de::Error::custom("a column name is text"))?
+            .to_owned();
+        let form: ColumnForm = serde_yaml_ng::from_value(form).map_err(serde::de::Error::custom)?;
+        out.push((name, form.into()));
+    }
+    Ok(out)
+}
+
+/// The map file: one map for each file name.
+pub type MapFile = BTreeMap<String, FileMap>;
+
+/// Reads a map file.
+pub fn read_map(text: &str) -> Result<MapFile, String> {
+    serde_yaml_ng::from_str(text).map_err(|e| format!("the map file: {e}"))
+}
+
+/// The result of an import: the command file and the problems of the
+/// rows that stay out of it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Output {
+    pub file: CommandFile,
+    pub problems: Vec<RowProblem>,
+}
+
+/// A column name in its compared form: lower case, without a part in
+/// parentheses, with `_` for spaces and dashes.
+pub fn column_name(header: &str) -> String {
+    let mut out = String::new();
+    let mut depth = 0usize;
+    for c in header.chars() {
+        match c {
+            '(' => depth += 1,
+            ')' => depth = depth.saturating_sub(1),
+            _ if depth > 0 => {}
+            c => out.push(c),
+        }
+    }
+    out.trim()
+        .to_lowercase()
+        .chars()
+        .map(|c| if c == ' ' || c == '-' { '_' } else { c })
+        .collect()
+}
+
+fn known(file: &str) -> Option<(&'static [&'static str], &'static [&'static str])> {
+    FILES
+        .iter()
+        .find(|(name, ..)| *name == file)
+        .map(|(_, required, names)| (*required, *names))
+}
+
+/// The file order: the files of the table first, then the others by name.
+fn order(map: &MapFile) -> Vec<&str> {
+    let mut out: Vec<&str> = FILES
+        .iter()
+        .map(|(name, ..)| *name)
+        .filter(|name| map.contains_key(*name))
+        .collect();
+    out.extend(
+        map.keys()
+            .map(String::as_str)
+            .filter(|n| known(n).is_none()),
+    );
+    out
+}
+
+/// The file of a lookup.
+fn lookup_file<'a>(
+    map: &'a MapFile,
+    file: &str,
+    spec: &ColumnSpec,
+    before: &[&'a str],
+) -> Result<&'a str, String> {
+    if let Some(from) = &spec.from {
+        return before
+            .iter()
+            .find(|f| **f == from.as_str())
+            .copied()
+            .ok_or_else(|| format!("{file}: the lookup file {from} is not an earlier file"));
+    }
+    let field = &spec.field.field;
+    let found: Vec<&str> = before
+        .iter()
+        .copied()
+        .filter(|f| {
+            let local = map[*f].kind.alias();
+            local == field || local.ends_with(&format!("-{field}"))
+        })
+        .collect();
+    match found.as_slice() {
+        [one] => Ok(one),
+        [] => Err(format!(
+            "{file}: no earlier file holds the records of {}; give `from`",
+            spec.field
+        )),
+        _ => Err(format!(
+            "{file}: two earlier files can hold the records of {}; give `from`",
+            spec.field
+        )),
+    }
+}
+
+fn typed(value: &str, value_type: ValueType) -> Result<Value, String> {
+    match value_type {
+        ValueType::Text => Ok(Value::String(value.to_owned())),
+        ValueType::Integer => value
+            .parse::<i64>()
+            .map(Value::from)
+            .map_err(|_| format!("{value:?} is not an integer")),
+        ValueType::Number => value
+            .parse::<f64>()
+            .ok()
+            .and_then(serde_json::Number::from_f64)
+            .map(Value::Number)
+            .ok_or_else(|| format!("{value:?} is not a number")),
+        ValueType::Boolean => match value.to_lowercase().as_str() {
+            "true" | "yes" | "1" => Ok(Value::Bool(true)),
+            "false" | "no" | "0" => Ok(Value::Bool(false)),
+            _ => Err(format!("{value:?} is not a boolean")),
+        },
+    }
+}
+
+/// The rows of a file with their line numbers, by compared column name.
+struct Table {
+    headers: Vec<String>,
+    rows: Vec<(u64, Vec<String>)>,
+}
+
+impl Table {
+    fn read(name: &str, bytes: &[u8]) -> Result<Self, String> {
+        let mut reader = csv::ReaderBuilder::new().flexible(false).from_reader(bytes);
+        let headers = reader
+            .headers()
+            .map_err(|e| format!("{name}: {e}"))?
+            .iter()
+            .map(|h| h.trim_start_matches('\u{feff}').to_owned())
+            .collect();
+        let mut rows = Vec::new();
+        for record in reader.records() {
+            let record = record.map_err(|e| format!("{name}: {e}"))?;
+            let line = record.position().map_or(0, |p| p.line());
+            rows.push((line, record.iter().map(|c| c.trim().to_owned()).collect()));
+        }
+        Ok(Self { headers, rows })
+    }
+
+    fn column(&self, header: &str) -> Option<usize> {
+        self.headers.iter().position(|h| h == header).or_else(|| {
+            let wanted = column_name(header);
+            self.headers.iter().position(|h| column_name(h) == wanted)
+        })
+    }
+}
+
+/// The compared form of a lookup value.
+fn lookup_value(values: &[&str]) -> Vec<String> {
+    values.iter().map(|v| v.trim().to_lowercase()).collect()
+}
+
+/// Reads the files with the map. `files` holds each file by its name. An
+/// error stops the import; a row problem leaves the row out.
+pub fn convert(
+    map: &MapFile,
+    files: &BTreeMap<String, Vec<u8>>,
+    space: &SpaceName,
+    branch: &str,
+) -> Result<Output, String> {
+    for name in files.keys() {
+        if !map.contains_key(name) {
+            return Err(format!("{name}: the map file has no entry for it"));
+        }
+    }
+    let keys: BTreeSet<&str> = map.values().map(|m| m.key.name.as_str()).collect();
+    let key = match keys.into_iter().collect::<Vec<_>>().as_slice() {
+        [one] => (*one).to_owned(),
+        _ => return Err("all files of the map use one key name".into()),
+    };
+
+    let mut items = Vec::new();
+    let mut problems = Vec::new();
+    // The key value of each row, by file and lookup value.
+    let mut index: BTreeMap<&str, BTreeMap<Vec<String>, String>> = BTreeMap::new();
+    let order = order(map);
+    for (place, name) in order.iter().enumerate() {
+        let Some(bytes) = files.get(*name) else {
+            continue;
+        };
+        let fmap = &map[*name];
+        let table = Table::read(name, bytes)?;
+        let (required, names): (&[&str], Vec<String>) = match known(name) {
+            Some((required, names)) => (required, names.iter().map(|n| (*n).to_owned()).collect()),
+            None => (&[], vec![fmap.key.column.clone()]),
+        };
+        for column in required {
+            if table.column(column).is_none() {
+                return Err(format!("{name}: no column {column}"));
+            }
+        }
+        let column = |header: &str| {
+            table
+                .column(header)
+                .ok_or_else(|| format!("{name}: no column {header}"))
+        };
+        let key_column = column(&fmap.key.column)?;
+        let name_columns = names
+            .iter()
+            .map(|n| column(n))
+            .collect::<Result<Vec<_>, _>>()?;
+        let mut specs = Vec::new();
+        for (header, spec) in &fmap.columns {
+            let at = column(header)?;
+            let lookup = if spec.lookup.is_empty() {
+                None
+            } else {
+                let target = lookup_file(map, name, spec, &order[..place])?;
+                let columns = spec
+                    .lookup
+                    .iter()
+                    .map(|c| column(c))
+                    .collect::<Result<Vec<_>, _>>()?;
+                Some((target, columns))
+            };
+            specs.push((header.as_str(), at, spec, lookup));
+        }
+        let face = fmap
+            .columns
+            .iter()
+            .find(|(_, s)| s.field.field == "face")
+            .and_then(|(h, _)| table.column(h));
+
+        let mut rows = BTreeMap::new();
+        for (line, cells) in &table.rows {
+            let origin = format!("{name}:{line}");
+            let cell = |i: usize| cells.get(i).map(String::as_str).unwrap_or_default();
+            let id = cell(key_column);
+            if id.is_empty() {
+                problems.push(RowProblem {
+                    origin,
+                    message: format!("the key column {} is empty", fmap.key.column),
+                });
+                continue;
+            }
+            let key_value = format!("dcim:{name}:{id}");
+            match row_item(fmap, &specs, &index, face.map(cell), &cell) {
+                Ok((set, refs, allocate)) => {
+                    let names: Vec<&str> = name_columns.iter().map(|i| cell(*i)).collect();
+                    let mut item = Item {
+                        origin,
+                        kind: fmap.kind.clone(),
+                        key: key_value.clone(),
+                        set,
+                        refs,
+                        state: fmap.state.clone(),
+                        allocate,
+                        ends: None,
+                    };
+                    if fmap.edge {
+                        let a = item.refs.remove(
+                            &FieldPath::new(fmap.kind.clone(), "a").map_err(|e| e.to_string())?,
+                        );
+                        let b = item.refs.remove(
+                            &FieldPath::new(fmap.kind.clone(), "b").map_err(|e| e.to_string())?,
+                        );
+                        match (a, b) {
+                            (Some(a), Some(b)) => item.ends = Some(Ends { a, b }),
+                            _ => {
+                                problems.push(RowProblem {
+                                    origin: item.origin,
+                                    message: "an edge needs both ends".into(),
+                                });
+                                continue;
+                            }
+                        }
+                    }
+                    if rows.insert(lookup_value(&names), key_value).is_some() {
+                        problems.push(RowProblem {
+                            origin: item.origin,
+                            message: format!("another row has the same {}", names.join(", ")),
+                        });
+                        continue;
+                    }
+                    items.push(item);
+                }
+                Err(message) => problems.push(RowProblem { origin, message }),
+            }
+        }
+        index.insert(name, rows);
+    }
+    let mut seen = BTreeSet::new();
+    items.retain(|item: &Item| {
+        let fresh = seen.insert(item.key.clone());
+        if !fresh {
+            problems.push(RowProblem {
+                origin: item.origin.clone(),
+                message: format!("another row has the id {}", item.key),
+            });
+        }
+        fresh
+    });
+    Ok(Output {
+        file: CommandFile {
+            format: FORMAT,
+            source: "bembel import csv".into(),
+            space: space.clone(),
+            branch: branch.to_owned(),
+            key,
+            items,
+        },
+        problems,
+    })
+}
+
+type Spec<'a> = (
+    &'a str,
+    usize,
+    &'a ColumnSpec,
+    Option<(&'a str, Vec<usize>)>,
+);
+type RowParts = (Values, BTreeMap<FieldPath, KeyRef>, Vec<Allocation>);
+
+/// The values, references and spans of one row.
+fn row_item<'a>(
+    fmap: &FileMap,
+    specs: &[Spec<'a>],
+    index: &BTreeMap<&str, BTreeMap<Vec<String>, String>>,
+    face: Option<&str>,
+    cell: &dyn Fn(usize) -> &'a str,
+) -> Result<RowParts, String> {
+    let mut set = Values::new();
+    let mut refs = BTreeMap::new();
+    let mut spans = Vec::new();
+    for (header, at, spec, lookup) in specs {
+        if let Some((target, columns)) = lookup {
+            let values: Vec<&str> = columns.iter().map(|i| cell(*i)).collect();
+            // A lookup with an empty value sets nothing: a device in stock
+            // names a site and a room but no rack.
+            if values
+                .iter()
+                .any(|v| v.is_empty() || spec.ignore.iter().any(|i| i == v))
+            {
+                continue;
+            }
+            let rows = index
+                .get(target)
+                .ok_or_else(|| format!("{target} was not read"))?;
+            let key = rows.get(&lookup_value(&values)).ok_or_else(|| {
+                let named: Vec<String> = spec
+                    .lookup
+                    .iter()
+                    .zip(&values)
+                    .map(|(c, v)| format!("{c}={v}"))
+                    .collect();
+                format!("no row of {target} has {}", named.join(", "))
+            })?;
+            refs.insert(spec.field.clone(), KeyRef::Same(key.clone()));
+            continue;
+        }
+        let value = cell(*at);
+        if value.is_empty() || spec.ignore.iter().any(|i| i == value) {
+            continue;
+        }
+        let compared = column_name(header);
+        let default = if INTEGER_COLUMNS.contains(&compared.as_str())
+            || INTEGER_COLUMNS.contains(&spec.field.field.as_str())
+        {
+            ValueType::Integer
+        } else {
+            ValueType::Text
+        };
+        let value = typed(value, spec.value_type.unwrap_or(default))
+            .map_err(|e| format!("{header}: {e}"))?;
+        let pool = match &spec.allocate {
+            Some(pool) => Some(pool.clone()),
+            None if spec.field.field == "position" => {
+                let face = face.filter(|f| !f.is_empty()).unwrap_or("front");
+                let face = face.to_lowercase();
+                if face != "front" && face != "rear" {
+                    return Err(format!("the face {face} is not front or rear"));
+                }
+                Some(format!("{}.rack#{face}", fmap.kind))
+            }
+            None => None,
+        };
+        match pool {
+            Some(pool) => spans.push((pool, value, spec.field.clone())),
+            None => {
+                set.insert(spec.field.clone(), value);
+            }
+        }
+    }
+    let mut allocate = Vec::new();
+    for (pool, span, field) in spans {
+        let allocation = Allocation { pool, span, field };
+        let (pool_field, _) = allocation.parts()?;
+        if !refs.contains_key(&pool_field) {
+            return Err(format!("a position needs {pool_field}"));
+        }
+        allocate.push(allocation);
+    }
+    Ok((set, refs, allocate))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn column_names_compare_loosely() {
+        assert_eq!(column_name("Position (U)"), "position");
+        assert_eq!(column_name("A Site"), "a_site");
+        assert_eq!(column_name("device-types"), "device_types");
+    }
+
+    #[test]
+    fn values_are_typed() {
+        assert_eq!(typed("42", ValueType::Integer).unwrap(), Value::from(42));
+        assert!(typed("4x", ValueType::Integer).is_err());
+        assert_eq!(typed("yes", ValueType::Boolean).unwrap(), Value::Bool(true));
+        assert_eq!(
+            typed("2.5", ValueType::Number).unwrap(),
+            serde_json::json!(2.5)
+        );
+    }
+}

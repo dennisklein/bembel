@@ -1,0 +1,55 @@
+sites.csv:
+  kind: physical/site
+  key: {name: dcim-ref, column: Id}
+  columns:
+    Name: physical/site.name
+rooms.csv:
+  kind: physical/room
+  key: {name: dcim-ref, column: Id}
+  columns:
+    Name: physical/room.name
+    Site: {field: physical/room.site, lookup: [Site]}
+racks.csv:
+  kind: physical/rack
+  key: {name: dcim-ref, column: Id}
+  columns:
+    Name: physical/rack.name
+    Room: {field: physical/rack.room, lookup: [Site, Room]}
+    Height: physical/rack.height
+device-types.csv:
+  kind: physical/device-type
+  key: {name: dcim-ref, column: Id}
+  columns:
+    Vendor: physical/device-type.vendor
+    Model: physical/device-type.model
+    Height: physical/device-type.height
+    Depth: physical/device-type.depth
+devices.csv:
+  kind: physical/device
+  key: {name: dcim-ref, column: Id}
+  state: active
+  columns:
+    Name: physical/device.name
+    Serial: {field: physical/device.serial, ignore: ["", "N/A"]}
+    Rack: {field: physical/device.rack, lookup: [Site, Room, Rack]}
+    "Position (U)": physical/device.position
+    Face: physical/device.face
+    Model: {field: physical/device.type, lookup: [Vendor, Model]}
+ports.csv:
+  kind: physical/port
+  key: {name: dcim-ref, column: Id}
+  columns:
+    Device: {field: physical/port.device, lookup: [Site, Room, Device], from: devices.csv}
+    Name: physical/port.name
+    Media: physical/port.media
+    Speed: physical/port.speed
+cables.csv:
+  kind: physical/cable
+  key: {name: dcim-ref, column: Id}
+  edge: true
+  columns:
+    A Port: {field: physical/cable.a, lookup: [A Device, A Port], from: ports.csv}
+    B Port: {field: physical/cable.b, lookup: [B Device, B Port], from: ports.csv}
+    Media: physical/cable.media
+    Length: {field: physical/cable.length, type: number}
+    Label: physical/cable.label

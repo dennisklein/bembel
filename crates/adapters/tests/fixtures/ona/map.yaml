@@ -1,0 +1,11 @@
+default_vrf: global
+vrfs:
+  mgmt: [198.51.100.0/24]
+blocks:
+  reserved-top: range
+  odd: range
+zones: [lab.example.org]
+owner:
+  team: network
+  fields: [config/host.team, network/prefix.team]
+attributes: ona/attributes

@@ -1,0 +1,168 @@
+---
+source: crates/adapters/tests/p9_imports.rs
+expression: "report(&[&out.file], &out.problems)"
+---
+==> command file of phy
+{
+  "format": 1,
+  "source": "bembel import csv",
+  "space": "phy",
+  "branch": "import/dcim",
+  "key": "dcim-ref",
+  "items": [
+    {
+      "origin": "sites.csv:2",
+      "kind": "physical/site",
+      "key": "dcim:sites.csv:1",
+      "set": {
+        "physical/site.name": "site-a"
+      }
+    },
+    {
+      "origin": "rooms.csv:2",
+      "kind": "physical/room",
+      "key": "dcim:rooms.csv:11",
+      "set": {
+        "physical/room.name": "hall-1"
+      },
+      "refs": {
+        "physical/room.site": "dcim:sites.csv:1"
+      }
+    },
+    {
+      "origin": "racks.csv:2",
+      "kind": "physical/rack",
+      "key": "dcim:racks.csv:21",
+      "set": {
+        "physical/rack.height": 42,
+        "physical/rack.name": "R07"
+      },
+      "refs": {
+        "physical/rack.room": "dcim:rooms.csv:11"
+      }
+    },
+    {
+      "origin": "device-types.csv:2",
+      "kind": "physical/device-type",
+      "key": "dcim:device-types.csv:31",
+      "set": {
+        "physical/device-type.depth": 800,
+        "physical/device-type.height": 4,
+        "physical/device-type.model": "Node 4U",
+        "physical/device-type.vendor": "Example"
+      }
+    },
+    {
+      "origin": "device-types.csv:3",
+      "kind": "physical/device-type",
+      "key": "dcim:device-types.csv:32",
+      "set": {
+        "physical/device-type.depth": 400,
+        "physical/device-type.height": 1,
+        "physical/device-type.model": "Switch 1U",
+        "physical/device-type.vendor": "Example"
+      }
+    },
+    {
+      "origin": "devices.csv:2",
+      "kind": "physical/device",
+      "key": "dcim:devices.csv:41",
+      "set": {
+        "physical/device.face": "front",
+        "physical/device.name": "cn-017",
+        "physical/device.serial": "SN-0017"
+      },
+      "refs": {
+        "physical/device.rack": "dcim:racks.csv:21",
+        "physical/device.type": "dcim:device-types.csv:31"
+      },
+      "state": "active",
+      "allocate": [
+        {
+          "pool": "physical/device.rack#front",
+          "span": 10,
+          "field": "physical/device.position"
+        }
+      ]
+    },
+    {
+      "origin": "devices.csv:3",
+      "kind": "physical/device",
+      "key": "dcim:devices.csv:42",
+      "set": {
+        "physical/device.face": "rear",
+        "physical/device.name": "sw-01"
+      },
+      "refs": {
+        "physical/device.rack": "dcim:racks.csv:21",
+        "physical/device.type": "dcim:device-types.csv:32"
+      },
+      "state": "active",
+      "allocate": [
+        {
+          "pool": "physical/device.rack#rear",
+          "span": 42,
+          "field": "physical/device.position"
+        }
+      ]
+    },
+    {
+      "origin": "devices.csv:5",
+      "kind": "physical/device",
+      "key": "dcim:devices.csv:44",
+      "set": {
+        "physical/device.name": "spare-01"
+      },
+      "refs": {
+        "physical/device.type": "dcim:device-types.csv:31"
+      },
+      "state": "active"
+    },
+    {
+      "origin": "ports.csv:2",
+      "kind": "physical/port",
+      "key": "dcim:ports.csv:51",
+      "set": {
+        "physical/port.media": "copper",
+        "physical/port.name": "eno1",
+        "physical/port.speed": "25G"
+      },
+      "refs": {
+        "physical/port.device": "dcim:devices.csv:41"
+      }
+    },
+    {
+      "origin": "ports.csv:3",
+      "kind": "physical/port",
+      "key": "dcim:ports.csv:52",
+      "set": {
+        "physical/port.media": "copper",
+        "physical/port.name": "swp1",
+        "physical/port.speed": "25G"
+      },
+      "refs": {
+        "physical/port.device": "dcim:devices.csv:42"
+      }
+    },
+    {
+      "origin": "cables.csv:2",
+      "kind": "physical/cable",
+      "key": "dcim:cables.csv:61",
+      "set": {
+        "physical/cable.label": "C-0001",
+        "physical/cable.length": 2.5,
+        "physical/cable.media": "dac"
+      },
+      "ends": {
+        "a": "dcim:ports.csv:51",
+        "b": "dcim:ports.csv:52"
+      }
+    }
+  ]
+}
+==> row problems
+rooms.csv:3: no row of sites.csv has Site=site-b
+racks.csv:3: Height: "4x" is not an integer
+devices.csv:4: no row of racks.csv has Site=site-a, Room=hall-1, Rack=R09
+ports.csv:4: no row of devices.csv has Site=site-a, Room=hall-1, Device=cn-018
+cables.csv:3: no row of ports.csv has A Device=cn-018, A Port=eno1

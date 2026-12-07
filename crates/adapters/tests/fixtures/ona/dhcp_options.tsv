@@ -1,0 +1,3 @@
+id	name	number	type	display_name	sys_default
+1	routers	3	L	Default Gateway	1
+2	domain-name-servers	6	L	DNS	1

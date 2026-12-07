@@ -1,0 +1,3 @@
+id	vlan_campus_id	name	number
+1	1	servers	100
+2	1	bad	5000
