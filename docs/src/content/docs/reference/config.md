@@ -133,7 +133,7 @@ Durations use the form `50ms`, `15s`, `5m`, `30d`. A key that ends in `_file` na
 | `metrics_listen` | `:9090` | The address of `/metrics`. |
 | `db.ssl_mode` | `verify-full` | With `verify-ca` or `verify-full`, the server reads `db.ssl_root_cert_file`. |
 | `db.max_conns` | `20` | The size of the database pool. |
-| `db.statement_timeout` | `15s` | The time limit of a read. A write uses the time limit of its operation. |
+| `db.statement_timeout` | `15s` | The time limit of each SQL statement, for reads and writes. Only the join sets its own limit, `join.timeout`. |
 | `auth.issuer` | none | The OIDC issuer URL. Without it, a login fails with `503`; tokens still work. |
 | `auth.discovery_url` | none | The URL of the discovery document. Default: from the issuer. |
 | `auth.allow_http_issuer` | `false` | Allows an `http` issuer, for a local run only. |
