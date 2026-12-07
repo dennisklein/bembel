@@ -1,0 +1,31 @@
+# Chart values of the kind cluster bembel-dev. See the operations page,
+# section "Development setup". up.sh makes the secrets that they name.
+image:
+  repository: bembel
+  tag: dev
+  pullPolicy: Never
+replicaCount: 1
+publicUrl: http://localhost:8080
+auth:
+  issuer: http://localhost:8180/realms/dev
+  clientId: bembel
+postgresql:
+  mode: cnpg
+  cnpg:
+    instances: 1
+    storage: {size: 1Gi}
+    backup: {enabled: false}
+ingress: {enabled: false}
+service: {type: NodePort, nodePort: 30080}
+# NodePort traffic comes from the node, not from an ingress controller.
+networkPolicy: {enabled: false}
+resources:
+  requests: {cpu: 100m, memory: 128Mi}
+  limits: {memory: 512Mi}
+config:
+  auth:
+    # The issuer is the address of the browser. The server reads the
+    # discovery document through the Service in the cluster.
+    discovery_url: http://keycloak.keycloak.svc.cluster.local:8080/realms/dev/.well-known/openid-configuration
+    allow_http_issuer: true
+  log: {format: text, level: debug}
