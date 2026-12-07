@@ -124,6 +124,12 @@ async fn join_body(
     hash: &str,
     rules: &dyn RulesStep,
 ) -> Result<JoinResult> {
+    let limit = format!("{}ms", cx.engine.config.join.timeout.as_millis());
+    sqlx::query("SELECT set_config('statement_timeout', $1, true)")
+        .bind(limit)
+        .execute(&mut *cx.conn)
+        .await
+        .db()?;
     let row = branch_in(cx, branch).await?;
     not_main(&row, "join")?;
     match state_of(&row)? {
