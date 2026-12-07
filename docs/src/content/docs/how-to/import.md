@@ -148,6 +148,15 @@ The helper reads one tab-separated file per table, as `mysql --batch` writes it.
    }
    ```
 
+Each row problem keeps one row out of the import. The other rows import.
+
+| When | Result |
+|---|---|
+| Two rows of a file have the same name, for example `site-a, hall-1, R07` in `racks.csv` | The second row stays out. Each lookup of the name gets the problem `more than one row of racks.csv has …` |
+| Two rows of a file have the same value in the key column | The second row stays out |
+
+Only the rows of a file that a lookup reads need different names. So many cables can have no label, or the same label.
+
 A position becomes the rack units `{from, to, face}` with `strategy: exact`. The height comes from the device type, so a 4 U device at position 10 takes the units 10 to 13. An empty position gives a device without a place.
 
 ## Review and join

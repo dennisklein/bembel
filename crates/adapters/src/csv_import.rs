@@ -3,7 +3,7 @@
 //! The helper reads one CSV file per kind and a map file. It gives a
 //! command file and the problems of the rows that stay out of it.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, btree_map};
 
 use bembel_core::id::{FieldPath, WordName};
 use bembel_core::{SpaceName, Values};
@@ -13,7 +13,8 @@ use serde_json::{Value, json};
 use crate::command_file::{Allocation, CommandFile, Ends, FORMAT, Item, KeyRef, RowProblem};
 
 /// The known files in the order of the import: name, required columns
-/// and the columns that name a row for a lookup.
+/// and the columns that name a row for a lookup. Without such columns the
+/// key column names the row.
 pub const FILES: &[(&str, &[&str], &[&str])] = &[
     ("sites.csv", &["name"], &["name"]),
     ("rooms.csv", &["site", "name"], &["site", "name"]),
@@ -45,7 +46,7 @@ pub const FILES: &[(&str, &[&str], &[&str])] = &[
             "a_site", "a_room", "a_device", "a_port", "b_site", "b_room", "b_device", "b_port",
             "media", "length", "label",
         ],
-        &["label"],
+        &[],
     ),
 ];
 
@@ -323,6 +324,44 @@ fn lookup_value(values: &[&str]) -> Vec<String> {
     values.iter().map(|v| v.trim().to_lowercase()).collect()
 }
 
+/// The rows that a lookup value names.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Named {
+    /// The key value of the one row.
+    One(String),
+    /// More than one row: a lookup of the value fails.
+    Many,
+}
+
+/// The lookup values of the rows of a file, with the key values.
+type Index<'a> = BTreeMap<&'a str, BTreeMap<Vec<String>, Named>>;
+
+/// The files that a lookup names. Only rows of these files need names
+/// that no other row has.
+fn lookup_targets<'a>(map: &'a MapFile, order: &[&'a str]) -> BTreeSet<&'a str> {
+    let mut out = BTreeSet::new();
+    for (place, name) in order.iter().enumerate() {
+        for (_, spec) in &map[*name].columns {
+            if !spec.lookup.is_empty()
+                && let Ok(target) = lookup_file(map, name, spec, &order[..place])
+            {
+                out.insert(target);
+            }
+        }
+    }
+    out
+}
+
+/// `column=value` pairs for a message.
+fn pairs(columns: &[String], values: &[&str]) -> String {
+    columns
+        .iter()
+        .zip(values)
+        .map(|(c, v)| format!("{c}={v}"))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
 /// Reads the files with the map. `files` holds each file by its name. An
 /// error stops the import; a row problem leaves the row out.
 pub fn convert(
@@ -345,10 +384,11 @@ pub fn convert(
     let mut items = Vec::new();
     let mut problems = Vec::new();
     // The key value of each row, by file and lookup value.
-    let mut index: BTreeMap<&str, BTreeMap<Vec<String>, String>> = BTreeMap::new();
+    let mut index: Index = BTreeMap::new();
     // The height of each row with a height, by key value.
     let mut heights: BTreeMap<String, i64> = BTreeMap::new();
     let order = order(map);
+    let targets = lookup_targets(map, &order);
     for (place, name) in order.iter().enumerate() {
         let Some(bytes) = files.get(*name) else {
             continue;
@@ -356,7 +396,10 @@ pub fn convert(
         let fmap = &map[*name];
         let table = Table::read(name, bytes)?;
         let (required, names): (&[&str], Vec<String>) = match known(name) {
-            Some((required, names)) => (required, names.iter().map(|n| (*n).to_owned()).collect()),
+            Some((required, names)) if !names.is_empty() => {
+                (required, names.iter().map(|n| (*n).to_owned()).collect())
+            }
+            Some((required, _)) => (required, vec![fmap.key.column.clone()]),
             None => (&[], vec![fmap.key.column.clone()]),
         };
         for column in required {
@@ -397,6 +440,7 @@ pub fn convert(
             .and_then(|(h, _)| table.column(h));
 
         let mut rows = BTreeMap::new();
+        let mut ids = BTreeSet::new();
         for (line, cells) in &table.rows {
             let origin = format!("{name}:{line}");
             let cell = |i: usize| cells.get(i).map(String::as_str).unwrap_or_default();
@@ -411,7 +455,7 @@ pub fn convert(
             let key_value = format!("dcim:{name}:{id}");
             match row_item(fmap, &specs, &index, face.map(cell), &cell) {
                 Ok((set, refs, allocate)) => {
-                    let names: Vec<&str> = name_columns.iter().map(|i| cell(*i)).collect();
+                    let values: Vec<&str> = name_columns.iter().map(|i| cell(*i)).collect();
                     let mut item = Item {
                         origin,
                         kind: fmap.kind.clone(),
@@ -441,15 +485,34 @@ pub fn convert(
                         }
                     }
                     rack_units(&mut item, &heights);
-                    if let Some(height) = field_value(&item.set, "height").and_then(Value::as_i64) {
-                        heights.insert(item.key.clone(), height);
-                    }
-                    if rows.insert(lookup_value(&names), key_value).is_some() {
+                    if !ids.insert(key_value.clone()) {
                         problems.push(RowProblem {
                             origin: item.origin,
-                            message: format!("another row has the same {}", names.join(", ")),
+                            message: format!("another row has the id {key_value}"),
                         });
                         continue;
+                    }
+                    // A lookup with an empty value names no row, so only
+                    // rows with all names need an own name.
+                    if targets.contains(name) && values.iter().all(|v| !v.is_empty()) {
+                        match rows.entry(lookup_value(&values)) {
+                            btree_map::Entry::Vacant(entry) => {
+                                entry.insert(Named::One(key_value));
+                            }
+                            btree_map::Entry::Occupied(mut entry) => {
+                                // A later lookup of the name fails: it
+                                // never picks one of the rows.
+                                entry.insert(Named::Many);
+                                problems.push(RowProblem {
+                                    origin: item.origin,
+                                    message: format!("another row has {}", pairs(&names, &values)),
+                                });
+                                continue;
+                            }
+                        }
+                    }
+                    if let Some(height) = field_value(&item.set, "height").and_then(Value::as_i64) {
+                        heights.insert(item.key.clone(), height);
                     }
                     items.push(item);
                 }
@@ -458,17 +521,6 @@ pub fn convert(
         }
         index.insert(name, rows);
     }
-    let mut seen = BTreeSet::new();
-    items.retain(|item: &Item| {
-        let fresh = seen.insert(item.key.clone());
-        if !fresh {
-            problems.push(RowProblem {
-                origin: item.origin.clone(),
-                message: format!("another row has the id {}", item.key),
-            });
-        }
-        fresh
-    });
     Ok(Output {
         file: CommandFile {
             format: FORMAT,
@@ -527,7 +579,7 @@ type RowParts = (Values, BTreeMap<FieldPath, KeyRef>, Vec<Allocation>);
 fn row_item<'a>(
     fmap: &FileMap,
     specs: &[Spec<'a>],
-    index: &BTreeMap<&str, BTreeMap<Vec<String>, String>>,
+    index: &Index,
     face: Option<&str>,
     cell: &dyn Fn(usize) -> &'a str,
 ) -> Result<RowParts, String> {
@@ -548,15 +600,21 @@ fn row_item<'a>(
             let rows = index
                 .get(target)
                 .ok_or_else(|| format!("{target} was not read"))?;
-            let key = rows.get(&lookup_value(&values)).ok_or_else(|| {
-                let named: Vec<String> = spec
-                    .lookup
-                    .iter()
-                    .zip(&values)
-                    .map(|(c, v)| format!("{c}={v}"))
-                    .collect();
-                format!("no row of {target} has {}", named.join(", "))
-            })?;
+            let key = match rows.get(&lookup_value(&values)) {
+                Some(Named::One(key)) => key,
+                Some(Named::Many) => {
+                    return Err(format!(
+                        "more than one row of {target} has {}",
+                        pairs(&spec.lookup, &values)
+                    ));
+                }
+                None => {
+                    return Err(format!(
+                        "no row of {target} has {}",
+                        pairs(&spec.lookup, &values)
+                    ));
+                }
+            };
             refs.insert(spec.field.clone(), KeyRef::Same(key.clone()));
             continue;
         }
