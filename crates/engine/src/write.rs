@@ -1,14 +1,15 @@
 //! The context of one write transaction: a command batch or a join.
 
 use std::collections::BTreeSet;
+use std::pin::Pin;
 
 use bembel_core::event::{Event, EventType};
 use bembel_core::id::{ChangeSetId, CommandId, ThingId, Ulid, WordName};
 use bembel_core::{Actor, BranchSel, Result, SpaceName, Timestamp, limits};
-use bembel_store::error::Outcome;
+use bembel_store::error::{Outcome, TxError, settle};
 use bembel_store::landscape::SpaceRow;
 use bembel_store::state::{self, BranchRow, EventRow};
-use bembel_store::{Conn, DbResultExt, SeqLock, transact};
+use bembel_store::{Bounded, Conn, DbResultExt, SeqLock};
 use serde_json::Value;
 use uuid::Uuid;
 
@@ -105,63 +106,88 @@ impl<'a> WriteCx<'a> {
     }
 }
 
+/// The boxed future of a write body. It borrows the context for `'c` and
+/// the variables of the caller for `'env`.
+pub type WriteFuture<'env, 'w, 'c, T> =
+    Pin<Box<dyn Bounded<(&'c &'env (), &'w &'env ()), Output = Result<T>> + Send + 'c>>;
+
 impl Engine {
     /// Runs `body` in one write transaction on a branch: it takes the
     /// sequence lock of the space, loads the words of the branch, runs the
     /// body, writes the new `last_seq` and the head of the branch, and
     /// commits. `dry_run` rolls back and still returns the value. A
-    /// serialisation failure runs the body again.
-    pub async fn write<T>(
+    /// serialisation failure runs the body again. The body is
+    /// `|cx| Box::pin(async { .. })`.
+    pub async fn write<'env, T>(
         &self,
         actor: &Actor,
         space: &SpaceName,
         branch: &BranchSel,
         dry_run: bool,
-        mut body: impl AsyncFnMut(&mut WriteCx<'_>) -> Result<T>,
+        mut body: impl for<'c, 'w> FnMut(&'c mut WriteCx<'w>) -> WriteFuture<'env, 'w, 'c, T> + Send,
     ) -> Result<T> {
-        transact(&self.pool, async |tx| {
-            let conn: &mut Conn = tx;
-            let space_row = self.space(conn, space).await?;
-            let wait = self.config.limits.lock_wait;
-            let mut lock = SeqLock::acquire(conn, space_row.id, wait).await?;
-            let branch_row = self.branch(conn, &space_row, branch).await?;
-            let main = if branch_row.is_main {
-                branch_row.id
-            } else {
-                state::main_branch(conn, space_row.id).await?.id
-            };
-            let mut words = WordSet::load(conn, space, space_row.id, branch_row.id, main)
-                .await?
-                .with_packs(self.packs.clone())
-                .with_secret_ref_schemes(self.config.secret_ref_schemes.clone());
-            let mut cx = WriteCx {
-                engine: self,
-                conn: &mut *conn,
-                actor,
-                space: &space_row,
-                space_name: space.clone(),
-                branch: &branch_row,
-                main,
-                lock: &mut lock,
-                words: &mut words,
-                command: None,
-                events: Vec::new(),
-                touched: BTreeSet::new(),
-                words_touched: BTreeSet::new(),
-            };
-            let value = body(&mut cx).await?;
-            let wrote = !cx.events.is_empty();
-            let at = lock.at();
-            let head = lock.finish(conn).await?;
-            if wrote {
-                state::set_branch_head(conn, branch_row.id, head, at).await?;
+        let mut attempt = 0;
+        loop {
+            attempt += 1;
+            let mut tx = self.pool.begin().await.db()?;
+            let result = self
+                .write_once(&mut tx, actor, space, branch, dry_run, &mut body)
+                .await;
+            if let Some(value) = settle(tx, result, attempt).await? {
+                return Ok(value);
             }
-            Ok(if dry_run {
-                Outcome::Rollback(value)
-            } else {
-                Outcome::Commit(value)
-            })
+        }
+    }
+
+    /// One attempt of `write` on the connection of a transaction.
+    async fn write_once<'env, T>(
+        &self,
+        conn: &mut Conn,
+        actor: &Actor,
+        space: &SpaceName,
+        branch: &BranchSel,
+        dry_run: bool,
+        body: &mut (impl for<'c, 'w> FnMut(&'c mut WriteCx<'w>) -> WriteFuture<'env, 'w, 'c, T> + Send),
+    ) -> std::result::Result<Outcome<T>, TxError> {
+        let space_row = self.space(conn, space).await?;
+        let wait = self.config.limits.lock_wait;
+        let mut lock = SeqLock::acquire(conn, space_row.id, wait).await?;
+        let branch_row = self.branch(conn, &space_row, branch).await?;
+        let main = if branch_row.is_main {
+            branch_row.id
+        } else {
+            state::main_branch(conn, space_row.id).await?.id
+        };
+        let mut words = WordSet::load(conn, space, space_row.id, branch_row.id, main)
+            .await?
+            .with_packs(self.packs.clone())
+            .with_secret_ref_schemes(self.config.secret_ref_schemes.clone());
+        let mut cx = WriteCx {
+            engine: self,
+            conn: &mut *conn,
+            actor,
+            space: &space_row,
+            space_name: space.clone(),
+            branch: &branch_row,
+            main,
+            lock: &mut lock,
+            words: &mut words,
+            command: None,
+            events: Vec::new(),
+            touched: BTreeSet::new(),
+            words_touched: BTreeSet::new(),
+        };
+        let value = body(&mut cx).await?;
+        let wrote = !cx.events.is_empty();
+        let at = lock.at();
+        let head = lock.finish(conn).await?;
+        if wrote {
+            state::set_branch_head(conn, branch_row.id, head, at).await?;
+        }
+        Ok(if dry_run {
+            Outcome::Rollback(value)
+        } else {
+            Outcome::Commit(value)
         })
-        .await
     }
 }

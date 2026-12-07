@@ -22,30 +22,32 @@ fn code(result: Result<impl std::fmt::Debug, Problem>) -> Code {
 /// A VRF, an `is-pool` container 192.0.2.0/24 and a subnet
 /// 192.0.2.0/26 in it, on main.
 async fn base(fx: &Fixture) -> (ThingId, ThingId, ThingId) {
-    fx.write(&BranchSel::Main, async |cx| {
-        let vrf = create(cx, "network/vrf", json!({"network/vrf.name": "global"})).await?;
-        let container = create(
-            cx,
-            "network/prefix",
-            json!({
-                "network/prefix.vrf": vrf.to_string(),
-                "network/prefix.cidr": "192.0.2.0/24",
-                "network/prefix.role": "container",
-                "network/prefix.is-pool": true,
-            }),
-        )
-        .await?;
-        let subnet = create(
-            cx,
-            "network/prefix",
-            json!({
-                "network/prefix.vrf": vrf.to_string(),
-                "network/prefix.cidr": "192.0.2.0/26",
-                "network/prefix.role": "subnet",
-            }),
-        )
-        .await?;
-        Ok((vrf, container, subnet))
+    fx.write(&BranchSel::Main, |cx| {
+        Box::pin(async {
+            let vrf = create(cx, "network/vrf", json!({"network/vrf.name": "global"})).await?;
+            let container = create(
+                cx,
+                "network/prefix",
+                json!({
+                    "network/prefix.vrf": vrf.to_string(),
+                    "network/prefix.cidr": "192.0.2.0/24",
+                    "network/prefix.role": "container",
+                    "network/prefix.is-pool": true,
+                }),
+            )
+            .await?;
+            let subnet = create(
+                cx,
+                "network/prefix",
+                json!({
+                    "network/prefix.vrf": vrf.to_string(),
+                    "network/prefix.cidr": "192.0.2.0/26",
+                    "network/prefix.role": "subnet",
+                }),
+            )
+            .await?;
+            Ok((vrf, container, subnet))
+        })
     })
     .await
     .unwrap()
@@ -86,33 +88,41 @@ async fn the_prefix_tree_and_its_pools(pool: PgPool) {
 
     // A prefix is unique in its VRF.
     let twice = fx
-        .write(&BranchSel::Main, async |cx| {
-            create(cx, "network/prefix", prefix(&vrf, "192.0.2.0/26", "subnet")).await
+        .write(&BranchSel::Main, |cx| {
+            Box::pin(async {
+                create(cx, "network/prefix", prefix(&vrf, "192.0.2.0/26", "subnet")).await
+            })
         })
         .await;
     assert_eq!(code(twice), Code::PoolOverlap);
     // A subnet has no child prefix.
     let child = fx
-        .write(&BranchSel::Main, async |cx| {
-            create(cx, "network/prefix", prefix(&vrf, "192.0.2.0/28", "subnet")).await
+        .write(&BranchSel::Main, |cx| {
+            Box::pin(async {
+                create(cx, "network/prefix", prefix(&vrf, "192.0.2.0/28", "subnet")).await
+            })
         })
         .await;
     assert_eq!(code(child), Code::ValidationFailed);
     let around = fx
-        .write(&BranchSel::Main, async |cx| {
-            create(cx, "network/prefix", prefix(&vrf, "192.0.2.0/25", "subnet")).await
+        .write(&BranchSel::Main, |cx| {
+            Box::pin(async {
+                create(cx, "network/prefix", prefix(&vrf, "192.0.2.0/25", "subnet")).await
+            })
         })
         .await;
     assert_eq!(code(around), Code::ValidationFailed);
     // Children of a pool container do not overlap.
     let overlap = fx
-        .write(&BranchSel::Main, async |cx| {
-            create(
-                cx,
-                "network/prefix",
-                prefix(&vrf, "192.0.2.0/25", "container"),
-            )
-            .await
+        .write(&BranchSel::Main, |cx| {
+            Box::pin(async {
+                create(
+                    cx,
+                    "network/prefix",
+                    prefix(&vrf, "192.0.2.0/25", "container"),
+                )
+                .await
+            })
         })
         .await;
     assert_eq!(code(overlap), Code::PoolOverlap);
@@ -120,10 +130,12 @@ async fn the_prefix_tree_and_its_pools(pool: PgPool) {
     // A new pool container above the tree takes its direct children into
     // its pool.
     let outer = fx
-        .write(&BranchSel::Main, async |cx| {
-            let mut wide = prefix(&vrf, "192.0.0.0/22", "container");
-            wide["network/prefix.is-pool"] = json!(true);
-            create(cx, "network/prefix", wide).await
+        .write(&BranchSel::Main, |cx| {
+            Box::pin(async {
+                let mut wide = prefix(&vrf, "192.0.0.0/22", "container");
+                wide["network/prefix.is-pool"] = json!(true);
+                create(cx, "network/prefix", wide).await
+            })
         })
         .await
         .unwrap();
@@ -132,31 +144,37 @@ async fn the_prefix_tree_and_its_pools(pool: PgPool) {
         [("192.0.2.0-192.0.2.255".to_owned(), true)]
     );
     // Another VRF may hold the same CIDR.
-    fx.write(&BranchSel::Main, async |cx| {
-        let other = create(cx, "network/vrf", json!({"network/vrf.name": "lab"})).await?;
-        create(
-            cx,
-            "network/prefix",
-            prefix(&other, "192.0.2.0/26", "subnet"),
-        )
-        .await
+    fx.write(&BranchSel::Main, |cx| {
+        Box::pin(async {
+            let other = create(cx, "network/vrf", json!({"network/vrf.name": "lab"})).await?;
+            create(
+                cx,
+                "network/prefix",
+                prefix(&other, "192.0.2.0/26", "subnet"),
+            )
+            .await
+        })
     })
     .await
     .unwrap();
     // The removal of a container moves its children to the pool of its
     // parent.
-    fx.write(&BranchSel::Main, async |cx| remove(cx, &container).await)
-        .await
-        .unwrap();
+    fx.write(&BranchSel::Main, |cx| {
+        Box::pin(async { remove(cx, &container).await })
+    })
+    .await
+    .unwrap();
     assert_eq!(
         spans(&mut fx, &outer).await,
         [("192.0.2.0-192.0.2.63".to_owned(), true)]
     );
     // A subnet with addresses stays.
     let refused = fx
-        .write(&BranchSel::Main, async |cx| {
-            create(cx, "network/address", address(&vrf, "192.0.2.10")).await?;
-            remove(cx, &subnet).await
+        .write(&BranchSel::Main, |cx| {
+            Box::pin(async {
+                create(cx, "network/address", address(&vrf, "192.0.2.10")).await?;
+                remove(cx, &subnet).await
+            })
         })
         .await;
     assert_eq!(code(refused), Code::ValidationFailed);
@@ -167,14 +185,14 @@ async fn an_address_is_unique_in_its_vrf(pool: PgPool) {
     let mut fx = Fixture::new(pool, "net", &Network).await;
     let (vrf, _, subnet) = base(&fx).await;
     let first = fx
-        .write(&BranchSel::Main, async |cx| {
-            create(cx, "network/address", address(&vrf, "192.0.2.10")).await
+        .write(&BranchSel::Main, |cx| {
+            Box::pin(async { create(cx, "network/address", address(&vrf, "192.0.2.10")).await })
         })
         .await
         .unwrap();
     let again = fx
-        .write(&BranchSel::Main, async |cx| {
-            create(cx, "network/address", address(&vrf, "192.0.2.10")).await
+        .write(&BranchSel::Main, |cx| {
+            Box::pin(async { create(cx, "network/address", address(&vrf, "192.0.2.10")).await })
         })
         .await;
     assert_eq!(code(again), Code::PoolOverlap);
@@ -185,16 +203,18 @@ async fn an_address_is_unique_in_its_vrf(pool: PgPool) {
         ("198.51.100.1", Code::ValidationFailed), // in no prefix
     ] {
         let got = fx
-            .write(&BranchSel::Main, async |cx| {
-                create(cx, "network/address", address(&vrf, ip)).await
+            .write(&BranchSel::Main, |cx| {
+                Box::pin(async { create(cx, "network/address", address(&vrf, ip)).await })
             })
             .await;
         assert_eq!(code(got), want, "{ip}");
     }
     // A move frees the old address.
-    fx.write(&BranchSel::Main, async |cx| {
-        update(cx, &first, json!({"network/address.ip": "192.0.2.11"}), &[]).await?;
-        create(cx, "network/address", address(&vrf, "192.0.2.10")).await
+    fx.write(&BranchSel::Main, |cx| {
+        Box::pin(async {
+            update(cx, &first, json!({"network/address.ip": "192.0.2.11"}), &[]).await?;
+            create(cx, "network/address", address(&vrf, "192.0.2.10")).await
+        })
     })
     .await
     .unwrap();
@@ -209,14 +229,16 @@ async fn an_address_is_unique_in_its_vrf(pool: PgPool) {
     // A branch sees main and its own rows.
     let branch = fx.branch("move", None).await;
     let taken = fx
-        .write(&branch, async |cx| {
-            create(cx, "network/address", address(&vrf, "192.0.2.11")).await
+        .write(&branch, |cx| {
+            Box::pin(async { create(cx, "network/address", address(&vrf, "192.0.2.11")).await })
         })
         .await;
     assert_eq!(code(taken), Code::PoolOverlap);
-    fx.write(&branch, async |cx| {
-        update(cx, &first, json!({"network/address.ip": "192.0.2.12"}), &[]).await?;
-        create(cx, "network/address", address(&vrf, "192.0.2.11")).await
+    fx.write(&branch, |cx| {
+        Box::pin(async {
+            update(cx, &first, json!({"network/address.ip": "192.0.2.12"}), &[]).await?;
+            create(cx, "network/address", address(&vrf, "192.0.2.11")).await
+        })
     })
     .await
     .unwrap();
@@ -264,53 +286,59 @@ async fn ranges_do_not_overlap(pool: PgPool) {
             "network/range.purpose": purpose,
         })
     };
-    fx.write(&BranchSel::Main, async |cx| {
-        create(
-            cx,
-            "network/range",
-            range("192.0.2.40", "192.0.2.62", "dhcp-pool"),
-        )
-        .await?;
-        create(
-            cx,
-            "network/range",
-            range("192.0.2.1", "192.0.2.3", "infrastructure"),
-        )
-        .await
+    fx.write(&BranchSel::Main, |cx| {
+        Box::pin(async {
+            create(
+                cx,
+                "network/range",
+                range("192.0.2.40", "192.0.2.62", "dhcp-pool"),
+            )
+            .await?;
+            create(
+                cx,
+                "network/range",
+                range("192.0.2.1", "192.0.2.3", "infrastructure"),
+            )
+            .await
+        })
     })
     .await
     .unwrap();
     let overlap = fx
-        .write(&BranchSel::Main, async |cx| {
-            create(
-                cx,
-                "network/range",
-                range("192.0.2.30", "192.0.2.40", "reserved"),
-            )
-            .await
+        .write(&BranchSel::Main, |cx| {
+            Box::pin(async {
+                create(
+                    cx,
+                    "network/range",
+                    range("192.0.2.30", "192.0.2.40", "reserved"),
+                )
+                .await
+            })
         })
         .await;
     assert_eq!(code(overlap), Code::PoolOverlap);
     let outside = fx
-        .write(&BranchSel::Main, async |cx| {
-            create(
-                cx,
-                "network/range",
-                range("192.0.2.60", "192.0.2.70", "reserved"),
-            )
-            .await
+        .write(&BranchSel::Main, |cx| {
+            Box::pin(async {
+                create(
+                    cx,
+                    "network/range",
+                    range("192.0.2.60", "192.0.2.70", "reserved"),
+                )
+                .await
+            })
         })
         .await;
     assert_eq!(code(outside), Code::ValidationFailed);
     // No address in a dhcp-pool range; an infrastructure range is fine.
     let in_pool = fx
-        .write(&BranchSel::Main, async |cx| {
-            create(cx, "network/address", address(&vrf, "192.0.2.50")).await
+        .write(&BranchSel::Main, |cx| {
+            Box::pin(async { create(cx, "network/address", address(&vrf, "192.0.2.50")).await })
         })
         .await;
     assert_eq!(code(in_pool), Code::PoolOverlap);
-    fx.write(&BranchSel::Main, async |cx| {
-        create(cx, "network/address", address(&vrf, "192.0.2.2")).await
+    fx.write(&BranchSel::Main, |cx| {
+        Box::pin(async { create(cx, "network/address", address(&vrf, "192.0.2.2")).await })
     })
     .await
     .unwrap();
@@ -339,84 +367,88 @@ async fn pools_choose_spans_with_the_skip_rules(pool: PgPool) {
     let fx = Fixture::new(pool, "net", &Network).await;
     let (vrf, container, subnet) = base(&fx).await;
     let kind: WordName = "network/prefix".parse().unwrap();
-    fx.write(&BranchSel::Main, async |cx| {
-        create(
-            cx,
-            "network/range",
-            json!({
-                "network/range.subnet": subnet.to_string(),
-                "network/range.first": "192.0.2.1",
-                "network/range.last": "192.0.2.4",
-                "network/range.purpose": "reserved",
-            }),
-        )
-        .await?;
-        create(
-            cx,
-            "network/range",
-            json!({
-                "network/range.subnet": subnet.to_string(),
-                "network/range.first": "192.0.2.50",
-                "network/range.last": "192.0.2.62",
-                "network/range.purpose": "dhcp-pool",
-            }),
-        )
-        .await?;
-        create(cx, "network/address", address(&vrf, "192.0.2.5")).await
+    fx.write(&BranchSel::Main, |cx| {
+        Box::pin(async {
+            create(
+                cx,
+                "network/range",
+                json!({
+                    "network/range.subnet": subnet.to_string(),
+                    "network/range.first": "192.0.2.1",
+                    "network/range.last": "192.0.2.4",
+                    "network/range.purpose": "reserved",
+                }),
+            )
+            .await?;
+            create(
+                cx,
+                "network/range",
+                json!({
+                    "network/range.subnet": subnet.to_string(),
+                    "network/range.first": "192.0.2.50",
+                    "network/range.last": "192.0.2.62",
+                    "network/range.purpose": "dhcp-pool",
+                }),
+            )
+            .await?;
+            create(cx, "network/address", address(&vrf, "192.0.2.5")).await
+        })
     })
     .await
     .unwrap();
 
     let chosen = fx
-        .write(&BranchSel::Main, async |cx| {
-            let mut out = Vec::new();
-            for strategy in [Strategy::First, Strategy::Last, Strategy::BestFit] {
-                let got = Network
-                    .choose_span(cx, &request(&subnet, &kind, None, None, strategy))
-                    .await?;
-                out.push(got.unwrap());
-            }
-            let four = PoolSize::Count(4);
-            out.push(
-                Network
-                    .choose_span(
-                        cx,
-                        &request(&subnet, &kind, Some(&four), None, Strategy::BestFit),
-                    )
-                    .await?
-                    .unwrap(),
-            );
-            // `exact` may take a reserved range.
-            let reserved = json!("192.0.2.2");
-            out.push(
-                Network
-                    .choose_span(
-                        cx,
-                        &request(&subnet, &kind, None, Some(&reserved), Strategy::Exact),
-                    )
-                    .await?
-                    .unwrap(),
-            );
-            let slash26 = PoolSize::Text("/26".into());
-            out.push(
-                Network
-                    .choose_span(
-                        cx,
-                        &request(&container, &kind, Some(&slash26), None, Strategy::First),
-                    )
-                    .await?
-                    .unwrap(),
-            );
-            out.push(
-                Network
-                    .choose_span(
-                        cx,
-                        &request(&container, &kind, Some(&slash26), None, Strategy::Last),
-                    )
-                    .await?
-                    .unwrap(),
-            );
-            Ok(out)
+        .write(&BranchSel::Main, |cx| {
+            Box::pin(async {
+                let mut out = Vec::new();
+                for strategy in [Strategy::First, Strategy::Last, Strategy::BestFit] {
+                    let got = Network
+                        .choose_span(cx, &request(&subnet, &kind, None, None, strategy))
+                        .await?;
+                    out.push(got.unwrap());
+                }
+                let four = PoolSize::Count(4);
+                out.push(
+                    Network
+                        .choose_span(
+                            cx,
+                            &request(&subnet, &kind, Some(&four), None, Strategy::BestFit),
+                        )
+                        .await?
+                        .unwrap(),
+                );
+                // `exact` may take a reserved range.
+                let reserved = json!("192.0.2.2");
+                out.push(
+                    Network
+                        .choose_span(
+                            cx,
+                            &request(&subnet, &kind, None, Some(&reserved), Strategy::Exact),
+                        )
+                        .await?
+                        .unwrap(),
+                );
+                let slash26 = PoolSize::Text("/26".into());
+                out.push(
+                    Network
+                        .choose_span(
+                            cx,
+                            &request(&container, &kind, Some(&slash26), None, Strategy::First),
+                        )
+                        .await?
+                        .unwrap(),
+                );
+                out.push(
+                    Network
+                        .choose_span(
+                            cx,
+                            &request(&container, &kind, Some(&slash26), None, Strategy::Last),
+                        )
+                        .await?
+                        .unwrap(),
+                );
+                Ok(out)
+            })
         })
         .await
         .unwrap();
@@ -436,26 +468,30 @@ async fn pools_choose_spans_with_the_skip_rules(pool: PgPool) {
     for span in ["192.0.2.55", "192.0.2.5"] {
         let span = json!(span);
         let got = fx
-            .write(&BranchSel::Main, async |cx| {
-                Network
-                    .choose_span(
-                        cx,
-                        &request(&subnet, &kind, None, Some(&span), Strategy::Exact),
-                    )
-                    .await
+            .write(&BranchSel::Main, |cx| {
+                Box::pin(async {
+                    Network
+                        .choose_span(
+                            cx,
+                            &request(&subnet, &kind, None, Some(&span), Strategy::Exact),
+                        )
+                        .await
+                })
             })
             .await;
         assert_eq!(code(got), Code::PoolOverlap);
     }
     let too_many = PoolSize::Count(60);
     let got = fx
-        .write(&BranchSel::Main, async |cx| {
-            Network
-                .choose_span(
-                    cx,
-                    &request(&subnet, &kind, Some(&too_many), None, Strategy::First),
-                )
-                .await
+        .write(&BranchSel::Main, |cx| {
+            Box::pin(async {
+                Network
+                    .choose_span(
+                        cx,
+                        &request(&subnet, &kind, Some(&too_many), None, Strategy::First),
+                    )
+                    .await
+            })
         })
         .await;
     let problem = got.unwrap_err();
@@ -463,37 +499,43 @@ async fn pools_choose_spans_with_the_skip_rules(pool: PgPool) {
     assert_eq!(problem.extra["free"], "44");
     let bad = PoolSize::Text("/24".into());
     let got = fx
-        .write(&BranchSel::Main, async |cx| {
-            Network
-                .choose_span(
-                    cx,
-                    &request(&container, &kind, Some(&bad), None, Strategy::First),
-                )
-                .await
+        .write(&BranchSel::Main, |cx| {
+            Box::pin(async {
+                Network
+                    .choose_span(
+                        cx,
+                        &request(&container, &kind, Some(&bad), None, Strategy::First),
+                    )
+                    .await
+            })
         })
         .await;
     assert_eq!(code(got), Code::ValidationFailed);
     // A container that is not a pool gives no span.
     let plain = fx
-        .write(&BranchSel::Main, async |cx| {
-            create(
-                cx,
-                "network/prefix",
-                prefix(&vrf, "198.51.100.0/24", "container"),
-            )
-            .await
+        .write(&BranchSel::Main, |cx| {
+            Box::pin(async {
+                create(
+                    cx,
+                    "network/prefix",
+                    prefix(&vrf, "198.51.100.0/24", "container"),
+                )
+                .await
+            })
         })
         .await
         .unwrap();
     let slash26 = PoolSize::Text("/26".into());
     let got = fx
-        .write(&BranchSel::Main, async |cx| {
-            Network
-                .choose_span(
-                    cx,
-                    &request(&plain, &kind, Some(&slash26), None, Strategy::First),
-                )
-                .await
+        .write(&BranchSel::Main, |cx| {
+            Box::pin(async {
+                Network
+                    .choose_span(
+                        cx,
+                        &request(&plain, &kind, Some(&slash26), None, Strategy::First),
+                    )
+                    .await
+            })
         })
         .await;
     assert_eq!(code(got), Code::ValidationFailed);
@@ -521,53 +563,59 @@ async fn holds_reserve_spans_for_their_branch(pool: PgPool) {
     )
     .await;
     let held = hold(hold_id, &fx.name, &subnet, "", json!("192.0.2.1"));
-    fx.write(&mine, async |cx| {
-        let change = HoldChange {
-            hold: &held,
-            pool: &subnet,
-            pool_kind: &kind,
-            ended: false,
-        };
-        assert!(Network.project_hold(cx, &change).await?);
-        Ok(())
+    fx.write(&mine, |cx| {
+        Box::pin(async {
+            let change = HoldChange {
+                hold: &held,
+                pool: &subnet,
+                pool_kind: &kind,
+                ended: false,
+            };
+            assert!(Network.project_hold(cx, &change).await?);
+            Ok(())
+        })
     })
     .await
     .unwrap();
     // The other branch skips the hold; the branch of the hold takes it.
     let first = fx
-        .write(&other, async |cx| {
-            Network
-                .choose_span(cx, &request(&subnet, &kind, None, None, Strategy::First))
-                .await
+        .write(&other, |cx| {
+            Box::pin(async {
+                Network
+                    .choose_span(cx, &request(&subnet, &kind, None, None, Strategy::First))
+                    .await
+            })
         })
         .await
         .unwrap();
     assert_eq!(first, Some(json!("192.0.2.2")));
     let taken = fx
-        .write(&other, async |cx| {
-            create(cx, "network/address", address(&vrf, "192.0.2.1")).await
+        .write(&other, |cx| {
+            Box::pin(async { create(cx, "network/address", address(&vrf, "192.0.2.1")).await })
         })
         .await;
     assert_eq!(code(taken), Code::PoolOverlap);
-    fx.write(&mine, async |cx| {
-        create(cx, "network/address", address(&vrf, "192.0.2.1")).await
+    fx.write(&mine, |cx| {
+        Box::pin(async { create(cx, "network/address", address(&vrf, "192.0.2.1")).await })
     })
     .await
     .unwrap();
     // The end of the hold frees the span.
-    fx.write(&mine, async |cx| {
-        let change = HoldChange {
-            hold: &held,
-            pool: &subnet,
-            pool_kind: &kind,
-            ended: true,
-        };
-        Network.project_hold(cx, &change).await
+    fx.write(&mine, |cx| {
+        Box::pin(async {
+            let change = HoldChange {
+                hold: &held,
+                pool: &subnet,
+                pool_kind: &kind,
+                ended: true,
+            };
+            Network.project_hold(cx, &change).await
+        })
     })
     .await
     .unwrap();
-    fx.write(&other, async |cx| {
-        create(cx, "network/address", address(&vrf, "192.0.2.1")).await
+    fx.write(&other, |cx| {
+        Box::pin(async { create(cx, "network/address", address(&vrf, "192.0.2.1")).await })
     })
     .await
     .unwrap();
@@ -598,25 +646,29 @@ async fn a_join_cuts_the_change_set_hold(pool: PgPool) {
         "",
         json!("192.0.2.16-192.0.2.31"),
     );
-    fx.write(&BranchSel::Main, async |cx| {
-        let change = HoldChange {
-            hold: &held,
-            pool: &subnet,
-            pool_kind: &kind,
-            ended: false,
-        };
-        Network.project_hold(cx, &change).await
+    fx.write(&BranchSel::Main, |cx| {
+        Box::pin(async {
+            let change = HoldChange {
+                hold: &held,
+                pool: &subnet,
+                pool_kind: &kind,
+                ended: false,
+            };
+            Network.project_hold(cx, &change).await
+        })
     })
     .await
     .unwrap();
     // A branch of the set takes a span inside the hold.
     let inside = fx
-        .write(&set_branch, async |cx| {
-            let request = PoolRequest {
-                hold: Some(&held),
-                ..request(&subnet, &kind, None, None, Strategy::Last)
-            };
-            Network.choose_span(cx, &request).await
+        .write(&set_branch, |cx| {
+            Box::pin(async {
+                let request = PoolRequest {
+                    hold: Some(&held),
+                    ..request(&subnet, &kind, None, None, Strategy::Last)
+                };
+                Network.choose_span(cx, &request).await
+            })
         })
         .await
         .unwrap();
@@ -624,14 +676,16 @@ async fn a_join_cuts_the_change_set_hold(pool: PgPool) {
     // A command on main may not take it; a join writes it and cuts the
     // hold.
     let command = fx
-        .write(&BranchSel::Main, async |cx| {
-            create(cx, "network/address", address(&vrf, "192.0.2.20")).await
+        .write(&BranchSel::Main, |cx| {
+            Box::pin(async { create(cx, "network/address", address(&vrf, "192.0.2.20")).await })
         })
         .await;
     assert_eq!(code(command), Code::PoolOverlap);
-    fx.join(async |cx| create(cx, "network/address", address(&vrf, "192.0.2.20")).await)
-        .await
-        .unwrap();
+    fx.join(|cx| {
+        Box::pin(async { create(cx, "network/address", address(&vrf, "192.0.2.20")).await })
+    })
+    .await
+    .unwrap();
     let held: Vec<String> = sqlx::query_scalar(
         "SELECT host(lower(span)) || '-' || host(upper(span)) FROM net_span WHERE hold = $1 \
          ORDER BY span",
@@ -655,10 +709,12 @@ async fn the_pack_sets_kea_id(pool: PgPool) {
         v
     };
     let (a, b) = fx
-        .write(&BranchSel::Main, async |cx| {
-            let a = create(cx, "network/dhcp-scope", scope(json!({}))).await?;
-            let b = create(cx, "network/dhcp-scope", scope(json!({}))).await?;
-            Ok((a, b))
+        .write(&BranchSel::Main, |cx| {
+            Box::pin(async {
+                let a = create(cx, "network/dhcp-scope", scope(json!({}))).await?;
+                let b = create(cx, "network/dhcp-scope", scope(json!({}))).await?;
+                Ok((a, b))
+            })
         })
         .await
         .unwrap();
@@ -670,40 +726,44 @@ async fn the_pack_sets_kea_id(pool: PgPool) {
     assert!(id_a.as_i64().unwrap() >= 1);
     assert_eq!(id_b.as_i64().unwrap(), id_a.as_i64().unwrap() + 1);
     // An update keeps it; a command never sets it.
-    fx.write(&BranchSel::Main, async |cx| {
-        update(
-            cx,
-            &a,
-            json!({"network/dhcp-scope.servers": ["kea-a"]}),
-            &[],
-        )
-        .await
+    fx.write(&BranchSel::Main, |cx| {
+        Box::pin(async {
+            update(
+                cx,
+                &a,
+                json!({"network/dhcp-scope.servers": ["kea-a"]}),
+                &[],
+            )
+            .await
+        })
     })
     .await
     .unwrap();
     assert_eq!(kea(fx.values(&BranchSel::Main, &a).await), id_a);
     let set = fx
-        .write(&BranchSel::Main, async |cx| {
-            update(cx, &a, json!({"network/dhcp-scope.kea-id": 7}), &[]).await
+        .write(&BranchSel::Main, |cx| {
+            Box::pin(async { update(cx, &a, json!({"network/dhcp-scope.kea-id": 7}), &[]).await })
         })
         .await;
     assert_eq!(code(set), Code::ValidationFailed);
     let given = fx
-        .write(&BranchSel::Main, async |cx| {
-            create(
-                cx,
-                "network/dhcp-scope",
-                scope(json!({"network/dhcp-scope.kea-id": 9})),
-            )
-            .await
+        .write(&BranchSel::Main, |cx| {
+            Box::pin(async {
+                create(
+                    cx,
+                    "network/dhcp-scope",
+                    scope(json!({"network/dhcp-scope.kea-id": 9})),
+                )
+                .await
+            })
         })
         .await;
     assert_eq!(code(given), Code::ValidationFailed);
     // A scope of a branch takes a new id at once; ids are never reused.
     let branch = fx.branch("scope", None).await;
     let c = fx
-        .write(&branch, async |cx| {
-            create(cx, "network/dhcp-scope", scope(json!({}))).await
+        .write(&branch, |cx| {
+            Box::pin(async { create(cx, "network/dhcp-scope", scope(json!({}))).await })
         })
         .await
         .unwrap();
@@ -716,7 +776,7 @@ async fn vlans_skip_reserved_vids(pool: PgPool) {
     let fx = Fixture::new(pool, "net", &Network).await;
     let kind: WordName = "network/vlan-domain".parse().unwrap();
     let (domain, chosen) = fx
-        .write(&BranchSel::Main, async |cx| {
+        .write(&BranchSel::Main, |cx| Box::pin(async {
             let domain = create(
                 cx,
                 "network/vlan-domain",
@@ -730,7 +790,7 @@ async fn vlans_skip_reserved_vids(pool: PgPool) {
                 .choose_span(cx, &request(&domain, &kind, None, None, Strategy::Last))
                 .await?;
             Ok((domain, vec![first.unwrap(), last.unwrap()]))
-        })
+        }))
         .await
         .unwrap();
     assert_eq!(
@@ -741,13 +801,15 @@ async fn vlans_skip_reserved_vids(pool: PgPool) {
         ]
     );
     let reserved = fx
-        .write(&BranchSel::Main, async |cx| {
-            create(
-                cx,
-                "network/vlan",
-                json!({"network/vlan.domain": domain.to_string(), "network/vlan.vid": 4001}),
-            )
-            .await
+        .write(&BranchSel::Main, |cx| {
+            Box::pin(async {
+                create(
+                    cx,
+                    "network/vlan",
+                    json!({"network/vlan.domain": domain.to_string(), "network/vlan.vid": 4001}),
+                )
+                .await
+            })
         })
         .await;
     assert_eq!(code(reserved), Code::PoolOverlap);
@@ -758,55 +820,58 @@ async fn dns_findings(pool: PgPool) {
     let fx = Fixture::new(pool, "net", &Network).await;
     let (vrf, _, subnet) = base(&fx).await;
     let (other, a, b, bad, ok, cname) = fx
-        .write(&BranchSel::Main, async |cx| {
-            let zone = create(
+        .write(&BranchSel::Main, |cx| {
+            Box::pin(async {
+                let zone = create(
                 cx,
                 "network/zone",
                 json!({"network/zone.name": "example.org", "network/zone.ns": ["ns1.example.org"]}),
             )
             .await?;
-            create(
-                cx,
-                "network/zone",
-                json!({"network/zone.reverse-of": "192.0.2.0/24"}),
-            )
-            .await?;
-            let other_vrf = create(cx, "network/vrf", json!({"network/vrf.name": "lab"})).await?;
-            create(
-                cx,
-                "network/prefix",
-                prefix(&other_vrf, "192.0.2.0/26", "subnet"),
-            )
-            .await?;
-            let other = create(
-                cx,
-                "network/prefix",
-                prefix(&vrf, "198.51.100.0/24", "subnet"),
-            )
-            .await?;
-            let mut a = address(&vrf, "192.0.2.10");
-            a["network/address.fqdn"] = json!("web.example.org");
-            let a = create(cx, "network/address", a).await?;
-            let mut b = address(&other_vrf, "192.0.2.10");
-            b["network/address.fqdn"] = json!("web.example.net");
-            let b = create(cx, "network/address", b).await?;
-            let record = |name: &str, rtype: &str, data: &str| {
-                json!({
-                    "network/dns-record.zone": zone.to_string(),
-                    "network/dns-record.name": name,
-                    "network/dns-record.type": rtype,
-                    "network/dns-record.data": data,
-                })
-            };
-            let bad = create(cx, "network/dns-record", record("web", "CNAME", "www")).await?;
-            let ok = create(cx, "network/dns-record", record("www", "CNAME", "web")).await?;
-            let cname = create(
-                cx,
-                "network/dns-record",
-                record("mail", "MX", "10 mail.example.org."),
-            )
-            .await?;
-            Ok((other, a, b, bad, ok, cname))
+                create(
+                    cx,
+                    "network/zone",
+                    json!({"network/zone.reverse-of": "192.0.2.0/24"}),
+                )
+                .await?;
+                let other_vrf =
+                    create(cx, "network/vrf", json!({"network/vrf.name": "lab"})).await?;
+                create(
+                    cx,
+                    "network/prefix",
+                    prefix(&other_vrf, "192.0.2.0/26", "subnet"),
+                )
+                .await?;
+                let other = create(
+                    cx,
+                    "network/prefix",
+                    prefix(&vrf, "198.51.100.0/24", "subnet"),
+                )
+                .await?;
+                let mut a = address(&vrf, "192.0.2.10");
+                a["network/address.fqdn"] = json!("web.example.org");
+                let a = create(cx, "network/address", a).await?;
+                let mut b = address(&other_vrf, "192.0.2.10");
+                b["network/address.fqdn"] = json!("web.example.net");
+                let b = create(cx, "network/address", b).await?;
+                let record = |name: &str, rtype: &str, data: &str| {
+                    json!({
+                        "network/dns-record.zone": zone.to_string(),
+                        "network/dns-record.name": name,
+                        "network/dns-record.type": rtype,
+                        "network/dns-record.data": data,
+                    })
+                };
+                let bad = create(cx, "network/dns-record", record("web", "CNAME", "www")).await?;
+                let ok = create(cx, "network/dns-record", record("www", "CNAME", "web")).await?;
+                let cname = create(
+                    cx,
+                    "network/dns-record",
+                    record("mail", "MX", "10 mail.example.org."),
+                )
+                .await?;
+                Ok((other, a, b, bad, ok, cname))
+            })
         })
         .await
         .unwrap();
@@ -815,8 +880,8 @@ async fn dns_findings(pool: PgPool) {
         .map(ulid_of)
         .collect();
     let findings = fx
-        .write(&BranchSel::Main, async |cx| {
-            Network.findings(cx, &things).await
+        .write(&BranchSel::Main, |cx| {
+            Box::pin(async { Network.findings(cx, &things).await })
         })
         .await
         .unwrap();

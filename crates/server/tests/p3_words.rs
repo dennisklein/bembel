@@ -81,8 +81,8 @@ async fn put(f: &Fixture, yaml: &str) {
     });
     let cfg: SpaceName = "cfg".parse().unwrap();
     f.engine
-        .write(&f.actor, &cfg, &BranchSel::Main, false, async |cx| {
-            word_commands::apply(cx, 0, &command).await
+        .write(&f.actor, &cfg, &BranchSel::Main, false, |cx| {
+            Box::pin(async { word_commands::apply(cx, 0, &command).await })
         })
         .await
         .unwrap();

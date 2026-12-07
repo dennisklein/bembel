@@ -313,34 +313,49 @@ async fn transact_commits_rolls_back_and_maps_errors(pool: PgPool) {
             .await
             .unwrap()
     };
-    let set_title = async |tx: &mut bembel_store::Tx<'_>, title: &str| {
+    async fn set_title(
+        conn: &mut bembel_store::Conn,
+        space: i16,
+        title: &str,
+    ) -> Result<(), sqlx::Error> {
         sqlx::query("UPDATE space SET title = $2 WHERE id = $1")
             .bind(space)
             .bind(title.to_owned())
-            .execute(&mut **tx)
+            .execute(conn)
             .await
-    };
+            .map(|_| ())
+    }
 
-    let dry = transact(&pool, async |tx| {
-        set_title(tx, "Dry run").await?;
-        Ok(Outcome::Rollback(1))
-    })
+    // A server handler awaits a transaction: the future must be `Send`.
+    fn send<F: Future + Send>(future: F) -> F {
+        future
+    }
+    let dry = send(transact(&pool, |conn| {
+        Box::pin(async {
+            set_title(conn, space, "Dry run").await?;
+            Ok(Outcome::Rollback(1))
+        })
+    }))
     .await
     .unwrap();
     assert_eq!(dry, 1);
     assert_eq!(title(&pool).await, "Physical");
 
-    transact(&pool, async |tx| {
-        set_title(tx, "Committed").await?;
-        Ok(Outcome::Commit(()))
+    transact(&pool, |conn| {
+        Box::pin(async {
+            set_title(conn, space, "Committed").await?;
+            Ok(Outcome::Commit(()))
+        })
     })
     .await
     .unwrap();
     assert_eq!(title(&pool).await, "Committed");
 
-    let failed: Result<(), _> = transact(&pool, async |tx| {
-        set_title(tx, "Lost").await?;
-        Err(bembel_core::Problem::not_found("no such thing").into())
+    let failed: Result<(), _> = transact(&pool, |conn| {
+        Box::pin(async {
+            set_title(conn, space, "Lost").await?;
+            Err(bembel_core::Problem::not_found("no such thing").into())
+        })
     })
     .await;
     assert_eq!(failed.unwrap_err().status, 404);

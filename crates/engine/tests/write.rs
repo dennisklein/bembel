@@ -33,68 +33,72 @@ async fn a_write_commits_events_words_and_records(pool: PgPool) {
     let name: SpaceName = "cfg".parse().unwrap();
 
     let (thing, delta) = engine
-        .write(&actor, &name, &BranchSel::Main, false, async |cx| {
-            let seq = cx
-                .emit(
-                    EventType::WordChanged,
-                    None,
-                    None,
-                    json!({"name": "config/host"}),
-                )
-                .await?;
-            let host = fixtures::word(fixtures::HOST, seq);
-            word_commands::put_word(cx, host.clone()).await?;
+        .write(&actor, &name, &BranchSel::Main, false, |cx| {
+            Box::pin(async {
+                let seq = cx
+                    .emit(
+                        EventType::WordChanged,
+                        None,
+                        None,
+                        json!({"name": "config/host"}),
+                    )
+                    .await?;
+                let host = fixtures::word(fixtures::HOST, seq);
+                word_commands::put_word(cx, host.clone()).await?;
 
-            let id = cx
-                .engine
-                .thing_id(&cx.space_name, &host.name, cx.engine.ids.ulid())?;
-            let seq = cx
-                .emit(EventType::RecordCreated, Some(&id), None, json!({}))
-                .await?;
-            let after = RecordState {
-                values: serde_json::from_value(json!({"config/host.fqdn": "cn-017.example.org"}))
+                let id = cx
+                    .engine
+                    .thing_id(&cx.space_name, &host.name, cx.engine.ids.ulid())?;
+                let seq = cx
+                    .emit(EventType::RecordCreated, Some(&id), None, json!({}))
+                    .await?;
+                let after = RecordState {
+                    values: serde_json::from_value(
+                        json!({"config/host.fqdn": "cn-017.example.org"}),
+                    )
                     .unwrap(),
-                state: Some("planned".into()),
-                ..RecordState::default()
-            };
-            let row = RecordRow {
-                space: cx.space.id,
-                branch: cx.branch.id,
-                thing: id.uuid(),
-                is_home: true,
-                vals: serde_json::to_value(&after.values).unwrap(),
-                estimates: Vec::new(),
-                sketch: false,
-                lc_state: after.state.clone(),
-                deleted: false,
-                base: None,
-                base_seq: None,
-                seq,
-            };
-            state::insert_thing(
-                cx.conn,
-                &state::ThingRow {
-                    ulid: id.uuid(),
-                    id_text: id.to_string(),
-                    home_space: cx.space.id,
-                    kind: host.name.to_string(),
-                    state: "active".into(),
-                    branch: None,
-                    merged_into: None,
-                },
-            )
-            .await
-            .unwrap();
-            let change = RecordChange {
-                id: &id,
-                kind: &host,
-                before: None,
-                after: Some(&after),
-            };
-            project::put_record(cx, &change, &row).await?;
-            let delta = rules_run::run(cx, &rules_run::Impact::of(cx)).await?;
-            assert_eq!(cx.events.len(), 2);
-            Ok((id, delta))
+                    state: Some("planned".into()),
+                    ..RecordState::default()
+                };
+                let row = RecordRow {
+                    space: cx.space.id,
+                    branch: cx.branch.id,
+                    thing: id.uuid(),
+                    is_home: true,
+                    vals: serde_json::to_value(&after.values).unwrap(),
+                    estimates: Vec::new(),
+                    sketch: false,
+                    lc_state: after.state.clone(),
+                    deleted: false,
+                    base: None,
+                    base_seq: None,
+                    seq,
+                };
+                state::insert_thing(
+                    cx.conn,
+                    &state::ThingRow {
+                        ulid: id.uuid(),
+                        id_text: id.to_string(),
+                        home_space: cx.space.id,
+                        kind: host.name.to_string(),
+                        state: "active".into(),
+                        branch: None,
+                        merged_into: None,
+                    },
+                )
+                .await
+                .unwrap();
+                let change = RecordChange {
+                    id: &id,
+                    kind: &host,
+                    before: None,
+                    after: Some(&after),
+                };
+                project::put_record(cx, &change, &row).await?;
+                let delta = rules_run::run(cx, &rules_run::Impact::of(cx)).await?;
+                assert_eq!(cx.events.len(), 2);
+                Ok((id, delta))
+            })
         })
         .await
         .unwrap();
@@ -131,17 +135,19 @@ async fn a_dry_run_and_a_problem_write_nothing(pool: PgPool) {
     let name: SpaceName = "cfg".parse().unwrap();
 
     let seq = engine
-        .write(&actor, &name, &BranchSel::Main, true, async |cx| {
-            cx.emit(EventType::WordChanged, None, None, json!({})).await
+        .write(&actor, &name, &BranchSel::Main, true, |cx| {
+            Box::pin(async { cx.emit(EventType::WordChanged, None, None, json!({})).await })
         })
         .await
         .unwrap();
     assert_eq!(seq, 1);
     let failed: bembel_core::Result<()> = engine
-        .write(&actor, &name, &BranchSel::Main, false, async |cx| {
-            cx.emit(EventType::WordChanged, None, None, json!({}))
-                .await?;
-            Err(bembel_core::Problem::not_found("no such thing"))
+        .write(&actor, &name, &BranchSel::Main, false, |cx| {
+            Box::pin(async {
+                cx.emit(EventType::WordChanged, None, None, json!({}))
+                    .await?;
+                Err(bembel_core::Problem::not_found("no such thing"))
+            })
         })
         .await;
     assert_eq!(failed.unwrap_err().status, 404);
@@ -153,9 +159,41 @@ async fn a_dry_run_and_a_problem_write_nothing(pool: PgPool) {
 
     let missing: SpaceName = "net".parse().unwrap();
     let no_space = engine
-        .write(&actor, &missing, &BranchSel::Main, false, async |_| Ok(()))
+        .write(&actor, &missing, &BranchSel::Main, false, |_| {
+            Box::pin(async { Ok(()) })
+        })
         .await;
     assert_eq!(no_space.unwrap_err().status, 404);
+}
+
+/// A server handler awaits a write: the future must be `Send`.
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn the_future_of_a_write_is_send(pool: PgPool) {
+    fn send<F: Future + Send>(future: F) -> F {
+        future
+    }
+    let mut conn = pool.acquire().await.unwrap();
+    let team = db::team(&mut conn, "infra").await;
+    db::space(&mut conn, "cfg", &team, &[]).await;
+    let actor =
+        db::session(db::subject(&mut conn, bembel_core::SubjectKind::Person, "ada", None).await);
+    let engine = engine(pool.clone());
+    let name: SpaceName = "cfg".parse().unwrap();
+    let payload = json!({"name": "config/host"});
+
+    let seq = send(async {
+        engine
+            .write(&actor, &name, &BranchSel::Main, false, |cx| {
+                Box::pin(async {
+                    cx.emit(EventType::WordChanged, None, None, payload.clone())
+                        .await
+                })
+            })
+            .await
+    })
+    .await
+    .unwrap();
+    assert_eq!(seq, 1);
 }
 
 #[sqlx::test(migrator = "MIGRATOR")]
@@ -182,19 +220,23 @@ async fn spans_of_an_integer_pool_do_not_overlap_on_main(pool: PgPool) {
 
     let actor = db::loose_session();
     let overlap = engine
-        .write(&actor, &name, &BranchSel::Main, false, async |cx| {
-            put_span(cx, &span(10, 12, device)).await?;
-            put_span(cx, &span(11, 13, other)).await
+        .write(&actor, &name, &BranchSel::Main, false, |cx| {
+            Box::pin(async {
+                put_span(cx, &span(10, 12, device)).await?;
+                put_span(cx, &span(11, 13, other)).await
+            })
         })
         .await;
     assert_eq!(overlap.unwrap_err().code.as_str(), "pool.overlap");
 
     engine
-        .write(&actor, &name, &BranchSel::Main, false, async |cx| {
-            put_span(cx, &span(10, 12, device)).await?;
-            put_span(cx, &span(12, 13, other)).await?;
-            assert_eq!(remove_spans(cx, rack, "front", other).await?, 1);
-            Ok(())
+        .write(&actor, &name, &BranchSel::Main, false, |cx| {
+            Box::pin(async {
+                put_span(cx, &span(10, 12, device)).await?;
+                put_span(cx, &span(12, 13, other)).await?;
+                assert_eq!(remove_spans(cx, rack, "front", other).await?, 1);
+                Ok(())
+            })
         })
         .await
         .unwrap();

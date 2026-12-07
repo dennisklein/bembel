@@ -110,9 +110,11 @@ async fn run(
 ) -> Result<Vec<Event>, Problem> {
     let space: SpaceName = space.parse().unwrap();
     f.engine
-        .write(&f.actor, &space, branch, false, async |cx| {
-            word_commands::apply(cx, 0, &command).await?;
-            Ok(cx.events.clone())
+        .write(&f.actor, &space, branch, false, |cx| {
+            Box::pin(async {
+                word_commands::apply(cx, 0, &command).await?;
+                Ok(cx.events.clone())
+            })
         })
         .await
 }
@@ -612,55 +614,57 @@ message: The host has no name.
             values["config/host.role"] = role.into();
         }
         f.engine
-            .write(&f.actor, &cfg, &BranchSel::Main, false, async |cx| {
-                let host = cx.words.get(&name("config/host")).unwrap().clone();
-                let id = cx
-                    .engine
-                    .thing_id(&cx.space_name, &host.name, cx.engine.ids.ulid())?;
-                let seq = cx
-                    .emit(EventType::RecordCreated, Some(&id), None, json!({}))
-                    .await?;
-                state::insert_thing(
-                    cx.conn,
-                    &ThingRow {
-                        ulid: id.uuid(),
-                        id_text: id.to_string(),
-                        home_space: cx.space.id,
-                        kind: host.name.to_string(),
-                        state: "active".into(),
-                        branch: None,
-                        merged_into: None,
-                    },
-                )
-                .await
-                .unwrap();
-                let after = RecordState {
-                    values: serde_json::from_value(values.clone()).unwrap(),
-                    state: Some("planned".into()),
-                    ..RecordState::default()
-                };
-                let row = RecordRow {
-                    space: cx.space.id,
-                    branch: cx.branch.id,
-                    thing: id.uuid(),
-                    is_home: true,
-                    vals: values.clone(),
-                    estimates: Vec::new(),
-                    sketch: false,
-                    lc_state: after.state.clone(),
-                    deleted: false,
-                    base: None,
-                    base_seq: None,
-                    seq,
-                };
-                let change = RecordChange {
-                    id: &id,
-                    kind: &host,
-                    before: None,
-                    after: Some(&after),
-                };
-                project::put_record(cx, &change, &row).await?;
-                Ok(())
+            .write(&f.actor, &cfg, &BranchSel::Main, false, |cx| {
+                Box::pin(async {
+                    let host = cx.words.get(&name("config/host")).unwrap().clone();
+                    let id =
+                        cx.engine
+                            .thing_id(&cx.space_name, &host.name, cx.engine.ids.ulid())?;
+                    let seq = cx
+                        .emit(EventType::RecordCreated, Some(&id), None, json!({}))
+                        .await?;
+                    state::insert_thing(
+                        cx.conn,
+                        &ThingRow {
+                            ulid: id.uuid(),
+                            id_text: id.to_string(),
+                            home_space: cx.space.id,
+                            kind: host.name.to_string(),
+                            state: "active".into(),
+                            branch: None,
+                            merged_into: None,
+                        },
+                    )
+                    .await
+                    .unwrap();
+                    let after = RecordState {
+                        values: serde_json::from_value(values.clone()).unwrap(),
+                        state: Some("planned".into()),
+                        ..RecordState::default()
+                    };
+                    let row = RecordRow {
+                        space: cx.space.id,
+                        branch: cx.branch.id,
+                        thing: id.uuid(),
+                        is_home: true,
+                        vals: values.clone(),
+                        estimates: Vec::new(),
+                        sketch: false,
+                        lc_state: after.state.clone(),
+                        deleted: false,
+                        base: None,
+                        base_seq: None,
+                        seq,
+                    };
+                    let change = RecordChange {
+                        id: &id,
+                        kind: &host,
+                        before: None,
+                        after: Some(&after),
+                    };
+                    project::put_record(cx, &change, &row).await?;
+                    Ok(())
+                })
             })
             .await
             .unwrap();

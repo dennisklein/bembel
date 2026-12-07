@@ -98,83 +98,85 @@ async fn one_zone_and_one_scope(pool: PgPool) {
     let mut fx = Fixture::new(pool, "net", &Network).await;
     let nic = interface(&mut fx).await;
     let (zone, bad, scope, web, dhcp) = fx
-        .write(&BranchSel::Main, async |cx| {
-            let vrf = create(cx, "network/vrf", json!({"network/vrf.name": "global"})).await?;
-            let subnet = create(
-                cx,
-                "network/prefix",
-                json!({
-                    "network/prefix.vrf": vrf.to_string(),
-                    "network/prefix.cidr": "192.0.2.0/24",
-                    "network/prefix.role": "subnet",
-                }),
-            )
-            .await?;
-            create(
-                cx,
-                "network/range",
-                json!({
-                    "network/range.subnet": subnet.to_string(),
-                    "network/range.first": "192.0.2.100",
-                    "network/range.last": "192.0.2.199",
-                    "network/range.purpose": "dhcp-pool",
-                }),
-            )
-            .await?;
-            let zone = create(
-                cx,
-                "network/zone",
-                json!({
-                    "network/zone.name": "example.org",
-                    "network/zone.ns": ["ns1.example.org"],
-                    "network/zone.targets": ["ns-a"],
-                }),
-            )
-            .await?;
-            let web = create(
-                cx,
-                "network/address",
-                json!({
-                    "network/address.vrf": vrf.to_string(),
-                    "network/address.ip": "192.0.2.10",
-                    "network/address.fqdn": "web.example.org",
-                    "network/address.interface": nic.to_string(),
-                }),
-            )
-            .await?;
-            // No identifier: no reservation.
-            create(
+        .write(&BranchSel::Main, |cx| {
+            Box::pin(async {
+                let vrf = create(cx, "network/vrf", json!({"network/vrf.name": "global"})).await?;
+                let subnet = create(
+                    cx,
+                    "network/prefix",
+                    json!({
+                        "network/prefix.vrf": vrf.to_string(),
+                        "network/prefix.cidr": "192.0.2.0/24",
+                        "network/prefix.role": "subnet",
+                    }),
+                )
+                .await?;
+                create(
+                    cx,
+                    "network/range",
+                    json!({
+                        "network/range.subnet": subnet.to_string(),
+                        "network/range.first": "192.0.2.100",
+                        "network/range.last": "192.0.2.199",
+                        "network/range.purpose": "dhcp-pool",
+                    }),
+                )
+                .await?;
+                let zone = create(
+                    cx,
+                    "network/zone",
+                    json!({
+                        "network/zone.name": "example.org",
+                        "network/zone.ns": ["ns1.example.org"],
+                        "network/zone.targets": ["ns-a"],
+                    }),
+                )
+                .await?;
+                let web = create(
+                    cx,
+                    "network/address",
+                    json!({
+                        "network/address.vrf": vrf.to_string(),
+                        "network/address.ip": "192.0.2.10",
+                        "network/address.fqdn": "web.example.org",
+                        "network/address.interface": nic.to_string(),
+                    }),
+                )
+                .await?;
+                // No identifier: no reservation.
+                create(
                 cx,
                 "network/address",
                 json!({"network/address.vrf": vrf.to_string(), "network/address.ip": "192.0.2.11"}),
             )
             .await?;
-            let record = |name: &str, rtype: &str, data: &str| {
-                json!({
-                    "network/dns-record.zone": zone.to_string(),
-                    "network/dns-record.name": name,
-                    "network/dns-record.type": rtype,
-                    "network/dns-record.data": data,
-                })
-            };
-            create(cx, "network/dns-record", record("www", "CNAME", "web")).await?;
-            let bad = create(cx, "network/dns-record", record("web", "CNAME", "www")).await?;
-            let scope = create(
-                cx,
-                "network/dhcp-scope",
-                json!({
-                    "network/dhcp-scope.subnet": subnet.to_string(),
-                    "network/dhcp-scope.servers": ["dhcp-a"],
-                    "network/dhcp-scope.options": {"routers": "192.0.2.1"},
-                }),
-            )
-            .await?;
-            let dhcp = Network
-                .export_sources()
-                .into_iter()
-                .map(|s| s.target_kinds().to_vec())
-                .collect::<Vec<_>>();
-            Ok((zone, bad, scope, web, dhcp))
+                let record = |name: &str, rtype: &str, data: &str| {
+                    json!({
+                        "network/dns-record.zone": zone.to_string(),
+                        "network/dns-record.name": name,
+                        "network/dns-record.type": rtype,
+                        "network/dns-record.data": data,
+                    })
+                };
+                create(cx, "network/dns-record", record("www", "CNAME", "web")).await?;
+                let bad = create(cx, "network/dns-record", record("web", "CNAME", "www")).await?;
+                let scope = create(
+                    cx,
+                    "network/dhcp-scope",
+                    json!({
+                        "network/dhcp-scope.subnet": subnet.to_string(),
+                        "network/dhcp-scope.servers": ["dhcp-a"],
+                        "network/dhcp-scope.options": {"routers": "192.0.2.1"},
+                    }),
+                )
+                .await?;
+                let dhcp = Network
+                    .export_sources()
+                    .into_iter()
+                    .map(|s| s.target_kinds().to_vec())
+                    .collect::<Vec<_>>();
+                Ok((zone, bad, scope, web, dhcp))
+            })
         })
         .await
         .unwrap();
@@ -258,14 +260,16 @@ async fn one_zone_and_one_scope(pool: PgPool) {
 
     // A later change is not in a model of an older seq. The rename also
     // frees the name `web` for its CNAME record.
-    fx.write(&BranchSel::Main, async |cx| {
-        update(
-            cx,
-            &web,
-            json!({"network/address.fqdn": "app.example.org"}),
-            &[],
-        )
-        .await
+    fx.write(&BranchSel::Main, |cx| {
+        Box::pin(async {
+            update(
+                cx,
+                &web,
+                json!({"network/address.fqdn": "app.example.org"}),
+                &[],
+            )
+            .await
+        })
     })
     .await
     .unwrap();

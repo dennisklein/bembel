@@ -12,7 +12,7 @@ use bembel_core::id::{BranchId, CommandId, ThingId, WordName, from_uuid};
 use bembel_core::word::{Word, WordState};
 use bembel_core::{BranchSel, Config, Result, SpaceName, Values};
 use bembel_engine::pack::{RecordChange, RecordState};
-use bembel_engine::{AllowAll, Engine, Pack, WriteCx};
+use bembel_engine::{AllowAll, Engine, Pack, WriteCx, WriteFuture};
 use bembel_rules::NoRules;
 use bembel_store::landscape::SpaceRow;
 use bembel_store::state::{self, BranchRow, RecordRow, ThingRow, WordRow};
@@ -105,21 +105,24 @@ impl Fixture {
     }
 
     /// Runs a body as one command in a write transaction on a branch.
-    pub async fn write<T>(
+    pub async fn write<'env, T>(
         &self,
         branch: &BranchSel,
-        mut body: impl AsyncFnMut(&mut WriteCx<'_>) -> Result<T>,
+        mut body: impl for<'c, 'w> FnMut(&'c mut WriteCx<'w>) -> WriteFuture<'env, 'w, 'c, T> + Send,
     ) -> Result<T> {
         self.engine
-            .write(&self.actor, &self.name, branch, false, async |cx| {
+            .write(&self.actor, &self.name, branch, false, move |cx| {
                 cx.command = Some(CommandId::from_uuid(Uuid::nil()));
-                body(cx).await
+                body(cx)
             })
             .await
     }
 
     /// Runs a body as a join: a write on main without a command.
-    pub async fn join<T>(&self, body: impl AsyncFnMut(&mut WriteCx<'_>) -> Result<T>) -> Result<T> {
+    pub async fn join<'env, T>(
+        &self,
+        body: impl for<'c, 'w> FnMut(&'c mut WriteCx<'w>) -> WriteFuture<'env, 'w, 'c, T> + Send,
+    ) -> Result<T> {
         self.engine
             .write(&self.actor, &self.name, &BranchSel::Main, false, body)
             .await

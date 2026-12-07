@@ -50,4 +50,4 @@ pub use access::{Access, AllowAll, DenyAll};
 pub use engine::Engine;
 pub use pack::{HoldChange, Pack, PackRegistry, PoolRequest, RecordChange, RecordState};
 pub use wordset::WordSet;
-pub use write::WriteCx;
+pub use write::{WriteCx, WriteFuture};

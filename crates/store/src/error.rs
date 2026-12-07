@@ -1,9 +1,11 @@
 //! Maps database errors to problems, and repeats a transaction after a
 //! serialisation failure. See `design/primitives#constraints-the-engine-enforces`.
 
+use std::pin::Pin;
+
 use bembel_core::problem::{Code, Problem};
 
-use crate::pool::{Pool, Tx};
+use crate::pool::{Conn, Pool, Tx};
 
 /// The problem code of a unique or exclusion violation, by constraint name.
 fn constraint_code(constraint: &str) -> Option<Code> {
@@ -106,36 +108,60 @@ pub enum Outcome<T> {
     Rollback(T),
 }
 
-/// Runs `body` in one transaction. It repeats the transaction up to 3 times
-/// after a serialisation failure.
-pub async fn transact<T>(
+/// A future with the outlives bounds that the type `Bound` implies. A
+/// closure that returns it can borrow from its environment.
+pub trait Bounded<Bound>: Future {}
+
+impl<F: Future, Bound> Bounded<Bound> for F {}
+
+/// The boxed future of a transaction body. It borrows the connection for
+/// `'c` and the variables of the caller for `'env`.
+pub type TxFuture<'env, 'c, T> =
+    Pin<Box<dyn Bounded<&'c &'env (), Output = Result<Outcome<T>, TxError>> + Send + 'c>>;
+
+/// Runs `body` on the connection of one transaction. It repeats the
+/// transaction up to 3 times after a serialisation failure. The body is
+/// `|conn| Box::pin(async { .. })`.
+pub async fn transact<'env, T>(
     pool: &Pool,
-    mut body: impl AsyncFnMut(&mut Tx<'_>) -> Result<Outcome<T>, TxError>,
+    mut body: impl for<'c> FnMut(&'c mut Conn) -> TxFuture<'env, 'c, T> + Send,
 ) -> Result<T, Problem> {
     let mut attempt = 0;
     loop {
         attempt += 1;
         let mut tx = pool.begin().await.db()?;
-        let result = match body(&mut tx).await {
-            Ok(Outcome::Commit(value)) => tx.commit().await.map(|()| value).map_err(TxError::Db),
-            Ok(Outcome::Rollback(value)) => {
-                tx.rollback().await.map(|()| value).map_err(TxError::Db)
-            }
-            Err(error) => {
-                // The drop of `tx` also rolls back; this waits for it.
-                let _ = tx.rollback().await;
-                Err(error)
-            }
-        };
-        match result {
-            Ok(value) => return Ok(value),
-            Err(TxError::Db(error)) if is_retryable(&error) && attempt < 3 => {
-                tracing::debug!(
-                    attempt,
-                    "repeat the transaction after a serialisation failure"
-                );
-            }
-            Err(error) => return Err(error.into()),
+        let result = body(&mut tx).await;
+        if let Some(value) = settle(tx, result, attempt).await? {
+            return Ok(value);
         }
+    }
+}
+
+/// Ends one attempt of a transaction: it commits or rolls back. `None`
+/// tells the caller to run the body again after a serialisation failure.
+pub async fn settle<T>(
+    tx: Tx<'_>,
+    result: Result<Outcome<T>, TxError>,
+    attempt: u32,
+) -> Result<Option<T>, Problem> {
+    let result = match result {
+        Ok(Outcome::Commit(value)) => tx.commit().await.map(|()| value).map_err(TxError::Db),
+        Ok(Outcome::Rollback(value)) => tx.rollback().await.map(|()| value).map_err(TxError::Db),
+        Err(error) => {
+            // The drop of `tx` also rolls back; this waits for it.
+            let _ = tx.rollback().await;
+            Err(error)
+        }
+    };
+    match result {
+        Ok(value) => Ok(Some(value)),
+        Err(TxError::Db(error)) if is_retryable(&error) && attempt < 3 => {
+            tracing::debug!(
+                attempt,
+                "repeat the transaction after a serialisation failure"
+            );
+            Ok(None)
+        }
+        Err(error) => Err(error.into()),
     }
 }

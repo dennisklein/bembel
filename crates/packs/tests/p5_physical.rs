@@ -30,39 +30,41 @@ struct Lab {
 }
 
 async fn lab(fx: &Fixture) -> Lab {
-    fx.write(&BranchSel::Main, async |cx| {
-        let rack = create(
-            cx,
-            "physical/rack",
-            json!({
-                "physical/rack.name": "r1",
-                "physical/rack.height": 10,
-                "physical/rack.power-capacity": {"value": "1", "unit": "kW"},
-            }),
-        )
-        .await?;
-        let kind = |model: &str, height: i64, full: bool| {
-            json!({
-                "physical/device-type.vendor": "acme",
-                "physical/device-type.model": model,
-                "physical/device-type.height": height,
-                "physical/device-type.full-depth": full,
-                "physical/device-type.power": {"value": "600", "unit": "W"},
+    fx.write(&BranchSel::Main, |cx| {
+        Box::pin(async {
+            let rack = create(
+                cx,
+                "physical/rack",
+                json!({
+                    "physical/rack.name": "r1",
+                    "physical/rack.height": 10,
+                    "physical/rack.power-capacity": {"value": "1", "unit": "kW"},
+                }),
+            )
+            .await?;
+            let kind = |model: &str, height: i64, full: bool| {
+                json!({
+                    "physical/device-type.vendor": "acme",
+                    "physical/device-type.model": model,
+                    "physical/device-type.height": height,
+                    "physical/device-type.full-depth": full,
+                    "physical/device-type.power": {"value": "600", "unit": "W"},
+                })
+            };
+            let big = create(cx, "physical/device-type", kind("big", 2, true)).await?;
+            let half = create(cx, "physical/device-type", kind("half", 1, false)).await?;
+            let mut huge = kind("huge", 4, true);
+            huge["physical/device-type.ports"] = json!({
+                "eth0": {"media": "1000base-t"},
+                "eth1": {"media": "10gbase-x-sfpp", "speed": {"value": "10", "unit": "Gbit/s"}},
+            });
+            let huge = create(cx, "physical/device-type", huge).await?;
+            Ok(Lab {
+                rack,
+                big,
+                half,
+                huge,
             })
-        };
-        let big = create(cx, "physical/device-type", kind("big", 2, true)).await?;
-        let half = create(cx, "physical/device-type", kind("half", 1, false)).await?;
-        let mut huge = kind("huge", 4, true);
-        huge["physical/device-type.ports"] = json!({
-            "eth0": {"media": "1000base-t"},
-            "eth1": {"media": "10gbase-x-sfpp", "speed": {"value": "10", "unit": "Gbit/s"}},
-        });
-        let huge = create(cx, "physical/device-type", huge).await?;
-        Ok(Lab {
-            rack,
-            big,
-            half,
-            huge,
         })
     })
     .await
@@ -100,31 +102,33 @@ async fn devices_take_rack_units(pool: PgPool) {
     let mut fx = Fixture::new(pool, "phy", &Physical).await;
     let lab = lab(&fx).await;
     let full = fx
-        .write(&BranchSel::Main, async |cx| {
-            let full = create(
-                cx,
-                "physical/device",
-                device("a", &lab.big, &lab.rack, json!({"from": 1, "to": 2})),
-            )
-            .await?;
-            create(
-                cx,
-                "physical/device",
-                device(
-                    "b",
-                    &lab.half,
-                    &lab.rack,
-                    json!({"from": 3, "to": 3, "face": "rear"}),
-                ),
-            )
-            .await?;
-            create(
-                cx,
-                "physical/device",
-                device("c", &lab.half, &lab.rack, json!({"from": 3, "to": 3})),
-            )
-            .await?;
-            Ok(full)
+        .write(&BranchSel::Main, |cx| {
+            Box::pin(async {
+                let full = create(
+                    cx,
+                    "physical/device",
+                    device("a", &lab.big, &lab.rack, json!({"from": 1, "to": 2})),
+                )
+                .await?;
+                create(
+                    cx,
+                    "physical/device",
+                    device(
+                        "b",
+                        &lab.half,
+                        &lab.rack,
+                        json!({"from": 3, "to": 3, "face": "rear"}),
+                    ),
+                )
+                .await?;
+                create(
+                    cx,
+                    "physical/device",
+                    device("c", &lab.half, &lab.rack, json!({"from": 3, "to": 3})),
+                )
+                .await?;
+                Ok(full)
+            })
         })
         .await
         .unwrap();
@@ -139,18 +143,20 @@ async fn devices_take_rack_units(pool: PgPool) {
     );
     // A full-depth device takes both faces.
     let rear = fx
-        .write(&BranchSel::Main, async |cx| {
-            create(
-                cx,
-                "physical/device",
-                device(
-                    "d",
-                    &lab.half,
-                    &lab.rack,
-                    json!({"from": 2, "to": 2, "face": "rear"}),
-                ),
-            )
-            .await
+        .write(&BranchSel::Main, |cx| {
+            Box::pin(async {
+                create(
+                    cx,
+                    "physical/device",
+                    device(
+                        "d",
+                        &lab.half,
+                        &lab.rack,
+                        json!({"from": 2, "to": 2, "face": "rear"}),
+                    ),
+                )
+                .await
+            })
         })
         .await;
     assert_eq!(code(rear), Code::PoolOverlap);
@@ -159,45 +165,53 @@ async fn devices_take_rack_units(pool: PgPool) {
         json!({"from": 5, "to": 7}),   // not the height of the type
     ] {
         let got = fx
-            .write(&BranchSel::Main, async |cx| {
-                create(
-                    cx,
-                    "physical/device",
-                    device("e", &lab.big, &lab.rack, position.clone()),
-                )
-                .await
+            .write(&BranchSel::Main, |cx| {
+                Box::pin(async {
+                    create(
+                        cx,
+                        "physical/device",
+                        device("e", &lab.big, &lab.rack, position.clone()),
+                    )
+                    .await
+                })
             })
             .await;
         assert_eq!(code(got), Code::ValidationFailed, "{position}");
     }
     let zero_u = fx
-        .write(&BranchSel::Main, async |cx| {
-            let mut v = device("f", &lab.half, &lab.rack, json!({"from": 6, "to": 6}));
-            v["physical/device.mount"] = json!("zero-u");
-            create(cx, "physical/device", v).await
+        .write(&BranchSel::Main, |cx| {
+            Box::pin(async {
+                let mut v = device("f", &lab.half, &lab.rack, json!({"from": 6, "to": 6}));
+                v["physical/device.mount"] = json!("zero-u");
+                create(cx, "physical/device", v).await
+            })
         })
         .await;
     assert_eq!(code(zero_u), Code::ValidationFailed);
     // The rack keeps the units of its devices.
     let low = fx
-        .write(&BranchSel::Main, async |cx| {
-            update(cx, &lab.rack, json!({"physical/rack.height": 2}), &[]).await
+        .write(&BranchSel::Main, |cx| {
+            Box::pin(async { update(cx, &lab.rack, json!({"physical/rack.height": 2}), &[]).await })
         })
         .await;
     assert_eq!(code(low), Code::ValidationFailed);
     let gone = fx
-        .write(&BranchSel::Main, async |cx| remove(cx, &lab.rack).await)
+        .write(&BranchSel::Main, |cx| {
+            Box::pin(async { remove(cx, &lab.rack).await })
+        })
         .await;
     assert_eq!(code(gone), Code::ValidationFailed);
     // A move frees the old units; a removal frees all.
-    fx.write(&BranchSel::Main, async |cx| {
-        update(
-            cx,
-            &full,
-            json!({"physical/device.position": {"from": 8, "to": 9}}),
-            &[],
-        )
-        .await
+    fx.write(&BranchSel::Main, |cx| {
+        Box::pin(async {
+            update(
+                cx,
+                &full,
+                json!({"physical/device.position": {"from": 8, "to": 9}}),
+                &[],
+            )
+            .await
+        })
     })
     .await
     .unwrap();
@@ -210,9 +224,11 @@ async fn devices_take_rack_units(pool: PgPool) {
             ("rear", 8, 9)
         ])
     );
-    fx.write(&BranchSel::Main, async |cx| remove(cx, &full).await)
-        .await
-        .unwrap();
+    fx.write(&BranchSel::Main, |cx| {
+        Box::pin(async { remove(cx, &full).await })
+    })
+    .await
+    .unwrap();
     assert_eq!(
         units(&mut fx, &lab.rack).await,
         rows(&[("front", 3, 3), ("rear", 3, 3)])
@@ -224,31 +240,35 @@ async fn a_type_change_resizes_the_device(pool: PgPool) {
     let mut fx = Fixture::new(pool, "phy", &Physical).await;
     let lab = lab(&fx).await;
     let (server, _) = fx
-        .write(&BranchSel::Main, async |cx| {
-            let server = create(
-                cx,
-                "physical/device",
-                device("s", &lab.big, &lab.rack, json!({"from": 4, "to": 5})),
-            )
-            .await?;
-            let other = create(
-                cx,
-                "physical/device",
-                device("o", &lab.half, &lab.rack, json!({"from": 9, "to": 9})),
-            )
-            .await?;
-            Ok((server, other))
+        .write(&BranchSel::Main, |cx| {
+            Box::pin(async {
+                let server = create(
+                    cx,
+                    "physical/device",
+                    device("s", &lab.big, &lab.rack, json!({"from": 4, "to": 5})),
+                )
+                .await?;
+                let other = create(
+                    cx,
+                    "physical/device",
+                    device("o", &lab.half, &lab.rack, json!({"from": 9, "to": 9})),
+                )
+                .await?;
+                Ok((server, other))
+            })
         })
         .await
         .unwrap();
-    fx.write(&BranchSel::Main, async |cx| {
-        update(
-            cx,
-            &server,
-            json!({"physical/device.type": lab.huge.to_string()}),
-            &[],
-        )
-        .await
+    fx.write(&BranchSel::Main, |cx| {
+        Box::pin(async {
+            update(
+                cx,
+                &server,
+                json!({"physical/device.type": lab.huge.to_string()}),
+                &[],
+            )
+            .await
+        })
     })
     .await
     .unwrap();
@@ -283,43 +303,49 @@ async fn a_type_change_resizes_the_device(pool: PgPool) {
 
     // A type that does not fit is refused: 4 + 6 - 1 = 9 is taken.
     let giant = fx
-        .write(&BranchSel::Main, async |cx| {
-            let giant = create(
-                cx,
-                "physical/device-type",
-                json!({
-                    "physical/device-type.vendor": "acme",
-                    "physical/device-type.model": "giant",
-                    "physical/device-type.height": 6,
-                    "physical/device-type.full-depth": true,
-                }),
-            )
-            .await?;
-            Ok(giant)
+        .write(&BranchSel::Main, |cx| {
+            Box::pin(async {
+                let giant = create(
+                    cx,
+                    "physical/device-type",
+                    json!({
+                        "physical/device-type.vendor": "acme",
+                        "physical/device-type.model": "giant",
+                        "physical/device-type.height": 6,
+                        "physical/device-type.full-depth": true,
+                    }),
+                )
+                .await?;
+                Ok(giant)
+            })
         })
         .await
         .unwrap();
     let refused = fx
-        .write(&BranchSel::Main, async |cx| {
-            update(
-                cx,
-                &server,
-                json!({"physical/device.type": giant.to_string()}),
-                &[],
-            )
-            .await
+        .write(&BranchSel::Main, |cx| {
+            Box::pin(async {
+                update(
+                    cx,
+                    &server,
+                    json!({"physical/device.type": giant.to_string()}),
+                    &[],
+                )
+                .await
+            })
         })
         .await;
     assert_eq!(code(refused), Code::PoolOverlap);
     // Back to a small type: the ports stay and no new ports come.
-    fx.write(&BranchSel::Main, async |cx| {
-        update(
-            cx,
-            &server,
-            json!({"physical/device.type": lab.half.to_string()}),
-            &[],
-        )
-        .await
+    fx.write(&BranchSel::Main, |cx| {
+        Box::pin(async {
+            update(
+                cx,
+                &server,
+                json!({"physical/device.type": lab.half.to_string()}),
+                &[],
+            )
+            .await
+        })
     })
     .await
     .unwrap();
@@ -333,7 +359,7 @@ async fn a_type_change_resizes_the_device(pool: PgPool) {
 async fn a_port_takes_one_cable(pool: PgPool) {
     let mut fx = Fixture::new(pool, "phy", &Physical).await;
     let (p1, p2, p3, other) = fx
-        .write(&BranchSel::Main, async |cx| {
+        .write(&BranchSel::Main, |cx| Box::pin(async {
             let a = create(cx, "physical/device", json!({"physical/device.name": "a"})).await?;
             let b = create(cx, "physical/device", json!({"physical/device.name": "b"})).await?;
             let port = |device: &ThingId, name: &str| {
@@ -344,20 +370,20 @@ async fn a_port_takes_one_cable(pool: PgPool) {
             let p3 = create(cx, "physical/port", port(&b, "p3")).await?;
             let other = create(cx, "physical/port", port(&a, "p4")).await?;
             Ok((p1, p2, p3, other))
-        })
+        }))
         .await
         .unwrap();
     let cable = |a: &ThingId, b: &ThingId| json!({"physical/cable.a": a.to_string(), "physical/cable.b": b.to_string()});
     let first = fx
-        .write(&BranchSel::Main, async |cx| {
-            create(cx, "physical/cable", cable(&p1, &p2)).await
+        .write(&BranchSel::Main, |cx| {
+            Box::pin(async { create(cx, "physical/cable", cable(&p1, &p2)).await })
         })
         .await
         .unwrap();
     for (a, b) in [(&p1, &p3), (&p3, &p2), (&p2, &p3)] {
         let full = fx
-            .write(&BranchSel::Main, async |cx| {
-                create(cx, "physical/cable", cable(a, b)).await
+            .write(&BranchSel::Main, |cx| {
+                Box::pin(async { create(cx, "physical/cable", cable(a, b)).await })
             })
             .await;
         let problem = full.unwrap_err();
@@ -365,46 +391,52 @@ async fn a_port_takes_one_cable(pool: PgPool) {
         assert_eq!(problem.extra["edge"], first.to_string());
     }
     let looped = fx
-        .write(&BranchSel::Main, async |cx| {
-            create(cx, "physical/cable", cable(&p3, &p3)).await
+        .write(&BranchSel::Main, |cx| {
+            Box::pin(async { create(cx, "physical/cable", cable(&p3, &p3)).await })
         })
         .await;
     assert_eq!(code(looped), Code::ValidationFailed);
     // An update of the cable itself passes.
-    fx.write(&BranchSel::Main, async |cx| {
-        update(cx, &first, json!({"physical/cable.label": "x1"}), &[]).await
+    fx.write(&BranchSel::Main, |cx| {
+        Box::pin(async { update(cx, &first, json!({"physical/cable.label": "x1"}), &[]).await })
     })
     .await
     .unwrap();
     // A branch removes the cable and uses the port; main is unchanged.
     let branch = fx.branch("recable", None).await;
-    fx.write(&branch, async |cx| {
-        remove(cx, &first).await?;
-        create(cx, "physical/cable", cable(&p1, &p3)).await
+    fx.write(&branch, |cx| {
+        Box::pin(async {
+            remove(cx, &first).await?;
+            create(cx, "physical/cable", cable(&p1, &p3)).await
+        })
     })
     .await
     .unwrap();
     let main = fx
-        .write(&BranchSel::Main, async |cx| {
-            create(cx, "physical/cable", cable(&p1, &p3)).await
+        .write(&BranchSel::Main, |cx| {
+            Box::pin(async { create(cx, "physical/cable", cable(&p1, &p3)).await })
         })
         .await;
     assert_eq!(code(main), Code::GraphEndFull);
     // A rear port is a port of the same device.
     let rear = fx
-        .write(&BranchSel::Main, async |cx| {
-            update(
-                cx,
-                &p2,
-                json!({"physical/port.rear": other.to_string()}),
-                &[],
-            )
-            .await
+        .write(&BranchSel::Main, |cx| {
+            Box::pin(async {
+                update(
+                    cx,
+                    &p2,
+                    json!({"physical/port.rear": other.to_string()}),
+                    &[],
+                )
+                .await
+            })
         })
         .await;
     assert_eq!(code(rear), Code::ValidationFailed);
-    fx.write(&BranchSel::Main, async |cx| {
-        update(cx, &p2, json!({"physical/port.rear": p3.to_string()}), &[]).await
+    fx.write(&BranchSel::Main, |cx| {
+        Box::pin(async {
+            update(cx, &p2, json!({"physical/port.rear": p3.to_string()}), &[]).await
+        })
     })
     .await
     .unwrap();
@@ -434,42 +466,46 @@ async fn rack_pools_choose_free_units(pool: PgPool) {
     let mut fx = Fixture::new(pool, "phy", &Physical).await;
     let lab = lab(&fx).await;
     let kind: WordName = "physical/rack".parse().unwrap();
-    fx.write(&BranchSel::Main, async |cx| {
-        create(
-            cx,
-            "physical/device",
-            device("a", &lab.big, &lab.rack, json!({"from": 1, "to": 2})),
-        )
-        .await?;
-        create(
-            cx,
-            "physical/device",
-            device(
-                "b",
-                &lab.half,
-                &lab.rack,
-                json!({"from": 5, "to": 5, "face": "rear"}),
-            ),
-        )
-        .await
+    fx.write(&BranchSel::Main, |cx| {
+        Box::pin(async {
+            create(
+                cx,
+                "physical/device",
+                device("a", &lab.big, &lab.rack, json!({"from": 1, "to": 2})),
+            )
+            .await?;
+            create(
+                cx,
+                "physical/device",
+                device(
+                    "b",
+                    &lab.half,
+                    &lab.rack,
+                    json!({"from": 5, "to": 5, "face": "rear"}),
+                ),
+            )
+            .await
+        })
     })
     .await
     .unwrap();
     let two = PoolSize::Count(2);
     let three = PoolSize::Count(3);
     let chosen = fx
-        .write(&BranchSel::Main, async |cx| {
-            let mut out = Vec::new();
-            for (size, strategy) in [
-                (&two, Strategy::First),
-                (&two, Strategy::Last),
-                (&two, Strategy::BestFit),
-                (&three, Strategy::BestFit),
-            ] {
-                let request = request(&lab.rack, &kind, "front", Some(size), None, strategy);
-                out.push(Physical.choose_span(cx, &request).await?.unwrap());
-            }
-            Ok(out)
+        .write(&BranchSel::Main, |cx| {
+            Box::pin(async {
+                let mut out = Vec::new();
+                for (size, strategy) in [
+                    (&two, Strategy::First),
+                    (&two, Strategy::Last),
+                    (&two, Strategy::BestFit),
+                    (&three, Strategy::BestFit),
+                ] {
+                    let request = request(&lab.rack, &kind, "front", Some(size), None, strategy);
+                    out.push(Physical.choose_span(cx, &request).await?.unwrap());
+                }
+                Ok(out)
+            })
         })
         .await
         .unwrap();
@@ -493,70 +529,80 @@ async fn rack_pools_choose_free_units(pool: PgPool) {
     ];
     for (span, want) in cases {
         let got = fx
-            .write(&BranchSel::Main, async |cx| {
-                let request = request(
-                    &lab.rack,
-                    &kind,
-                    "front",
-                    None,
-                    Some(&span),
-                    Strategy::Exact,
-                );
-                Physical.choose_span(cx, &request).await
+            .write(&BranchSel::Main, |cx| {
+                Box::pin(async {
+                    let request = request(
+                        &lab.rack,
+                        &kind,
+                        "front",
+                        None,
+                        Some(&span),
+                        Strategy::Exact,
+                    );
+                    Physical.choose_span(cx, &request).await
+                })
             })
             .await;
         assert_eq!(code(got), want, "{span}");
     }
     let exact = json!({"from": 6, "to": 7});
     let got = fx
-        .write(&BranchSel::Main, async |cx| {
-            let request = request(
-                &lab.rack,
-                &kind,
-                "rear",
-                None,
-                Some(&exact),
-                Strategy::Exact,
-            );
-            Physical.choose_span(cx, &request).await
+        .write(&BranchSel::Main, |cx| {
+            Box::pin(async {
+                let request = request(
+                    &lab.rack,
+                    &kind,
+                    "rear",
+                    None,
+                    Some(&exact),
+                    Strategy::Exact,
+                );
+                Physical.choose_span(cx, &request).await
+            })
         })
         .await
         .unwrap();
     assert_eq!(got, Some(json!({"from": 6, "to": 7, "face": "rear"})));
     let nine = PoolSize::Count(9);
     let problem = fx
-        .write(&BranchSel::Main, async |cx| {
-            let request = request(
-                &lab.rack,
-                &kind,
-                "front",
-                Some(&nine),
-                None,
-                Strategy::First,
-            );
-            Physical.choose_span(cx, &request).await
+        .write(&BranchSel::Main, |cx| {
+            Box::pin(async {
+                let request = request(
+                    &lab.rack,
+                    &kind,
+                    "front",
+                    Some(&nine),
+                    None,
+                    Strategy::First,
+                );
+                Physical.choose_span(cx, &request).await
+            })
         })
         .await
         .unwrap_err();
     assert_eq!(problem.code, Code::PoolExhausted);
     assert_eq!(problem.extra["free"], "7");
     let no_size = fx
-        .write(&BranchSel::Main, async |cx| {
-            let request = request(&lab.rack, &kind, "front", None, None, Strategy::First);
-            Physical.choose_span(cx, &request).await
+        .write(&BranchSel::Main, |cx| {
+            Box::pin(async {
+                let request = request(&lab.rack, &kind, "front", None, None, Strategy::First);
+                Physical.choose_span(cx, &request).await
+            })
         })
         .await;
     assert_eq!(code(no_size), Code::ValidationFailed);
     // Another kind is not a pool of the pack.
     let site: WordName = "physical/site".parse().unwrap();
     let none = fx
-        .write(&BranchSel::Main, async |cx| {
-            Physical
-                .choose_span(
-                    cx,
-                    &request(&lab.rack, &site, "", Some(&two), None, Strategy::First),
-                )
-                .await
+        .write(&BranchSel::Main, |cx| {
+            Box::pin(async {
+                Physical
+                    .choose_span(
+                        cx,
+                        &request(&lab.rack, &site, "", Some(&two), None, Strategy::First),
+                    )
+                    .await
+            })
         })
         .await
         .unwrap();
@@ -586,39 +632,58 @@ async fn rack_pools_choose_free_units(pool: PgPool) {
         "front",
         json!({"from": 3, "to": 4}),
     );
-    fx.write(&mine, async |cx| {
-        let change = HoldChange {
-            hold: &held,
-            pool: &lab.rack,
-            pool_kind: &kind,
-            ended: false,
-        };
-        assert!(Physical.project_hold(cx, &change).await?);
-        Ok(())
+    fx.write(&mine, |cx| {
+        Box::pin(async {
+            let change = HoldChange {
+                hold: &held,
+                pool: &lab.rack,
+                pool_kind: &kind,
+                ended: false,
+            };
+            assert!(Physical.project_hold(cx, &change).await?);
+            Ok(())
+        })
     })
     .await
     .unwrap();
     let first = fx
-        .write(&other, async |cx| {
-            let request = request(&lab.rack, &kind, "front", Some(&two), None, Strategy::First);
-            Physical.choose_span(cx, &request).await
+        .write(&other, |cx| {
+            Box::pin(async {
+                let request = request(&lab.rack, &kind, "front", Some(&two), None, Strategy::First);
+                Physical.choose_span(cx, &request).await
+            })
         })
         .await
         .unwrap();
     assert_eq!(first, Some(json!({"from": 6, "to": 7, "face": "front"})));
     let in_hold = fx
-        .write(&mine, async |cx| {
-            let request = PoolRequest {
-                hold: Some(&held),
-                ..request(&lab.rack, &kind, "front", Some(&two), None, Strategy::Last)
-            };
-            Physical.choose_span(cx, &request).await
+        .write(&mine, |cx| {
+            Box::pin(async {
+                let request = PoolRequest {
+                    hold: Some(&held),
+                    ..request(&lab.rack, &kind, "front", Some(&two), None, Strategy::Last)
+                };
+                Physical.choose_span(cx, &request).await
+            })
         })
         .await
         .unwrap();
     assert_eq!(in_hold, Some(json!({"from": 3, "to": 4, "face": "front"})));
     let taken = fx
-        .write(&other, async |cx| {
+        .write(&other, |cx| {
+            Box::pin(async {
+                create(
+                    cx,
+                    "physical/device",
+                    device("x", &lab.big, &lab.rack, json!({"from": 3, "to": 4})),
+                )
+                .await
+            })
+        })
+        .await;
+    assert_eq!(code(taken), Code::PoolOverlap);
+    fx.write(&mine, |cx| {
+        Box::pin(async {
             create(
                 cx,
                 "physical/device",
@@ -626,35 +691,28 @@ async fn rack_pools_choose_free_units(pool: PgPool) {
             )
             .await
         })
-        .await;
-    assert_eq!(code(taken), Code::PoolOverlap);
-    fx.write(&mine, async |cx| {
-        create(
-            cx,
-            "physical/device",
-            device("x", &lab.big, &lab.rack, json!({"from": 3, "to": 4})),
-        )
-        .await
     })
     .await
     .unwrap();
     // A hold over taken units is refused.
     let busy = fx
-        .write(&other, async |cx| {
-            let held = hold(
-                hold_id,
-                &cx.space_name,
-                &lab.rack,
-                "front",
-                json!({"from": 1, "to": 1}),
-            );
-            let change = HoldChange {
-                hold: &held,
-                pool: &lab.rack,
-                pool_kind: &kind,
-                ended: false,
-            };
-            Physical.project_hold(cx, &change).await
+        .write(&other, |cx| {
+            Box::pin(async {
+                let held = hold(
+                    hold_id,
+                    &cx.space_name,
+                    &lab.rack,
+                    "front",
+                    json!({"from": 1, "to": 1}),
+                );
+                let change = HoldChange {
+                    hold: &held,
+                    pool: &lab.rack,
+                    pool_kind: &kind,
+                    ended: false,
+                };
+                Physical.project_hold(cx, &change).await
+            })
         })
         .await;
     assert_eq!(code(busy), Code::PoolOverlap);
@@ -678,32 +736,34 @@ async fn rack_power_and_free_units(pool: PgPool) {
     let mut fx = Fixture::new(pool, "phy", &Physical).await;
     let lab = lab(&fx).await;
     let (a, b) = fx
-        .write(&BranchSel::Main, async |cx| {
-            let a = create(
-                cx,
-                "physical/device",
-                device("a", &lab.big, &lab.rack, json!({"from": 1, "to": 2})),
-            )
-            .await?;
-            let b = create(
-                cx,
-                "physical/device",
-                device(
-                    "b",
-                    &lab.half,
-                    &lab.rack,
-                    json!({"from": 5, "to": 5, "face": "rear"}),
-                ),
-            )
-            .await?;
-            Ok((a, b))
+        .write(&BranchSel::Main, |cx| {
+            Box::pin(async {
+                let a = create(
+                    cx,
+                    "physical/device",
+                    device("a", &lab.big, &lab.rack, json!({"from": 1, "to": 2})),
+                )
+                .await?;
+                let b = create(
+                    cx,
+                    "physical/device",
+                    device(
+                        "b",
+                        &lab.half,
+                        &lab.rack,
+                        json!({"from": 5, "to": 5, "face": "rear"}),
+                    ),
+                )
+                .await?;
+                Ok((a, b))
+            })
         })
         .await
         .unwrap();
     // 2 * 600 W is above 1 kW. A device in the input names its rack.
     let findings = fx
-        .write(&BranchSel::Main, async |cx| {
-            Physical.findings(cx, &[ulid_of(&a)]).await
+        .write(&BranchSel::Main, |cx| {
+            Box::pin(async { Physical.findings(cx, &[ulid_of(&a)]).await })
         })
         .await
         .unwrap();
@@ -715,12 +775,14 @@ async fn rack_power_and_free_units(pool: PgPool) {
         "{}",
         findings[0].message
     );
-    fx.write(&BranchSel::Main, async |cx| remove(cx, &b).await)
-        .await
-        .unwrap();
+    fx.write(&BranchSel::Main, |cx| {
+        Box::pin(async { remove(cx, &b).await })
+    })
+    .await
+    .unwrap();
     let findings = fx
-        .write(&BranchSel::Main, async |cx| {
-            Physical.findings(cx, &[ulid_of(&lab.rack)]).await
+        .write(&BranchSel::Main, |cx| {
+            Box::pin(async { Physical.findings(cx, &[ulid_of(&lab.rack)]).await })
         })
         .await
         .unwrap();
