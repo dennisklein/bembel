@@ -9,7 +9,7 @@ import { Steps } from '@astrojs/starlight/components';
 
 You build Bembel from source and run it in local mode: one server process, one PostgreSQL container and one Keycloak container. The first build takes most of the time.
 
-:::note[What you learn]
+:::tip[What you learn]
 - Install the tools with mise and start the database.
 - Start a dev Keycloak, because Bembel logs people in only through OIDC.
 - Bootstrap the first admin team and log in with the browser and with `bembel login`.
@@ -37,7 +37,7 @@ You build Bembel from source and run it in local mode: one server process, one P
    mise install
    ```
 
-   mise reads `mise.toml` and installs Rust, Node and Python at the pinned versions.
+   mise reads `mise.toml` and installs Rust, Node, Python and the other tools at the pinned versions.
 
 2. Start PostgreSQL.
 
@@ -95,7 +95,9 @@ You build Bembel from source and run it in local mode: one server process, one P
    source .dev/env
    ```
 
-   `deploy/dev/bembel.local.yaml` holds the database settings. A variable `BEMBEL_<SECTION>__<KEY>` goes over the key in the file; see [configuration](/bembel/reference/config/). The CLI reads `BEMBEL_URL`. Git ignores `.dev/`.
+   `deploy/dev/bembel.local.yaml` holds the database settings. A variable `BEMBEL_<SECTION>__<KEY>` goes over the key in the file; see [configuration](/bembel/reference/config/#sources).
+
+   The CLI reads `BEMBEL_URL`. Git ignores `.dev/`.
 
 6. Apply the migrations and check the configuration.
 
@@ -121,7 +123,9 @@ You build Bembel from source and run it in local mode: one server process, one P
    2026-12-07T09:00:00.000000Z  INFO bembel_server::serve: the server listens listen=:8080
    ```
 
-   Each call then gives one log line. Keep this terminal open. Open a second terminal in the repository and run `source .dev/env` and `export PATH="$PWD/target/release:$PATH"` there. `curl http://localhost:8080/readyz` answers `ok`.
+   Each call then gives one log line. Keep this terminal open.
+
+   Open a second terminal in the repository and run `source .dev/env` and `export PATH="$PWD/target/release:$PATH"` there. `curl http://localhost:8080/readyz` answers `ok`.
 
 8. Bootstrap the first admin team. The team `infra` maps to the OIDC group `bembel-admins`.
 
@@ -136,7 +140,7 @@ You build Bembel from source and run it in local mode: one server process, one P
 
    The job writes to the database directly. A second run with the same team does nothing.
 
-9. Log in to the UI. Open `http://localhost:8080`. Bembel sends you to Keycloak. Log in as `admin1` with the password `dev`.
+9. Open `http://localhost:8080` in a browser. Bembel sends you to Keycloak: log in as `admin1` with the password `dev`.
 
     The desk shows the panel **Set up the landscape**, because the landscape has no space yet.
 
@@ -175,7 +179,7 @@ You build Bembel from source and run it in local mode: one server process, one P
 </Steps>
 
 :::tip
-Scripts and CI jobs use a token instead of a login: set `BEMBEL_TOKEN` to a `bmb_*` token. See [tokens](/bembel/design/access/#tokens).
+Scripts and CI jobs use a token instead of a login: set `BEMBEL_TOKEN` to a `bmb_*` token. See [Create tokens](/bembel/how-to/tokens/).
 :::
 
 ## Stop and clean up
@@ -186,7 +190,7 @@ Scripts and CI jobs use a token instead of a login: set `BEMBEL_TOKEN` to a `bmb
 
 Keycloak runs in dev mode and keeps no data. After a restart, run step 4 again and log in again. The test persons have fixed ids in `realm.json`, so Bembel knows them again.
 
-:::note[Next]
+:::tip[Next]
 - [Your first change](/bembel/tutorials/first-change/): create a Network space and join a branch.
-- [Development setup](/bembel/design/operations/#development-setup): the same stack in a kind cluster with `mise run dev:up`.
+- [Development setup](/bembel/how-to/dev-setup/): the same stack in a kind cluster with `mise run dev:up`.
 :::

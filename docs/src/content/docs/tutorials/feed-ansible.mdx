@@ -9,7 +9,7 @@ import { Steps } from '@astrojs/starlight/components';
 
 Bembel holds the intended facts of a host. Ansible reads them through the inventory plugin and sends the observed facts back through a callback plugin. When the two differ, Bembel shows drift.
 
-:::note[What you learn]
+:::tip[What you learn]
 - Add a host kind and one host to a config space.
 - Pin a team query and make a service token for Ansible.
 - Run a playbook with `bembel.core.inventory` and `bembel.core.facts`, then read the drift.
@@ -167,7 +167,9 @@ The host `web-01.example.org` does not exist. The inventory sets `ansible_connec
    [WARNING]: bembel.core.facts: Bembel rejected 2 of 9 items
    ```
 
-   Fact gathering gives the facts. At the end of the play, the callback posts them and the run status with the source `ansible`. Bembel rejects an item for an interface or a field that the space does not have, for example `config/interface.mac` of `eth0`: this space has no interface records. The warning shows only when Bembel rejects items, and the counts depend on your laptop.
+   Fact gathering gives the facts. At the end of the play, the callback posts them and the run status with the source `ansible`.
+
+   Bembel rejects an item for an interface or a field that the space does not have, for example `config/interface.mac` of `eth0`: this space has no interface records. The warning shows only when Bembel rejects items, and the counts depend on your laptop.
 
 9. Read the drift.
 
@@ -197,7 +199,8 @@ bembel tokens revoke --token-id "$TOKEN_ID" -o json | jq .revoked_at
 cd .. && rm -rf lab
 ```
 
-:::note[Next]
+:::tip[Next]
+- [Connect Ansible](/bembel/how-to/ansible/): all options of the plugins and the token for production.
 - Depth: [Ansible integration](/bembel/design/integrations/#ansible), [intended and observed values](/bembel/design/data-model/#intended-and-observed-values).
-- Run the same stack in Kubernetes: [development setup](/bembel/design/operations/#development-setup).
+- Run the same stack in Kubernetes: [development setup](/bembel/how-to/dev-setup/).
 :::
