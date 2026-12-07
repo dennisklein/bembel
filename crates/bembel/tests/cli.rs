@@ -85,8 +85,10 @@ async fn migrate_up_and_status(pool: PgPool) {
     assert_eq!(pending.status.code(), Some(1), "{}", text(&pending.stderr));
     assert!(text(&pending.stdout).contains("pending"));
 
-    let up = bembel(&["migrate", "up", "--config", &config]);
+    let up = bembel(&["migrate", "up", "--wait-db", "10m", "--config", &config]);
     assert!(up.status.success(), "{}", text(&up.stderr));
+    let bad = bembel(&["migrate", "up", "--wait-db", "soon", "--config", &config]);
+    assert_eq!(bad.status.code(), Some(2));
 
     let applied = bembel(&["migrate", "status", "--config", &config]);
     assert!(applied.status.success(), "{}", text(&applied.stderr));

@@ -24,6 +24,7 @@ bembel-store.workspace = true
 anyhow.workspace = true
 chrono.workspace = true
 clap.workspace = true
+humantime.workspace = true
 reqwest.workspace = true
 rust-embed.workspace = true
 serde.workspace = true

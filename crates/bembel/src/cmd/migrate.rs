@@ -1,4 +1,5 @@
-//! `bembel migrate up|status`. See `design/operations#migrations`.
+//! `bembel migrate up|status [--wait-db <duration>]`. See
+//! `design/operations#migrations`.
 
 use std::time::Duration;
 
@@ -6,13 +7,19 @@ use bembel_store::migrate;
 
 use super::{ConfigFile, Failure};
 
-/// The wait for a database that still starts.
-const CONNECT_WAIT: Duration = Duration::from_secs(60);
-
 #[derive(Debug, Clone, clap::Args)]
 pub struct MigrateArgs {
     #[command(flatten)]
     pub file: ConfigFile,
+    /// The wait for a database that still starts, for example `10m`.
+    #[arg(
+        long,
+        global = true,
+        value_name = "DURATION",
+        default_value = "60s",
+        value_parser = humantime::parse_duration
+    )]
+    pub wait_db: Duration,
     #[command(subcommand)]
     pub command: MigrateCommand,
 }
@@ -28,7 +35,7 @@ pub enum MigrateCommand {
 pub async fn run(args: MigrateArgs) -> Result<(), Failure> {
     let config = args.file.load()?;
     let options = bembel_store::pool::connect_options(&config.db).map_err(|e| e.to_string())?;
-    let mut conn = migrate::connect_wait(&options, CONNECT_WAIT)
+    let mut conn = migrate::connect_wait(&options, args.wait_db)
         .await
         .map_err(|e| format!("database: {e}"))?;
     match args.command {

@@ -308,6 +308,7 @@ dependencies = [
  "bembel-testkit",
  "chrono",
  "clap",
+ "humantime",
  "reqwest",
  "rust-embed",
  "serde",
