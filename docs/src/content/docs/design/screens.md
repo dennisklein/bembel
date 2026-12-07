@@ -66,7 +66,7 @@ View types are code in the grammar. The base set ships with the engine. The Phys
 
 Each part of a view type that takes room is a named part. A setting, a style or a slot can address it. Each label has a field, a width and a way to cut.
 
-- In a branch or change set context, named parts carry the marks `added`, `moved`, `removed`, `conflict` against main.
+- In a branch or change set context, named parts carry the marks `added`, `moved`, `changed`, `removed`, `conflict` against main. `changed` marks a changed record that did not move.
 - Holds of other branches and change sets count as taken; holds of the context count as free.
 - A full-depth device shows on both faces.
 
@@ -197,7 +197,7 @@ slot: rack.device-face@1
 in:
   record: device          # read only, the words that the screen uses
   box: {x, y, w, h}       # rectangle of the part
-  state: [added, moved, selected, conflict]
+  state: [added, moved, changed, selected, conflict]
   tokens: theme colours and sizes
 out: SVG fragment inside the box
 limits: {time_per_call: 2ms, time_per_frame: 50ms, memory: 16MiB}
