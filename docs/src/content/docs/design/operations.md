@@ -153,9 +153,12 @@ credentials:
     spaces: [cfg]
 ```
 
-- A declaration names a credential: `credential: git-cluster-state`. `exports.put` and `adapters.put` refuse an unknown name, a host outside `allowed_hosts` and a space outside `spaces`.
+- A declaration names a credential: `credential: git-cluster-state`. `exports.put` refuses an unknown name and a space outside `spaces`.
+- An empty `spaces` list allows the credential in every space.
 - The server never reads a path from a declaration.
-- One outbound HTTP client sends all outbound calls. It resolves the host and checks each address against a deny list: loopback, link-local, the pod and service ranges, the database, and private ranges unless `outbound.allow_private` lists them. It connects to the checked address and follows no redirect.
+- (Later) `exports.put` and `adapters.put` refuse a host outside `allowed_hosts`.
+- (Later) One outbound HTTP client sends all outbound calls. It resolves the host and checks each address against a deny list: loopback, link-local, the pod and service ranges, the database, and private ranges unless `outbound.allow_private` lists them. It connects to the checked address and follows no redirect.
+- The only outbound client of the server calls the OIDC provider. It has a time limit and follows no redirect.
 
 ## Observability
 
@@ -221,7 +224,7 @@ Not in the database: the configuration, the secrets, the export signing key, the
 | UI headers | `Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; font-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin`. The slot (Later) adds `frame-src <slot.origin>`. |
 | Calls | Rate limits per subject; body and time limits; bounded queries and CEL costs. |
 | Data | Database constraints for uniqueness and no overlap. The runtime role has no DDL. Event and audit logs are append-only for it. |
-| Outbound | One outbound client with a deny list, checked addresses and no redirects. Named [credentials](#credentials) only. |
+| Outbound | Named [credentials](#credentials) only. The OIDC client follows no redirect. (Later) One outbound client with a deny list and checked addresses. |
 | Supply chain | `cargo audit` and `cargo deny` in CI; SBOM for the binary and the image; signed images and chart (cosign, keyless). |
 
 ## Development setup
