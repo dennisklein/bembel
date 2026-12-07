@@ -69,7 +69,9 @@ async fn probes() {
 
 #[tokio::test]
 async fn an_operation_runs_through_the_dispatch() {
-    let (status, headers, body) = call(state(), submit(r#"{"commands": []}"#)).await;
+    // A dry run needs no key, so the call reaches the handler.
+    let empty = r#"{"commands": [], "dry_run": true}"#;
+    let (status, headers, body) = call(state(), submit(empty)).await;
     let problem: Problem = serde_json::from_slice(&body).expect("problem");
     // The dispatch adds the call data to the problem of the engine.
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
@@ -99,11 +101,11 @@ async fn bad_input_is_a_problem() {
         (StatusCode::BAD_REQUEST, "request.invalid")
     );
 
-    let (status, ..) = call(state(), submit(r#"{"commands": 7}"#)).await;
+    let (status, ..) = call(state(), submit(r#"{"commands": 7, "dry_run": true}"#)).await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
 
     let bad_path = Request::post("/v1/spaces/NO/branches/main/commands")
-        .body(Body::from("{}"))
+        .body(Body::from(r#"{"commands": [], "dry_run": true}"#))
         .expect("request");
     let (status, ..) = call(state(), bad_path).await;
     assert_eq!(status, StatusCode::NOT_FOUND);

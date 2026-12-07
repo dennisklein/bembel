@@ -50,7 +50,7 @@ expression: document
           {
             "name": "Idempotency-Key",
             "in": "header",
-            "required": false,
+            "required": true,
             "schema": {
               "type": "string",
               "minLength": 8,
@@ -102,7 +102,7 @@ expression: document
           "agent",
           "jwt"
         ],
-        "x-bembel-idempotency": "optional",
+        "x-bembel-idempotency": "required",
         "x-bembel-timeout": 30,
         "x-bembel-clients": [
           "rest",
@@ -774,6 +774,393 @@ expression: document
         "x-bembel-clients": [
           "rest",
           "mcp",
+          "cli",
+          "ui"
+        ]
+      }
+    },
+    "/spaces/{space}/holds": {
+      "post": {
+        "operationId": "holds.create",
+        "tags": [
+          "holds"
+        ],
+        "summary": "Hold a span of a pool for a change set.",
+        "description": "The server chooses the span under the sequence lock of the space. The hold ends at `expires_at`: default now plus 14 days, at most now plus 90 days.",
+        "parameters": [
+          {
+            "name": "space",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,15}$"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HoldCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Hold"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "x-bembel-access": {
+          "any_of": [
+            {
+              "own": "hold"
+            },
+            {
+              "permission": "space.admin",
+              "space": "path"
+            }
+          ]
+        },
+        "x-bembel-agents": false,
+        "x-bembel-auth": [
+          "session",
+          "personal",
+          "service",
+          "agent",
+          "jwt"
+        ],
+        "x-bembel-idempotency": "required",
+        "x-bembel-timeout": 30,
+        "x-bembel-clients": [
+          "rest",
+          "cli",
+          "ui"
+        ]
+      },
+      "get": {
+        "operationId": "holds.list",
+        "tags": [
+          "holds"
+        ],
+        "summary": "List the holds of a space.",
+        "parameters": [
+          {
+            "name": "space",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,15}$"
+            }
+          },
+          {
+            "name": "change_set",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "pattern": "^cs_[0-9A-HJKMNP-TV-Z]{26}$"
+            }
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/HoldState"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "name": "page_size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "uint32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "page_token",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page3"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "x-bembel-access": {
+          "permission": "space.read",
+          "space": "path"
+        },
+        "x-bembel-agents": true,
+        "x-bembel-auth": [
+          "session",
+          "personal",
+          "service",
+          "agent",
+          "jwt"
+        ],
+        "x-bembel-idempotency": "none",
+        "x-bembel-timeout": 30,
+        "x-bembel-clients": [
+          "rest",
+          "cli",
+          "ui"
+        ]
+      }
+    },
+    "/spaces/{space}/holds/{hold}/extend": {
+      "post": {
+        "operationId": "holds.extend",
+        "tags": [
+          "holds"
+        ],
+        "summary": "Give a change set hold a new end time.",
+        "parameters": [
+          {
+            "name": "space",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,15}$"
+            }
+          },
+          {
+            "name": "hold",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^hold_[0-9A-HJKMNP-TV-Z]{26}$"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HoldExtend"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Hold"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "x-bembel-access": {
+          "any_of": [
+            {
+              "own": "hold"
+            },
+            {
+              "permission": "space.admin",
+              "space": "path"
+            }
+          ]
+        },
+        "x-bembel-agents": false,
+        "x-bembel-auth": [
+          "session",
+          "personal",
+          "service",
+          "agent",
+          "jwt"
+        ],
+        "x-bembel-idempotency": "required",
+        "x-bembel-timeout": 30,
+        "x-bembel-clients": [
+          "rest",
+          "cli",
+          "ui"
+        ]
+      }
+    },
+    "/spaces/{space}/holds/{hold}/release": {
+      "post": {
+        "operationId": "holds.release",
+        "tags": [
+          "holds"
+        ],
+        "summary": "End a change set hold before its time.",
+        "parameters": [
+          {
+            "name": "space",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,15}$"
+            }
+          },
+          {
+            "name": "hold",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^hold_[0-9A-HJKMNP-TV-Z]{26}$"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Hold"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "x-bembel-access": {
+          "any_of": [
+            {
+              "own": "hold"
+            },
+            {
+              "permission": "space.admin",
+              "space": "path"
+            }
+          ]
+        },
+        "x-bembel-agents": false,
+        "x-bembel-auth": [
+          "session",
+          "personal",
+          "service",
+          "agent",
+          "jwt"
+        ],
+        "x-bembel-idempotency": "required",
+        "x-bembel-timeout": 30,
+        "x-bembel-clients": [
+          "rest",
           "cli",
           "ui"
         ]
@@ -2106,7 +2493,7 @@ expression: document
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Page3"
+                  "$ref": "#/components/schemas/Page4"
                 }
               }
             }
@@ -2150,7 +2537,7 @@ expression: document
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Page4"
+                  "$ref": "#/components/schemas/Page5"
                 }
               }
             }
@@ -5043,6 +5430,181 @@ expression: document
         },
         "description": "The query of `grants.list`."
       },
+      "Hold": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^hold_[0-9A-HJKMNP-TV-Z]{26}$"
+          },
+          "space": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{0,15}$"
+          },
+          "pool": {
+            "type": "string",
+            "description": "`thing#name`."
+          },
+          "span": {
+            "description": "The span, in the form of the pool."
+          },
+          "change_set": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^cs_[0-9A-HJKMNP-TV-Z]{26}$"
+          },
+          "branch": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^br_[0-9A-HJKMNP-TV-Z]{26}$"
+          },
+          "expires_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "`None` for a branch hold."
+          },
+          "state": {
+            "$ref": "#/components/schemas/HoldState"
+          }
+        },
+        "required": [
+          "id",
+          "space",
+          "pool",
+          "span",
+          "state"
+        ],
+        "description": "A span of a pool on main that an open branch or a change set takes."
+      },
+      "HoldCreate": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "pool": {
+            "type": "string",
+            "pattern": "^[^#]+(#[a-z][a-z0-9-]{0,47})?$",
+            "description": "`thing#name` of the pool. The thing is a thing id."
+          },
+          "size": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PoolSize"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "span": {
+            "description": "The exact span, in the form of the pool."
+          },
+          "change_set": {
+            "type": "string",
+            "pattern": "^cs_[0-9A-HJKMNP-TV-Z]{26}$"
+          },
+          "expires_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Default: now plus 14 days. At most now plus 90 days."
+          }
+        },
+        "required": [
+          "pool",
+          "change_set"
+        ],
+        "description": "The body of `holds.create`: a span of a pool for a change set."
+      },
+      "HoldExtend": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "expires_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "At most now plus 90 days."
+          }
+        },
+        "required": [
+          "expires_at"
+        ],
+        "description": "The body of `holds.extend`."
+      },
+      "HoldPath": {
+        "type": "object",
+        "properties": {
+          "space": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{0,15}$"
+          },
+          "hold": {
+            "type": "string",
+            "pattern": "^hold_[0-9A-HJKMNP-TV-Z]{26}$"
+          }
+        },
+        "required": [
+          "space",
+          "hold"
+        ],
+        "description": "The path of an operation of one hold."
+      },
+      "HoldState": {
+        "type": "string",
+        "enum": [
+          "active",
+          "converted",
+          "released",
+          "expired"
+        ],
+        "description": "The state of a hold."
+      },
+      "HoldsQuery": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "change_set": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^cs_[0-9A-HJKMNP-TV-Z]{26}$"
+          },
+          "state": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HoldState"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "page_size": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "uint32",
+            "minimum": 0
+          },
+          "page_token": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "description": "The query of `holds.list`."
+      },
       "JoinPolicy": {
         "type": "string",
         "enum": [
@@ -5421,7 +5983,7 @@ expression: document
           "items": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/AuditRow"
+              "$ref": "#/components/schemas/Hold"
             }
           },
           "next_page_token": {
@@ -5447,6 +6009,37 @@ expression: document
         "description": "One page of a list. Only `next_page_token: null` ends the list."
       },
       "Page4": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AuditRow"
+            }
+          },
+          "next_page_token": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "count": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "uint64",
+            "minimum": 0,
+            "description": "The total, when the call asks for `count`."
+          }
+        },
+        "required": [
+          "items",
+          "next_page_token"
+        ],
+        "description": "One page of a list. Only `next_page_token: null` ends the list."
+      },
+      "Page5": {
         "type": "object",
         "properties": {
           "items": {

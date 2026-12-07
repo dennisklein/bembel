@@ -378,6 +378,146 @@ Options:
 
 Operation declarations.check: POST /v1/declarations/check
 
+$ bembel holds --help
+Call the holds operations.
+
+Usage: bembel holds <COMMAND>
+
+Commands:
+  create   Hold a span of a pool for a change set.
+  list     List the holds of a space.
+  extend   Give a change set hold a new end time.
+  release  End a change set hold before its time.
+  help     Print this message or the help of the given subcommand(s)
+
+Options:
+  -h, --help  Print help
+
+$ bembel holds create --help
+Hold a span of a pool for a change set.
+
+The server chooses the span under the sequence lock of the space. The hold ends at `expires_at`: default now plus 14 days, at most now plus 90 days.
+
+Usage: bembel holds create [OPTIONS] --space <SPACE>
+
+Options:
+      --space <SPACE>
+          The space in the path.
+
+      --idempotency-key <IDEMPOTENCY_KEY>
+          The idempotency key: 8 to 255 characters. A retry with the same key and input gives the first answer. When it is missing, a new key is made.
+
+      --pool <POOL>
+          `thing#name` of the pool. The thing is a thing id.
+
+      --size <JSON>
+          (JSON)
+
+      --span <JSON>
+          The exact span, in the form of the pool. (JSON)
+
+      --change-set <CHANGE_SET>
+          
+
+      --expires-at <EXPIRES_AT>
+          Default: now plus 14 days. At most now plus 90 days.
+
+      --json <JSON>
+          The full request body as JSON text. Flags go over it.
+
+      --file <PATH>
+          A file with the full request body (JSON). Flags go over it.
+
+  -o, --output <FORM>
+          The output form. Default: table on a terminal, else json.
+          
+          [possible values: table, json, yaml]
+
+      --url <URL>
+          The base URL of the server, for example https://bembel.example.org.
+          
+          [env: BEMBEL_URL]
+
+      --token <TOKEN>
+          A bmb_* token.
+          
+          [env: BEMBEL_TOKEN]
+
+  -h, --help
+          Print help (see a summary with '-h')
+
+Operation holds.create: POST /v1/spaces/{space}/holds
+
+$ bembel holds list --help
+List the holds of a space.
+
+Usage: bembel holds list [OPTIONS] --space <SPACE>
+
+Options:
+      --space <SPACE>            The space in the path.
+      --change-set <CHANGE_SET>  
+      --state <VALUE>            [possible values: active, converted, released, expired]
+      --page-size <NUMBER>       
+      --page-token <PAGE_TOKEN>  
+  -o, --output <FORM>            The output form. Default: table on a terminal, else json. [possible values: table, json, yaml]
+      --url <URL>                The base URL of the server, for example https://bembel.example.org. [env: BEMBEL_URL]
+      --token <TOKEN>            A bmb_* token. [env: BEMBEL_TOKEN]
+  -h, --help                     Print help
+
+Operation holds.list: GET /v1/spaces/{space}/holds
+
+$ bembel holds extend --help
+Give a change set hold a new end time.
+
+Usage: bembel holds extend [OPTIONS] --space <SPACE> --hold <HOLD>
+
+Options:
+      --space <SPACE>
+          The space in the path.
+      --hold <HOLD>
+          The hold in the path.
+      --idempotency-key <IDEMPOTENCY_KEY>
+          The idempotency key: 8 to 255 characters. A retry with the same key and input gives the first answer. When it is missing, a new key is made.
+      --expires-at <EXPIRES_AT>
+          At most now plus 90 days.
+      --json <JSON>
+          The full request body as JSON text. Flags go over it.
+      --file <PATH>
+          A file with the full request body (JSON). Flags go over it.
+  -o, --output <FORM>
+          The output form. Default: table on a terminal, else json. [possible values: table, json, yaml]
+      --url <URL>
+          The base URL of the server, for example https://bembel.example.org. [env: BEMBEL_URL]
+      --token <TOKEN>
+          A bmb_* token. [env: BEMBEL_TOKEN]
+  -h, --help
+          Print help
+
+Operation holds.extend: POST /v1/spaces/{space}/holds/{hold}/extend
+
+$ bembel holds release --help
+End a change set hold before its time.
+
+Usage: bembel holds release [OPTIONS] --space <SPACE> --hold <HOLD>
+
+Options:
+      --space <SPACE>
+          The space in the path.
+      --hold <HOLD>
+          The hold in the path.
+      --idempotency-key <IDEMPOTENCY_KEY>
+          The idempotency key: 8 to 255 characters. A retry with the same key and input gives the first answer. When it is missing, a new key is made.
+  -o, --output <FORM>
+          The output form. Default: table on a terminal, else json. [possible values: table, json, yaml]
+      --url <URL>
+          The base URL of the server, for example https://bembel.example.org. [env: BEMBEL_URL]
+      --token <TOKEN>
+          A bmb_* token. [env: BEMBEL_TOKEN]
+  -h, --help
+          Print help
+
+Operation holds.release: POST /v1/spaces/{space}/holds/{hold}/release
+
 $ bembel operations --help
 Call the operations operations.
 

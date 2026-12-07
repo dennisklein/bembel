@@ -14,8 +14,8 @@ pub fn operations() -> Vec<Operation> {
             path: Some(schema_of::<BranchPath>),
             body: Body::Json(schema_of::<CommandBatch>),
             headers: &[Header::IdempotencyKey],
-            // `dry_run` needs no key; the handler checks it.
-            idempotency: Idempotency::Optional,
+            // A call with `dry_run` needs no key.
+            idempotency: Idempotency::Required,
             clients: Client::ALL,
             summary: "Run a batch of commands on a branch.",
             description: "All commands commit, or none. The answer holds the events and the \
