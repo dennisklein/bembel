@@ -150,3 +150,26 @@ async fn the_ui_paths_answer_without_ui_files() {
     let (status, ..) = call(state(), get("/assets/app.js")).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
 }
+
+#[tokio::test]
+async fn answers_have_the_security_headers() {
+    // The UI: no frames (no clickjacking), no inline script, no sniffing.
+    for path in ["/", "/spaces/cfg", "/assets/app.js"] {
+        let (_, headers, _) = call(state(), get(path)).await;
+        let csp = headers["content-security-policy"].to_str().expect("text");
+        assert_eq!(
+            csp,
+            "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; \
+             connect-src 'self'; font-src 'self'; frame-ancestors 'none'; base-uri 'none'; \
+             form-action 'self'",
+            "{path}"
+        );
+        assert_eq!(headers["x-content-type-options"], "nosniff", "{path}");
+        assert_eq!(headers["referrer-policy"], "same-origin", "{path}");
+    }
+    // The API and the probes: no sniffing.
+    for path in ["/livez", "/v1/nothing"] {
+        let (_, headers, _) = call(state(), get(path)).await;
+        assert_eq!(headers["x-content-type-options"], "nosniff", "{path}");
+    }
+}

@@ -33,13 +33,42 @@ impl UiFiles for NoUi {
     }
 }
 
+/// The `Content-Security-Policy` of the UI. See
+/// `design/operations#security-hardening`.
+pub const CSP: &str = "default-src 'none'; script-src 'self'; style-src 'self'; \
+img-src 'self' data:; connect-src 'self'; font-src 'self'; frame-ancestors 'none'; \
+base-uri 'none'; form-action 'self'";
+
+/// Sets the security headers of a UI answer: the CSP (no frames, so no
+/// clickjacking), `nosniff` and the referrer policy.
+fn harden(mut response: Response) -> Response {
+    let headers = response.headers_mut();
+    headers.insert(
+        header::CONTENT_SECURITY_POLICY,
+        HeaderValue::from_static(CSP),
+    );
+    headers.insert(
+        header::X_CONTENT_TYPE_OPTIONS,
+        HeaderValue::from_static("nosniff"),
+    );
+    headers.insert(
+        header::REFERRER_POLICY,
+        HeaderValue::from_static("same-origin"),
+    );
+    response
+}
+
 const NO_UI: &str = "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">\
 <title>Bembel</title></head><body><p>This build holds no UI files. \
 The API is at <code>/v1</code>.</p></body></html>";
 
 /// Serves a UI file. A path that is no file gives `index.html`: the UI
-/// routes in the browser.
+/// routes in the browser. Each answer has the security headers.
 pub async fn serve(State(state): State<AppState>, uri: Uri) -> Response {
+    harden(file_response(&state, &uri))
+}
+
+fn file_response(state: &AppState, uri: &Uri) -> Response {
     let path = uri.path().trim_start_matches('/');
     let is_asset = path.starts_with("assets/");
     let file = state.ui.get(path).filter(|_| !path.is_empty()).or_else(|| {
