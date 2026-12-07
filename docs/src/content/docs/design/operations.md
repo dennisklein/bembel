@@ -26,7 +26,7 @@ The binary is built with Rust stable (edition 2024). TLS uses `rustls`; the bina
 | Ingress (optional) | TLS at the ingress. A Gateway API route is an alternative. |
 | `Cluster` `bembel-db` | CloudNativePG, 3 instances, one synchronous replica. Annotation `helm.sh/resource-policy: keep`. |
 | `ObjectStore`, `ScheduledBackup` | Backups with the barman-cloud plugin. The `ObjectStore` has `helm.sh/resource-policy: keep`. |
-| Init container `migrate` | `bembel config check --offline`, then `bembel migrate up --wait-db 10m`, before the server starts. |
+| Init containers `config-check` and `migrate` | `bembel config check --offline`, then `bembel migrate up --wait-db 10m`, before the server starts. |
 | PodDisruptionBudget | `minAvailable: 1` (2 replicas) or `replicas - 1`. |
 | NetworkPolicy | Ingress from the ingress controller and Prometheus only. Egress to DNS, the database, the OIDC provider, and the hosts of the named credentials. |
 | ServiceAccount | No Kubernetes API rights; `automountServiceAccountToken: false`. |
