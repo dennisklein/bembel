@@ -95,6 +95,289 @@ Options:
 
 Operation events.list: GET /v1/spaces/{space}/events
 
+$ bembel words --help
+Call the words operations.
+
+Usage: bembel words <COMMAND>
+
+Commands:
+  list    List the words of a space.
+  get     Get one word of a space.
+  use     Get the use counts of a word in main.
+  schema  Get the JSON Schema of the records of a space.
+  search  Find words in front doors and readable spaces.
+  help    Print this message or the help of the given subcommand(s)
+
+Options:
+  -h, --help  Print help
+
+$ bembel words list --help
+List the words of a space.
+
+The words as a context sees them, in name order. Filter by type, state and the front door.
+
+Usage: bembel words list [OPTIONS] --space <SPACE>
+
+Options:
+      --space <SPACE>
+          The space in the path.
+
+      --context <CONTEXT>
+          Default `main`.
+
+      --type <VALUE>
+          [possible values: kind, aspect, list, rule, profile, template]
+
+      --state <VALUE>
+          [possible values: draft, active, deprecated, retired]
+
+      --published [<BOOL>]
+          [possible values: true, false]
+
+      --page-size <NUMBER>
+          
+
+      --page-token <PAGE_TOKEN>
+          
+
+  -o, --output <FORM>
+          The output form. Default: table on a terminal, else json.
+          
+          [possible values: table, json, yaml]
+
+      --url <URL>
+          The base URL of the server, for example https://bembel.example.org.
+          
+          [env: BEMBEL_URL]
+
+      --token <TOKEN>
+          A bmb_* token.
+          
+          [env: BEMBEL_TOKEN]
+
+  -h, --help
+          Print help (see a summary with '-h')
+
+Operation words.list: GET /v1/spaces/{space}/words
+
+$ bembel words get --help
+Get one word of a space.
+
+The declaration with its release, revision and state. `release` gives an earlier release of main.
+
+Usage: bembel words get [OPTIONS] --space <SPACE> --team <TEAM> --name <NAME>
+
+Options:
+      --space <SPACE>
+          The space in the path.
+
+      --team <TEAM>
+          The team part of the word name.
+
+      --name <NAME>
+          The name part of the word name.
+
+      --release <NUMBER>
+          A joined release of main. Default: the release of the context.
+
+      --context <CONTEXT>
+          Default `main`.
+
+  -o, --output <FORM>
+          The output form. Default: table on a terminal, else json.
+          
+          [possible values: table, json, yaml]
+
+      --url <URL>
+          The base URL of the server, for example https://bembel.example.org.
+          
+          [env: BEMBEL_URL]
+
+      --token <TOKEN>
+          A bmb_* token.
+          
+          [env: BEMBEL_TOKEN]
+
+  -h, --help
+          Print help (see a summary with '-h')
+
+Operation words.get: GET /v1/spaces/{space}/words/{team}/{name}
+
+$ bembel words use --help
+Get the use counts of a word in main.
+
+Records, fill rates, the last value, and the rules and screens that use the word.
+
+Usage: bembel words use [OPTIONS] --space <SPACE> --team <TEAM> --name <NAME>
+
+Options:
+      --space <SPACE>
+          The space in the path.
+
+      --team <TEAM>
+          The team part of the word name.
+
+      --name <NAME>
+          The name part of the word name.
+
+  -o, --output <FORM>
+          The output form. Default: table on a terminal, else json.
+          
+          [possible values: table, json, yaml]
+
+      --url <URL>
+          The base URL of the server, for example https://bembel.example.org.
+          
+          [env: BEMBEL_URL]
+
+      --token <TOKEN>
+          A bmb_* token.
+          
+          [env: BEMBEL_TOKEN]
+
+  -h, --help
+          Print help (see a summary with '-h')
+
+Operation words.use: GET /v1/spaces/{space}/words/{team}/{name}/use
+
+$ bembel words schema --help
+Get the JSON Schema of the records of a space.
+
+JSON Schema 2020-12 with one definition per kind and list. The `ETag` is the words version and the last word `seq` of the branch; `If-None-Match` with it gives `304`.
+
+Usage: bembel words schema [OPTIONS] --space <SPACE>
+
+Options:
+      --space <SPACE>
+          The space in the path.
+
+      --context <CONTEXT>
+          Default `main`.
+
+      --if-none-match <IF_NONE_MATCH>
+          The ETag that the client has.
+
+  -o, --output <FORM>
+          The output form. Default: table on a terminal, else json.
+          
+          [possible values: table, json, yaml]
+
+      --url <URL>
+          The base URL of the server, for example https://bembel.example.org.
+          
+          [env: BEMBEL_URL]
+
+      --token <TOKEN>
+          A bmb_* token.
+          
+          [env: BEMBEL_TOKEN]
+
+  -h, --help
+          Print help (see a summary with '-h')
+
+Operation words.schema: GET /v1/spaces/{space}/schema
+
+$ bembel words search --help
+Find words in front doors and readable spaces.
+
+Matches names, descriptions, fields, labels and list values. A space that the caller cannot read gives only its published words. Each hit has the pin that another space uses.
+
+Usage: bembel words search [OPTIONS]
+
+Options:
+      --q <Q>
+          Text to find in names, descriptions, fields, labels and list values.
+
+      --spaces <VALUE>
+          Only these spaces. Default: all spaces. Separate values with commas.
+
+      --types <VALUE>
+          Only these word types. Default: all types. Separate values with commas.
+
+      --limit <NUMBER>
+          The most hits. Default 50, at most 200.
+
+      --json <JSON>
+          The full request body as JSON text. Flags go over it.
+
+      --file <PATH>
+          A file with the full request body (JSON). Flags go over it.
+
+  -o, --output <FORM>
+          The output form. Default: table on a terminal, else json.
+          
+          [possible values: table, json, yaml]
+
+      --url <URL>
+          The base URL of the server, for example https://bembel.example.org.
+          
+          [env: BEMBEL_URL]
+
+      --token <TOKEN>
+          A bmb_* token.
+          
+          [env: BEMBEL_TOKEN]
+
+  -h, --help
+          Print help (see a summary with '-h')
+
+Operation words.search: POST /v1/words/search
+
+$ bembel declarations --help
+Call the declarations operations.
+
+Usage: bembel declarations <COMMAND>
+
+Commands:
+  check  Check a word declaration without a write.
+  help   Print this message or the help of the given subcommand(s)
+
+Options:
+  -h, --help  Print help
+
+$ bembel declarations check --help
+Check a word declaration without a write.
+
+Checks shape, limits, references and CEL as `word.put` does. The answer lists each error with a JSON pointer and gives the static CEL cost.
+
+Usage: bembel declarations check [OPTIONS]
+
+Options:
+      --space <SPACE>
+          The space whose words the declaration sees.
+
+      --declaration <JSON>
+          A word declaration. (JSON)
+
+      --context <CONTEXT>
+          Default `main`.
+
+      --json <JSON>
+          The full request body as JSON text. Flags go over it.
+
+      --file <PATH>
+          A file with the full request body (JSON). Flags go over it.
+
+  -o, --output <FORM>
+          The output form. Default: table on a terminal, else json.
+          
+          [possible values: table, json, yaml]
+
+      --url <URL>
+          The base URL of the server, for example https://bembel.example.org.
+          
+          [env: BEMBEL_URL]
+
+      --token <TOKEN>
+          A bmb_* token.
+          
+          [env: BEMBEL_TOKEN]
+
+  -h, --help
+          Print help (see a summary with '-h')
+
+Operation declarations.check: POST /v1/declarations/check
+
 $ bembel operations --help
 Call the operations operations.
 
@@ -177,3 +460,145 @@ Options:
           Print help (see a summary with '-h')
 
 Operation openapi.get: GET /v1/openapi.json
+
+$ bembel spaces --help
+Call the spaces operations.
+
+Usage: bembel spaces <COMMAND>
+
+Commands:
+  list    List the spaces that the caller can read.
+  get     Get one space.
+  create  Create a space with the words of its packs.
+  update  Change the title or the settings of a space.
+  help    Print this message or the help of the given subcommand(s)
+
+Options:
+  -h, --help  Print help
+
+$ bembel spaces list --help
+List the spaces that the caller can read.
+
+Usage: bembel spaces list [OPTIONS]
+
+Options:
+  -o, --output <FORM>  The output form. Default: table on a terminal, else json. [possible values: table, json, yaml]
+      --url <URL>      The base URL of the server, for example https://bembel.example.org. [env: BEMBEL_URL]
+      --token <TOKEN>  A bmb_* token. [env: BEMBEL_TOKEN]
+  -h, --help           Print help
+
+Operation spaces.list: GET /v1/spaces
+
+$ bembel spaces get --help
+Get one space.
+
+Usage: bembel spaces get [OPTIONS] --space <SPACE>
+
+Options:
+      --space <SPACE>  The space in the path.
+  -o, --output <FORM>  The output form. Default: table on a terminal, else json. [possible values: table, json, yaml]
+      --url <URL>      The base URL of the server, for example https://bembel.example.org. [env: BEMBEL_URL]
+      --token <TOKEN>  A bmb_* token. [env: BEMBEL_TOKEN]
+  -h, --help           Print help
+
+Operation spaces.get: GET /v1/spaces/{space}
+
+$ bembel spaces create --help
+Create a space with the words of its packs.
+
+The space gets its main branch, the role `owner` for its owner team, and the words of each pack, published.
+
+Usage: bembel spaces create [OPTIONS]
+
+Options:
+      --idempotency-key <IDEMPOTENCY_KEY>
+          The idempotency key: 8 to 255 characters. A retry with the same key and input gives the first answer. When it is missing, a new key is made.
+
+      --name <NAME>
+          
+
+      --title <TITLE>
+          
+
+      --kind <VALUE>
+          `native` or `foreign`. Default `native`.
+          
+          [possible values: native, foreign, system]
+
+      --owner-team <OWNER_TEAM>
+          The handle of the team that owns the space.
+
+      --packs <VALUE>
+          Packs whose words the space gets, for example `network`. Separate values with commas.
+
+      --json <JSON>
+          The full request body as JSON text. Flags go over it.
+
+      --file <PATH>
+          A file with the full request body (JSON). Flags go over it.
+
+  -o, --output <FORM>
+          The output form. Default: table on a terminal, else json.
+          
+          [possible values: table, json, yaml]
+
+      --url <URL>
+          The base URL of the server, for example https://bembel.example.org.
+          
+          [env: BEMBEL_URL]
+
+      --token <TOKEN>
+          A bmb_* token.
+          
+          [env: BEMBEL_TOKEN]
+
+  -h, --help
+          Print help (see a summary with '-h')
+
+Operation spaces.create: POST /v1/spaces
+
+$ bembel spaces update --help
+Change the title or the settings of a space.
+
+Each member of `settings` replaces the member of that name. Words that the settings name must be in main.
+
+Usage: bembel spaces update [OPTIONS] --space <SPACE>
+
+Options:
+      --space <SPACE>
+          The space in the path.
+
+      --idempotency-key <IDEMPOTENCY_KEY>
+          The idempotency key: 8 to 255 characters. A retry with the same key and input gives the first answer. When it is missing, a new key is made.
+
+      --title <TITLE>
+          
+
+      --settings <JSON>
+          Members of the settings to replace: `join_policy`, `direct_main`, `profile_gates`, `languages`. Other members stay. (JSON)
+
+      --json <JSON>
+          The full request body as JSON text. Flags go over it.
+
+      --file <PATH>
+          A file with the full request body (JSON). Flags go over it.
+
+  -o, --output <FORM>
+          The output form. Default: table on a terminal, else json.
+          
+          [possible values: table, json, yaml]
+
+      --url <URL>
+          The base URL of the server, for example https://bembel.example.org.
+          
+          [env: BEMBEL_URL]
+
+      --token <TOKEN>
+          A bmb_* token.
+          
+          [env: BEMBEL_TOKEN]
+
+  -h, --help
+          Print help (see a summary with '-h')
+
+Operation spaces.update: PATCH /v1/spaces/{space}

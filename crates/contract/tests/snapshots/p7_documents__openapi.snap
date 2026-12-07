@@ -226,6 +226,559 @@ expression: document
         ]
       }
     },
+    "/spaces/{space}/words": {
+      "get": {
+        "operationId": "words.list",
+        "tags": [
+          "words"
+        ],
+        "summary": "List the words of a space.",
+        "description": "The words as a context sees them, in name order. Filter by type, state and the front door.",
+        "parameters": [
+          {
+            "name": "space",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,15}$"
+            }
+          },
+          {
+            "name": "context",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "pattern": "^(main|branch:br_[0-9A-HJKMNP-TV-Z]{26}|changeset:cs_[0-9A-HJKMNP-TV-Z]{26})$",
+              "description": "Default `main`."
+            },
+            "description": "Default `main`."
+          },
+          {
+            "name": "type",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/WordType"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/WordState"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "name": "published",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "page_size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "uint32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "page_token",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "x-bembel-access": {
+          "permission": "space.read",
+          "space": "path"
+        },
+        "x-bembel-agents": true,
+        "x-bembel-auth": [
+          "session",
+          "personal",
+          "service",
+          "agent",
+          "jwt"
+        ],
+        "x-bembel-idempotency": "none",
+        "x-bembel-timeout": 30,
+        "x-bembel-clients": [
+          "rest",
+          "cli",
+          "ui"
+        ]
+      }
+    },
+    "/spaces/{space}/words/{team}/{name}": {
+      "get": {
+        "operationId": "words.get",
+        "tags": [
+          "words"
+        ],
+        "summary": "Get one word of a space.",
+        "description": "The declaration with its release, revision and state. `release` gives an earlier release of main.",
+        "parameters": [
+          {
+            "name": "space",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,15}$"
+            }
+          },
+          {
+            "name": "team",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "The team part of the word name."
+            },
+            "description": "The team part of the word name."
+          },
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "The name part of the word name."
+            },
+            "description": "The name part of the word name."
+          },
+          {
+            "name": "release",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "uint32",
+              "minimum": 0,
+              "description": "A joined release of main. Default: the release of the context."
+            },
+            "description": "A joined release of main. Default: the release of the context."
+          },
+          {
+            "name": "context",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "pattern": "^(main|branch:br_[0-9A-HJKMNP-TV-Z]{26}|changeset:cs_[0-9A-HJKMNP-TV-Z]{26})$",
+              "description": "Default `main`."
+            },
+            "description": "Default `main`."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Word"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "x-bembel-access": {
+          "permission": "space.read",
+          "space": "path"
+        },
+        "x-bembel-agents": true,
+        "x-bembel-auth": [
+          "session",
+          "personal",
+          "service",
+          "agent",
+          "jwt"
+        ],
+        "x-bembel-idempotency": "none",
+        "x-bembel-timeout": 30,
+        "x-bembel-clients": [
+          "rest",
+          "mcp",
+          "cli",
+          "ui"
+        ]
+      }
+    },
+    "/spaces/{space}/words/{team}/{name}/use": {
+      "get": {
+        "operationId": "words.use",
+        "tags": [
+          "words"
+        ],
+        "summary": "Get the use counts of a word in main.",
+        "description": "Records, fill rates, the last value, and the rules and screens that use the word.",
+        "parameters": [
+          {
+            "name": "space",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,15}$"
+            }
+          },
+          {
+            "name": "team",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "The team part of the word name."
+            },
+            "description": "The team part of the word name."
+          },
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "The name part of the word name."
+            },
+            "description": "The name part of the word name."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WordUse"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "x-bembel-access": {
+          "permission": "space.read",
+          "space": "path"
+        },
+        "x-bembel-agents": true,
+        "x-bembel-auth": [
+          "session",
+          "personal",
+          "service",
+          "agent",
+          "jwt"
+        ],
+        "x-bembel-idempotency": "none",
+        "x-bembel-timeout": 30,
+        "x-bembel-clients": [
+          "rest",
+          "mcp",
+          "cli",
+          "ui"
+        ]
+      }
+    },
+    "/spaces/{space}/schema": {
+      "get": {
+        "operationId": "words.schema",
+        "tags": [
+          "words"
+        ],
+        "summary": "Get the JSON Schema of the records of a space.",
+        "description": "JSON Schema 2020-12 with one definition per kind and list. The `ETag` is the words version and the last word `seq` of the branch; `If-None-Match` with it gives `304`.",
+        "parameters": [
+          {
+            "name": "space",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,15}$"
+            }
+          },
+          {
+            "name": "context",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "pattern": "^(main|branch:br_[0-9A-HJKMNP-TV-Z]{26}|changeset:cs_[0-9A-HJKMNP-TV-Z]{26})$",
+              "description": "Default `main`."
+            },
+            "description": "Default `main`."
+          },
+          {
+            "name": "If-None-Match",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": true
+              }
+            }
+          },
+          "304": {
+            "description": "Not Modified"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "x-bembel-access": {
+          "permission": "space.read",
+          "space": "path"
+        },
+        "x-bembel-agents": true,
+        "x-bembel-auth": [
+          "session",
+          "personal",
+          "service",
+          "agent",
+          "jwt"
+        ],
+        "x-bembel-idempotency": "none",
+        "x-bembel-timeout": 30,
+        "x-bembel-clients": [
+          "rest",
+          "cli",
+          "ui"
+        ]
+      }
+    },
+    "/words/search": {
+      "post": {
+        "operationId": "words.search",
+        "tags": [
+          "words"
+        ],
+        "summary": "Find words in front doors and readable spaces.",
+        "description": "Matches names, descriptions, fields, labels and list values. A space that the caller cannot read gives only its published words. Each hit has the pin that another space uses.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WordSearch"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page2"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "x-bembel-access": {
+          "permission": "space.read",
+          "filter": true
+        },
+        "x-bembel-agents": true,
+        "x-bembel-auth": [
+          "session",
+          "personal",
+          "service",
+          "agent",
+          "jwt"
+        ],
+        "x-bembel-idempotency": "none",
+        "x-bembel-timeout": 30,
+        "x-bembel-clients": [
+          "rest",
+          "mcp",
+          "cli",
+          "ui"
+        ]
+      }
+    },
+    "/declarations/check": {
+      "post": {
+        "operationId": "declarations.check",
+        "tags": [
+          "declarations"
+        ],
+        "summary": "Check a word declaration without a write.",
+        "description": "Checks shape, limits, references and CEL as `word.put` does. The answer lists each error with a JSON pointer and gives the static CEL cost.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeclarationCheck"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeclarationReport"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "x-bembel-access": {
+          "permission": "space.read",
+          "space": {
+            "body": "/space"
+          }
+        },
+        "x-bembel-agents": true,
+        "x-bembel-auth": [
+          "session",
+          "personal",
+          "service",
+          "agent",
+          "jwt"
+        ],
+        "x-bembel-idempotency": "none",
+        "x-bembel-timeout": 30,
+        "x-bembel-clients": [
+          "rest",
+          "mcp",
+          "cli",
+          "ui"
+        ]
+      }
+    },
     "/operations/{op}": {
       "get": {
         "operationId": "operations.get",
@@ -336,6 +889,272 @@ expression: document
         "x-bembel-clients": [
           "rest",
           "cli"
+        ]
+      }
+    },
+    "/spaces": {
+      "get": {
+        "operationId": "spaces.list",
+        "tags": [
+          "spaces"
+        ],
+        "summary": "List the spaces that the caller can read.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page3"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "x-bembel-access": {
+          "permission": "space.read",
+          "filter": true
+        },
+        "x-bembel-agents": true,
+        "x-bembel-auth": [
+          "session",
+          "personal",
+          "service",
+          "agent",
+          "jwt"
+        ],
+        "x-bembel-idempotency": "none",
+        "x-bembel-timeout": 30,
+        "x-bembel-clients": [
+          "rest",
+          "cli",
+          "ui"
+        ]
+      },
+      "post": {
+        "operationId": "spaces.create",
+        "tags": [
+          "spaces"
+        ],
+        "summary": "Create a space with the words of its packs.",
+        "description": "The space gets its main branch, the role `owner` for its owner team, and the words of each pack, published.",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SpaceCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Space"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "x-bembel-access": {
+          "permission": "landscape.admin",
+          "space": "landscape"
+        },
+        "x-bembel-agents": false,
+        "x-bembel-auth": [
+          "session",
+          "personal",
+          "service",
+          "agent",
+          "jwt"
+        ],
+        "x-bembel-idempotency": "required",
+        "x-bembel-timeout": 30,
+        "x-bembel-clients": [
+          "rest",
+          "cli",
+          "ui"
+        ]
+      }
+    },
+    "/spaces/{space}": {
+      "get": {
+        "operationId": "spaces.get",
+        "tags": [
+          "spaces"
+        ],
+        "summary": "Get one space.",
+        "parameters": [
+          {
+            "name": "space",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,15}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Space"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "x-bembel-access": {
+          "permission": "space.read",
+          "space": "path"
+        },
+        "x-bembel-agents": true,
+        "x-bembel-auth": [
+          "session",
+          "personal",
+          "service",
+          "agent",
+          "jwt"
+        ],
+        "x-bembel-idempotency": "none",
+        "x-bembel-timeout": 30,
+        "x-bembel-clients": [
+          "rest",
+          "cli",
+          "ui"
+        ]
+      },
+      "patch": {
+        "operationId": "spaces.update",
+        "tags": [
+          "spaces"
+        ],
+        "summary": "Change the title or the settings of a space.",
+        "description": "Each member of `settings` replaces the member of that name. Words that the settings name must be in main.",
+        "parameters": [
+          {
+            "name": "space",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,15}$"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SpaceUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Space"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "x-bembel-access": {
+          "permission": "space.admin",
+          "space": "path"
+        },
+        "x-bembel-agents": false,
+        "x-bembel-auth": [
+          "session",
+          "personal",
+          "service",
+          "agent",
+          "jwt"
+        ],
+        "x-bembel-idempotency": "optional",
+        "x-bembel-timeout": 30,
+        "x-bembel-clients": [
+          "rest",
+          "cli",
+          "ui"
         ]
       }
     }
@@ -1403,6 +2222,478 @@ expression: document
         ],
         "description": "The declaration of one word. The member `word` names its type."
       },
+      "DeclarationCheck": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "space": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{0,15}$",
+            "description": "The space whose words the declaration sees."
+          },
+          "declaration": {
+            "description": "A word declaration."
+          },
+          "context": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^(main|branch:br_[0-9A-HJKMNP-TV-Z]{26}|changeset:cs_[0-9A-HJKMNP-TV-Z]{26})$",
+            "description": "Default `main`."
+          }
+        },
+        "required": [
+          "space",
+          "declaration"
+        ],
+        "description": "The body of `declarations.check`."
+      },
+      "DeclarationError": {
+        "type": "object",
+        "properties": {
+          "pointer": {
+            "type": "string",
+            "description": "JSON pointer into the declaration."
+          },
+          "code": {
+            "$ref": "#/components/schemas/Code",
+            "description": "`validation.failed`, `word.unknown` or `cel.invalid`."
+          },
+          "message": {
+            "type": "string"
+          },
+          "position": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Position"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The place in a CEL expression."
+          }
+        },
+        "required": [
+          "pointer",
+          "code",
+          "message"
+        ],
+        "description": "One error of a declaration check."
+      },
+      "DeclarationOutput": {
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "word": {
+                "type": "string",
+                "const": "kind"
+              },
+              "name": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}$"
+              },
+              "description": {
+                "type": "string"
+              },
+              "release": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "uint32",
+                "minimum": 0
+              },
+              "published": {
+                "type": "boolean"
+              },
+              "keys": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Landscape key names. A field with `key` gives each value."
+              },
+              "fields": {
+                "type": "object",
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/FieldDefOutput"
+                }
+              },
+              "life_cycle": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/LifeCycle"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "pools": {
+                "type": "object",
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/PoolDecl"
+                },
+                "description": "Named integer pools of each thing. The unnamed pool has the name `\"\"`."
+              },
+              "rules": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^([a-z][a-z0-9-]{0,15}:)?[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}(@[1-9][0-9]*)?$"
+                }
+              }
+            },
+            "required": [
+              "word",
+              "name",
+              "description"
+            ],
+            "description": "A type of thing."
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "word": {
+                "type": "string",
+                "const": "aspect"
+              },
+              "name": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}$"
+              },
+              "description": {
+                "type": "string"
+              },
+              "release": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "uint32",
+                "minimum": 0
+              },
+              "published": {
+                "type": "boolean"
+              },
+              "applies_to": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^([a-z][a-z0-9-]{0,15}:)?[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}(@[1-9][0-9]*)?$"
+                },
+                "description": "The kinds. A kind of another space is a pin of a published word."
+              },
+              "fields": {
+                "type": "object",
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/FieldDefOutput"
+                }
+              },
+              "rules": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^([a-z][a-z0-9-]{0,15}:)?[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}(@[1-9][0-9]*)?$"
+                }
+              }
+            },
+            "required": [
+              "word",
+              "name",
+              "description",
+              "applies_to"
+            ],
+            "description": "A group of fields and rules for one or more kinds."
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "word": {
+                "type": "string",
+                "const": "list"
+              },
+              "name": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}$"
+              },
+              "description": {
+                "type": "string"
+              },
+              "release": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "uint32",
+                "minimum": 0
+              },
+              "published": {
+                "type": "boolean"
+              },
+              "values": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/ListValue"
+                }
+              }
+            },
+            "required": [
+              "word",
+              "name",
+              "description",
+              "values"
+            ],
+            "description": "Ordered allowed values for `enum` and `set` fields."
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "word": {
+                "type": "string",
+                "const": "rule"
+              },
+              "name": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}$"
+              },
+              "description": {
+                "type": "string"
+              },
+              "release": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "uint32",
+                "minimum": 0
+              },
+              "published": {
+                "type": "boolean"
+              },
+              "on": {
+                "type": "string",
+                "pattern": "^([a-z][a-z0-9-]{0,15}:)?[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}(@[1-9][0-9]*)?$",
+                "description": "The kind or aspect whose records the rule checks."
+              },
+              "uses": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string",
+                  "pattern": "^([a-z][a-z0-9-]{0,15}:)?[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}(@[1-9][0-9]*)?$"
+                },
+                "description": "Aliases for words, where the derived aliases clash."
+              },
+              "when": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Precondition. `false` skips the record."
+              },
+              "check": {
+                "type": "string",
+                "description": "Boolean CEL. `true` means the record passes."
+              },
+              "level": {
+                "$ref": "#/components/schemas/Level"
+              },
+              "message": {
+                "type": "string",
+                "description": "Text with `{path}` placeholders."
+              }
+            },
+            "required": [
+              "word",
+              "name",
+              "description",
+              "on",
+              "check",
+              "level",
+              "message"
+            ],
+            "description": "A CEL check with a level."
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "word": {
+                "type": "string",
+                "const": "profile"
+              },
+              "name": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}$"
+              },
+              "description": {
+                "type": "string"
+              },
+              "release": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "uint32",
+                "minimum": 0
+              },
+              "published": {
+                "type": "boolean"
+              },
+              "applies_to": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^([a-z][a-z0-9-]{0,15}:)?[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}(@[1-9][0-9]*)?$"
+                }
+              },
+              "when": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "A record whose `when` is false passes the profile."
+              },
+              "no_sketch": {
+                "type": "boolean"
+              },
+              "no_estimates": {
+                "type": "boolean"
+              },
+              "requires": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}\\.[a-z][a-z0-9-]{0,47}$"
+                }
+              },
+              "rules": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^([a-z][a-z0-9-]{0,15}:)?[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}(@[1-9][0-9]*)?$"
+                }
+              }
+            },
+            "required": [
+              "word",
+              "name",
+              "description",
+              "applies_to"
+            ],
+            "description": "A named set of rules and required fields."
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "word": {
+                "type": "string",
+                "const": "template"
+              },
+              "name": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}$"
+              },
+              "description": {
+                "type": "string"
+              },
+              "release": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "uint32",
+                "minimum": 0
+              },
+              "published": {
+                "type": "boolean"
+              },
+              "kind": {
+                "type": "string",
+                "pattern": "^([a-z][a-z0-9-]{0,15}:)?[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}(@[1-9][0-9]*)?$"
+              },
+              "values": {
+                "type": "object",
+                "additionalProperties": false,
+                "patternProperties": {
+                  "^[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}\\.[a-z][a-z0-9-]{0,47}$": true
+                }
+              },
+              "children": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/TemplateChildOutput"
+                }
+              }
+            },
+            "required": [
+              "word",
+              "name",
+              "description",
+              "kind"
+            ],
+            "description": "Default values and child records for a new record."
+          }
+        ],
+        "description": "The declaration of one word. The member `word` names its type."
+      },
+      "DeclarationReport": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "description": "True when the declaration has no error."
+          },
+          "errors": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DeclarationError"
+            }
+          },
+          "cost": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "description": "The sum of the static costs of the CEL expressions."
+          }
+        },
+        "required": [
+          "ok",
+          "errors",
+          "cost"
+        ],
+        "description": "The answer of `declarations.check`."
+      },
+      "DirectMain": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "service": {
+            "type": "string",
+            "description": "The name of the service."
+          },
+          "kinds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^([a-z][a-z0-9-]{0,15}:)?[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}(@[1-9][0-9]*)?$"
+            }
+          }
+        },
+        "required": [
+          "service",
+          "kinds"
+        ],
+        "description": "One entry of the direct-main policy: a service that may send commands on\nmain for the named kinds."
+      },
       "Drift": {
         "type": "object",
         "additionalProperties": false,
@@ -1424,6 +2715,33 @@ expression: document
             "description": "ISO 8601 duration. Drift gives a finding after this time."
           }
         },
+        "description": "The drift rule of a field with mode `both`."
+      },
+      "DriftOutput": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "level": {
+            "$ref": "#/components/schemas/Level",
+            "default": "warning"
+          },
+          "task": {
+            "type": "boolean",
+            "description": "True: drift also opens a task for the owner team of the field.",
+            "default": false
+          },
+          "after": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "ISO 8601 duration. Drift gives a finding after this time."
+          }
+        },
+        "required": [
+          "level",
+          "task"
+        ],
         "description": "The drift rule of a field with mode `both`."
       },
       "End": {
@@ -1682,6 +3000,197 @@ expression: document
         ],
         "description": "The definition of one field of a kind or an aspect."
       },
+      "FieldDefOutput": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "type": {
+            "$ref": "#/components/schemas/FieldType"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LocalText"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "description": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LocalText"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "required": {
+            "type": "boolean",
+            "description": "True: a record that is not a sketch must have a value."
+          },
+          "list": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^([a-z][a-z0-9-]{0,15}:)?[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}(@[1-9][0-9]*)?$",
+            "description": "For `enum` and `set`: the list."
+          },
+          "target": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^([a-z][a-z0-9-]{0,15}:)?[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}(@[1-9][0-9]*)?$",
+            "description": "For `ref`: the kind."
+          },
+          "unit": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For `quantity`: a unit of the unit table."
+          },
+          "default": {
+            "description": "A value for new records."
+          },
+          "from": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A `ref` field of the record, with an optional `.field`. The value\ncomes from the referenced record unless the record sets it."
+          },
+          "compute": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A CEL expression. The field is read only."
+          },
+          "key": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A landscape key name. The value becomes a registry key."
+          },
+          "unique": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UniqueScope"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "mode": {
+            "$ref": "#/components/schemas/Mode"
+          },
+          "sources": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "For `observed` and `both`: allowed sources in priority order."
+          },
+          "max_age": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "ISO 8601 duration. Older observed values do not count. Default `P7D`."
+          },
+          "drift": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DriftOutput"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sensitive": {
+            "type": "boolean",
+            "description": "True: never sent to an agent, a log or an export."
+          },
+          "pattern": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For `string`: a regular expression."
+          },
+          "min": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "For `integer`: the lowest value."
+          },
+          "max": {
+            "anyOf": [
+              {
+                "oneOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "const": "none"
+                  }
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For `integer`: the highest value. For an edge end: the limit of\nedges, default 1."
+          },
+          "schema": {
+            "description": "For `json`: a JSON Schema without external `$ref`."
+          },
+          "parent": {
+            "type": "boolean",
+            "description": "For `ref`: this field is the parent link of the kind (tree)."
+          },
+          "end": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/End"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For `ref`: this field is an end of the edge kind (graph)."
+          },
+          "pool": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For `integer`: the value is a span in a pool. Names the `ref` field\nthat points to the pool thing, with an optional `#name`."
+          },
+          "members": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^([a-z][a-z0-9-]{0,15}:)?[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}(@[1-9][0-9]*)?$",
+            "description": "For `text`: the value is the CEL filter of a computed group. Names\nthe kind of the members."
+          }
+        },
+        "required": [
+          "type"
+        ],
+        "description": "The definition of one field of a kind or an aspect."
+      },
       "FieldType": {
         "type": "string",
         "enum": [
@@ -1779,6 +3288,14 @@ expression: document
           "cleared"
         ],
         "description": "The findings that a command batch adds or clears."
+      },
+      "JoinPolicy": {
+        "type": "string",
+        "enum": [
+          "owner",
+          "four-eyes"
+        ],
+        "description": "Who can approve a join. See `design/branch-and-join#review`."
       },
       "Level": {
         "type": "string",
@@ -1925,6 +3442,99 @@ expression: document
         ],
         "description": "The answer of `operations.get`, and the body of a `202` answer."
       },
+      "Page": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Word"
+            }
+          },
+          "next_page_token": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "count": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "uint64",
+            "minimum": 0,
+            "description": "The total, when the call asks for `count`."
+          }
+        },
+        "required": [
+          "items",
+          "next_page_token"
+        ],
+        "description": "One page of a list. Only `next_page_token: null` ends the list."
+      },
+      "Page2": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WordHit"
+            }
+          },
+          "next_page_token": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "count": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "uint64",
+            "minimum": 0,
+            "description": "The total, when the call asks for `count`."
+          }
+        },
+        "required": [
+          "items",
+          "next_page_token"
+        ],
+        "description": "One page of a list. Only `next_page_token: null` ends the list."
+      },
+      "Page3": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Space"
+            }
+          },
+          "next_page_token": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "count": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "uint64",
+            "minimum": 0,
+            "description": "The total, when the call asks for `count`."
+          }
+        },
+        "required": [
+          "items",
+          "next_page_token"
+        ],
+        "description": "One page of a list. Only `next_page_token: null` ends the list."
+      },
       "PoolDecl": {
         "type": "object",
         "additionalProperties": false,
@@ -1954,6 +3564,26 @@ expression: document
           }
         ],
         "description": "The size of an allocation: a count, or a pack form such as `\"/26\"`."
+      },
+      "Position": {
+        "type": "object",
+        "properties": {
+          "line": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0
+          },
+          "column": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "line",
+          "column"
+        ],
+        "description": "Line and column in a CEL expression, from 1."
       },
       "Problem": {
         "type": "object",
@@ -2003,6 +3633,138 @@ expression: document
         "additionalProperties": true,
         "description": "A problem document (`application/problem+json`)."
       },
+      "ProfileGate": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "profile": {
+            "type": "string",
+            "pattern": "^([a-z][a-z0-9-]{0,15}:)?[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}(@[1-9][0-9]*)?$"
+          },
+          "kinds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^([a-z][a-z0-9-]{0,15}:)?[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}(@[1-9][0-9]*)?$"
+            }
+          }
+        },
+        "required": [
+          "profile",
+          "kinds"
+        ],
+        "description": "A profile gate: each record that a branch creates or changes, of the\nnamed kinds, must pass the profile."
+      },
+      "SchemaQuery": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "context": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^(main|branch:br_[0-9A-HJKMNP-TV-Z]{26}|changeset:cs_[0-9A-HJKMNP-TV-Z]{26})$",
+            "description": "Default `main`."
+          }
+        },
+        "description": "The query of `words.schema`."
+      },
+      "Space": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{0,15}$"
+          },
+          "title": {
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/SpaceKind"
+          },
+          "owner_team": {
+            "type": "string",
+            "description": "The handle of the team that owns the space."
+          },
+          "packs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The packs of the space, for example `network`."
+          },
+          "settings": {
+            "$ref": "#/components/schemas/SpaceSettings"
+          },
+          "words_version": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Goes up by 1 with each join that changes words in main."
+          },
+          "last_seq": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The `seq` of the last event."
+          }
+        },
+        "required": [
+          "name",
+          "title",
+          "kind",
+          "owner_team",
+          "packs",
+          "settings",
+          "words_version",
+          "last_seq"
+        ],
+        "description": "A space of the landscape."
+      },
+      "SpaceCreate": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{0,15}$"
+          },
+          "title": {
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/SpaceKind",
+            "description": "`native` or `foreign`. Default `native`.",
+            "default": "native"
+          },
+          "owner_team": {
+            "type": "string",
+            "description": "The handle of the team that owns the space."
+          },
+          "packs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Packs whose words the space gets, for example `network`.",
+            "default": []
+          }
+        },
+        "required": [
+          "name",
+          "title",
+          "owner_team"
+        ],
+        "description": "The body of `spaces.create`."
+      },
+      "SpaceKind": {
+        "type": "string",
+        "enum": [
+          "native",
+          "foreign",
+          "system"
+        ],
+        "description": "The kind of a space."
+      },
       "SpacePath": {
         "type": "object",
         "properties": {
@@ -2015,6 +3777,62 @@ expression: document
           "space"
         ],
         "description": "The path of an operation of one space."
+      },
+      "SpaceSettings": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "join_policy": {
+            "$ref": "#/components/schemas/JoinPolicy",
+            "default": "owner"
+          },
+          "direct_main": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DirectMain"
+            },
+            "default": []
+          },
+          "profile_gates": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProfileGate"
+            },
+            "default": []
+          },
+          "languages": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "BCP 47 tags in the order of fallback.",
+            "default": [
+              "en"
+            ]
+          }
+        },
+        "required": [
+          "join_policy",
+          "direct_main",
+          "profile_gates",
+          "languages"
+        ],
+        "description": "The settings of a space. Only `space.admin` changes them."
+      },
+      "SpaceUpdate": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "settings": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "Members of the settings to replace: `join_policy`, `direct_main`,\n`profile_gates`, `languages`. Other members stay."
+          }
+        },
+        "description": "The body of `spaces.update`. An absent member stays as it is."
       },
       "Strategy": {
         "type": "string",
@@ -2075,12 +3893,378 @@ expression: document
         ],
         "description": "Child records that a template adds to a new record."
       },
+      "TemplateChildOutput": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "type": "string",
+            "pattern": "^([a-z][a-z0-9-]{0,15}:)?[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}(@[1-9][0-9]*)?$"
+          },
+          "count": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0,
+            "default": 1
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The name of each child. `{n}` is the index, from 0."
+          },
+          "link": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}\\.[a-z][a-z0-9-]{0,47}$",
+            "description": "The `ref` field of the child that points to the new record."
+          },
+          "values": {
+            "type": "object",
+            "additionalProperties": false,
+            "patternProperties": {
+              "^[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}\\.[a-z][a-z0-9-]{0,47}$": true
+            }
+          }
+        },
+        "required": [
+          "kind",
+          "count",
+          "link"
+        ],
+        "description": "Child records that a template adds to a new record."
+      },
       "UniqueScope": {
         "type": "string",
         "enum": [
           "space"
         ],
         "description": "The scope of a unique field."
+      },
+      "Word": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}$"
+          },
+          "type": {
+            "$ref": "#/components/schemas/WordType"
+          },
+          "release": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0,
+            "description": "Goes up only with a breaking change."
+          },
+          "revision": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0,
+            "description": "Goes up with each additive change in a release."
+          },
+          "state": {
+            "$ref": "#/components/schemas/WordState"
+          },
+          "published": {
+            "type": "boolean",
+            "description": "True when the word is in the front door of the space."
+          },
+          "seq": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The sequence number of the last change."
+          },
+          "declaration": {
+            "$ref": "#/components/schemas/DeclarationOutput"
+          }
+        },
+        "required": [
+          "name",
+          "type",
+          "release",
+          "revision",
+          "state",
+          "published",
+          "seq",
+          "declaration"
+        ],
+        "description": "A word as a space holds it: the declaration with its release, revision\nand state."
+      },
+      "WordGetQuery": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "release": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "uint32",
+            "minimum": 0,
+            "description": "A joined release of main. Default: the release of the context."
+          },
+          "context": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^(main|branch:br_[0-9A-HJKMNP-TV-Z]{26}|changeset:cs_[0-9A-HJKMNP-TV-Z]{26})$",
+            "description": "Default `main`."
+          }
+        },
+        "description": "The query of `words.get`."
+      },
+      "WordHit": {
+        "type": "object",
+        "properties": {
+          "space": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{0,15}$"
+          },
+          "name": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}$"
+          },
+          "type": {
+            "$ref": "#/components/schemas/WordType"
+          },
+          "release": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0
+          },
+          "state": {
+            "$ref": "#/components/schemas/WordState"
+          },
+          "published": {
+            "type": "boolean",
+            "description": "True when the word is in the front door of its space."
+          },
+          "description": {
+            "type": "string"
+          },
+          "pin": {
+            "type": "string",
+            "pattern": "^([a-z][a-z0-9-]{0,15}:)?[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}(@[1-9][0-9]*)?$",
+            "description": "The pin that another space uses for the word."
+          },
+          "matched": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "What matched: `name`, `description`, `field`, `label` or `value`."
+          }
+        },
+        "required": [
+          "space",
+          "name",
+          "type",
+          "release",
+          "state",
+          "published",
+          "description",
+          "pin",
+          "matched"
+        ],
+        "description": "One hit of `words.search`."
+      },
+      "WordPath": {
+        "type": "object",
+        "properties": {
+          "space": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{0,15}$"
+          },
+          "team": {
+            "type": "string",
+            "description": "The team part of the word name."
+          },
+          "name": {
+            "type": "string",
+            "description": "The name part of the word name."
+          }
+        },
+        "required": [
+          "space",
+          "team",
+          "name"
+        ],
+        "description": "The path of `words.get` and `words.use`."
+      },
+      "WordSearch": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "q": {
+            "type": "string",
+            "description": "Text to find in names, descriptions, fields, labels and list values."
+          },
+          "spaces": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,15}$"
+            },
+            "description": "Only these spaces. Default: all spaces."
+          },
+          "types": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WordType"
+            },
+            "description": "Only these word types. Default: all types."
+          },
+          "limit": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "uint32",
+            "minimum": 0,
+            "description": "The most hits. Default 50, at most 200."
+          }
+        },
+        "required": [
+          "q"
+        ],
+        "description": "The body of `words.search`."
+      },
+      "WordState": {
+        "type": "string",
+        "enum": [
+          "draft",
+          "active",
+          "deprecated",
+          "retired"
+        ],
+        "description": "The life-cycle state of a word."
+      },
+      "WordType": {
+        "type": "string",
+        "enum": [
+          "kind",
+          "aspect",
+          "list",
+          "rule",
+          "profile",
+          "template"
+        ],
+        "description": "The type of a word."
+      },
+      "WordUse": {
+        "type": "object",
+        "properties": {
+          "records": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "description": "Records with a value."
+          },
+          "applicable": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "description": "Records that the word applies to."
+          },
+          "fill_rate": {
+            "type": "number",
+            "format": "double",
+            "description": "`records / applicable`, from 0 to 1."
+          },
+          "last_value_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "rules": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Rules that use the word."
+          },
+          "screens": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "description": "Count of screens that use the word."
+          },
+          "fields": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "number",
+              "format": "double"
+            },
+            "description": "Fill rate per field of a kind or an aspect."
+          }
+        },
+        "required": [
+          "records",
+          "applicable",
+          "fill_rate",
+          "rules",
+          "screens"
+        ],
+        "description": "Use counts of a word. Computed."
+      },
+      "WordsQuery": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "context": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^(main|branch:br_[0-9A-HJKMNP-TV-Z]{26}|changeset:cs_[0-9A-HJKMNP-TV-Z]{26})$",
+            "description": "Default `main`."
+          },
+          "type": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WordType"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "state": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WordState"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "published": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "page_size": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "uint32",
+            "minimum": 0
+          },
+          "page_token": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "description": "The query of `words.list`."
       }
     },
     "responses": {
