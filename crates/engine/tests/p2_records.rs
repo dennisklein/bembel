@@ -1575,3 +1575,90 @@ async fn agents_get_no_related_values_in_rule_errors(pool: PgPool) {
     );
     assert_eq!(shown.failing[0].rule, real.failing[0].rule);
 }
+
+fn pinbox(sensitive: bool, note: bool) -> serde_json::Value {
+    let mut fields = json!({"name": {"type": "string"},
+                            "pin": {"type": "string", "sensitive": sensitive}});
+    if note {
+        fields["note"] = json!({"type": "string"});
+    }
+    json!({"word": "kind", "name": "lab/pinbox", "description": "A box with a pin.",
+           "fields": fields})
+}
+
+/// A branch never shows a value that main hides: an agent cannot drop
+/// `sensitive`, and a branch word that is older than the `sensitive` of
+/// main hides the value as well.
+#[sqlx::test(migrator = "bembel_store::MIGRATOR")]
+async fn agents_never_see_values_that_main_hides(pool: PgPool) {
+    use bembel_core::Context;
+    use bembel_core::dto::read::RecordGetQuery;
+    let w = world(pool).await;
+    let yaml = |sensitive: bool| {
+        format!(
+            "word: kind\nname: lab/pinbox\ndescription: A box with a pin.\nfields:\n  \
+             name: {{type: string}}\n  pin: {{type: string, sensitive: {sensitive}}}\n"
+        )
+    };
+    w.seed_words(&lab(), &[&yaml(false)]).await;
+    let service = w.service("importer", &["lab/pinbox"]).await;
+    let made = w
+        .submit(
+            &service,
+            &lab(),
+            &BranchSel::Main,
+            json!([{"op": "record.create", "kind": "lab/pinbox",
+                    "set": {"lab/pinbox.name": "a", "lab/pinbox.pin": "4711"}}]),
+        )
+        .await
+        .unwrap();
+    let thing = things(&made)[0].ulid;
+
+    // A person changes the word on a branch; then main makes `pin`
+    // sensitive.
+    let older = w.branch(&w.lab, &w.person).await;
+    w.submit(
+        &w.person,
+        &lab(),
+        &older,
+        json!([{"op": "word.put", "declaration": pinbox(false, true)}]),
+    )
+    .await
+    .unwrap();
+    w.seed_words(&lab(), &[&yaml(true)]).await;
+    let agent = w.agent(&w.person).await;
+    let BranchSel::Id(id) = older else {
+        panic!("a branch id")
+    };
+    let query = RecordGetQuery {
+        context: Some(Context::Branch(id)),
+        ..RecordGetQuery::default()
+    };
+    let pin = |view: &bembel_core::dto::read::RecordView| {
+        view.record.values[&"lab/pinbox.pin".parse().unwrap()].clone()
+    };
+    let shown = w
+        .engine
+        .record_get(&agent, &lab(), thing, &query)
+        .await
+        .unwrap();
+    assert_eq!(pin(&shown), "[redacted]");
+    let real = w
+        .engine
+        .record_get(&w.person, &lab(), thing, &query)
+        .await
+        .unwrap();
+    assert_eq!(pin(&real), "4711");
+
+    // An agent cannot drop `sensitive` on its own branch.
+    let own = w.branch(&w.lab, &agent).await;
+    let dropped = w
+        .submit(
+            &agent,
+            &lab(),
+            &own,
+            json!([{"op": "word.put", "declaration": pinbox(false, false)}]),
+        )
+        .await;
+    assert_eq!(code(dropped), "word.breaking");
+}

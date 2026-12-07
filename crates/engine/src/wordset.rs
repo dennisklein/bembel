@@ -28,6 +28,80 @@ pub struct WordSet {
     secret_ref_schemes: Vec<String>,
 }
 
+/// The fields of a kind or an aspect.
+fn fields_mut(declaration: &mut Declaration) -> Option<&mut BTreeMap<String, FieldDef>> {
+    match declaration {
+        Declaration::Kind(kind) => Some(&mut kind.fields),
+        Declaration::Aspect(aspect) => Some(&mut aspect.fields),
+        _ => None,
+    }
+}
+
+/// Marks a field of a branch word `sensitive` when main marks it: the
+/// stricter word wins, so that a branch never shows a value that main
+/// hides. An example is a word that the branch changed before main made
+/// one of its fields sensitive.
+async fn keep_main_sensitive(
+    conn: &mut Conn,
+    space: i16,
+    main: Uuid,
+    rows: &mut [WordRow],
+) -> Result<()> {
+    let names: Vec<&str> = rows
+        .iter()
+        .filter(|r| r.branch != main && matches!(r.wtype.as_str(), "kind" | "aspect"))
+        .map(|r| r.name.as_str())
+        .collect();
+    if names.is_empty() {
+        return Ok(());
+    }
+    let main_rows: Vec<(String, Value)> = sqlx::query_as(
+        "SELECT name, body FROM word WHERE space = $1 AND branch = $2 AND name = ANY($3)",
+    )
+    .bind(space)
+    .bind(main)
+    .bind(&names)
+    .fetch_all(&mut *conn)
+    .await
+    .db()?;
+    let fault = |name: &str| Problem::internal(format!("word {name}: bad body"));
+    for (name, body) in main_rows {
+        let mut on_main: Declaration = serde_json::from_value(body).map_err(|_| fault(&name))?;
+        let Some(main_fields) = fields_mut(&mut on_main) else {
+            continue;
+        };
+        let hidden: Vec<&String> = main_fields
+            .iter()
+            .filter(|(_, def)| def.sensitive)
+            .map(|(field, _)| field)
+            .collect();
+        if hidden.is_empty() {
+            continue;
+        }
+        let Some(row) = rows.iter_mut().find(|r| r.name == name && r.branch != main) else {
+            continue;
+        };
+        let mut declaration: Declaration =
+            serde_json::from_value(row.body.clone()).map_err(|_| fault(&name))?;
+        let Some(fields) = fields_mut(&mut declaration) else {
+            continue;
+        };
+        let mut changed = false;
+        for field in hidden {
+            if let Some(def) = fields.get_mut(field)
+                && !def.sensitive
+            {
+                def.sensitive = true;
+                changed = true;
+            }
+        }
+        if changed {
+            row.body = serde_json::to_value(&declaration).map_err(Problem::internal)?;
+        }
+    }
+    Ok(())
+}
+
 /// The word of a stored row. A bad row is a fault.
 pub fn word_of_row(row: &WordRow) -> Result<Word> {
     let fault = |what: &str| Problem::internal(format!("word {}: bad {what}", row.name));
@@ -74,7 +148,10 @@ impl WordSet {
         branch: Uuid,
         main: Uuid,
     ) -> Result<Self> {
-        let rows = state::words_on_branch(conn, id, branch, main).await.db()?;
+        let mut rows = state::words_on_branch(conn, id, branch, main).await.db()?;
+        if branch != main {
+            keep_main_sensitive(conn, id, main, &mut rows).await?;
+        }
         Self::of_rows(conn, space, &rows).await
     }
 

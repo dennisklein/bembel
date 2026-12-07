@@ -32,7 +32,7 @@ A breaking change with a translation is Later; see [Breaking changes](#breaking-
 
 | Change | Additive (revision + 1) | Breaking (release + 1, translation) |
 |---|---|---|
-| Field | New optional field | Rename, remove, other type, other unit, becomes required, becomes `unique` |
+| Field | New optional field, becomes `sensitive` | Rename, remove, other type, other unit, becomes required, becomes `unique`, stops being `sensitive` |
 | List | New value at the end, new label | Remove, rename, split or merge values |
 | Rule | New rule at any level; see [levels](/bembel/design/rules/#levels) | Higher level of a rule, stricter check |
 | Kind | New aspect applies, new optional key | New required key, new life-cycle rule |

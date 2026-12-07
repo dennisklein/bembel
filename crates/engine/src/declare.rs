@@ -1262,6 +1262,13 @@ fn compare_field(diff: &mut Diff, p: &str, old: &FieldDef, new: &FieldDef) {
         }
         _ => diff.breaks(format!("{p}/mode"), "other mode"),
     }
+    // A field that stops being sensitive shows its values to agents: only
+    // a breaking change does that.
+    match (old.sensitive, new.sensitive) {
+        (true, false) => diff.breaks(format!("{p}/sensitive"), "drops sensitive"),
+        (false, true) => diff.add(format!("{p}/sensitive"), "adds sensitive"),
+        _ => {}
+    }
     let additive_members = [
         (old.label != new.label, "label"),
         (old.description != new.description, "description"),
@@ -1270,7 +1277,6 @@ fn compare_field(diff: &mut Diff, p: &str, old: &FieldDef, new: &FieldDef) {
         (old.sources != new.sources, "sources"),
         (old.max_age != new.max_age, "max_age"),
         (old.drift != new.drift, "drift"),
-        (old.sensitive != new.sensitive, "sensitive"),
         (
             old.compute.is_some() && new.compute.is_some() && old.compute != new.compute,
             "compute",

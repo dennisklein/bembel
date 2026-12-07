@@ -81,6 +81,7 @@ Every client passes one access check in the engine: the web UI, the CLI, MCP, th
 - An agent changes state only on branches that it opened, and on the screens and saved queries of its person with reach `me`. Change set holds, `tasks.close`, `screens.share`, team queries and `requests.vote` are not open to agents (†).
 - A branch of an agent records the agent as author and the person in `acts_for`. Each event and audit row records the actor and the person it acts for.
 - Every answer to an agent replaces `sensitive` and `secret-ref` values with `"[redacted]"`. The CEL checker refuses agent expressions that name them.
+- On a branch a field counts as `sensitive` when main or the branch marks it; the stricter word wins. A word change that drops `sensitive` is breaking, so no branch can drop it.
 - The message of a finding can quote a value. In the findings of `findings.list`, of a command answer and of a forecast, an agent gets `[redacted]` for each `sensitive` and `secret-ref` value of the record of the finding.
 - An evaluation error can quote a value of each record that the rule reads: a reference, a facet, a parent. The engine does not know which records these are, so it cannot redact value by value. An agent gets `[redacted]` for the whole error text and keeps the rule key: in `rule.error` findings, and in the gaps of `records.profile-gap` and of forecast gates.
 - The person or an admin can disable an agent. This revokes all its tokens at once.
