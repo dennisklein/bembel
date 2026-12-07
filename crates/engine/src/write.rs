@@ -1,7 +1,15 @@
 //! The context of one write transaction: a command batch or a join.
+//!
+//! A [`CommitHook`] runs in each write transaction of a task, after the
+//! body and before the commit. The dispatch uses it to store the answer
+//! of a call with an idempotency key in the transaction of the call. See
+//! `design/contract#idempotency`.
 
+use std::any::Any;
 use std::collections::BTreeSet;
+use std::future::Future;
 use std::pin::Pin;
+use std::sync::Arc;
 
 use bembel_core::event::{Event, EventType};
 use bembel_core::id::{ChangeSetId, CommandId, ThingId, Ulid, WordName};
@@ -10,11 +18,45 @@ use bembel_store::error::{Outcome, TxError, settle};
 use bembel_store::landscape::SpaceRow;
 use bembel_store::state::{self, BranchRow, EventRow};
 use bembel_store::{Bounded, Conn, DbResultExt, SeqLock};
+use futures::future::BoxFuture;
 use serde_json::Value;
 use uuid::Uuid;
 
 use crate::engine::Engine;
 use crate::wordset::WordSet;
+
+/// A step in the write transactions of a task: it runs after the body and
+/// before the commit, on the connection of the transaction. It does not
+/// run in a dry run.
+pub trait CommitHook: Send + Sync {
+    /// `value` is the value that the engine operation returns. An error
+    /// rolls the transaction back.
+    fn before_commit<'a>(
+        &'a self,
+        conn: &'a mut Conn,
+        value: &'a (dyn Any + Send + Sync),
+    ) -> BoxFuture<'a, Result<()>>;
+}
+
+tokio::task_local! {
+    static COMMIT_HOOK: Arc<dyn CommitHook>;
+}
+
+/// Runs `work` with `hook`: each write transaction of the engine in `work`
+/// runs the hook before its commit.
+pub async fn with_commit_hook<F: Future>(hook: Arc<dyn CommitHook>, work: F) -> F::Output {
+    COMMIT_HOOK.scope(hook, work).await
+}
+
+/// Runs the commit hook of the task, if there is one. Each write
+/// transaction calls it before its commit with the value that the
+/// operation returns.
+pub(crate) async fn before_commit<T: Any + Send + Sync>(conn: &mut Conn, value: &T) -> Result<()> {
+    let Ok(hook) = COMMIT_HOOK.try_with(Arc::clone) else {
+        return Ok(());
+    };
+    hook.before_commit(conn, value).await
+}
 
 /// What the steps of one write transaction share. The transaction holds
 /// the sequence lock of the space. The caller builds it as a literal with
@@ -117,8 +159,9 @@ impl Engine {
     /// body, writes the new `last_seq` and the head of the branch, and
     /// commits. `dry_run` rolls back and still returns the value. A
     /// serialisation failure runs the body again. The body is
-    /// `|cx| Box::pin(async { .. })`.
-    pub async fn write<'env, T>(
+    /// `|cx| Box::pin(async { .. })`. The [`CommitHook`] of the task gets
+    /// the value before the commit.
+    pub async fn write<'env, T: Any + Send + Sync>(
         &self,
         actor: &Actor,
         space: &SpaceName,
@@ -140,7 +183,7 @@ impl Engine {
     }
 
     /// One attempt of `write` on the connection of a transaction.
-    async fn write_once<'env, T>(
+    async fn write_once<'env, T: Any + Send + Sync>(
         &self,
         conn: &mut Conn,
         actor: &Actor,
@@ -184,10 +227,10 @@ impl Engine {
         if wrote {
             state::set_branch_head(conn, branch_row.id, head, at).await?;
         }
-        Ok(if dry_run {
-            Outcome::Rollback(value)
-        } else {
-            Outcome::Commit(value)
-        })
+        if dry_run {
+            return Ok(Outcome::Rollback(value));
+        }
+        before_commit(conn, &value).await?;
+        Ok(Outcome::Commit(value))
     }
 }

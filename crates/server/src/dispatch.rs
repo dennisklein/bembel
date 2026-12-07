@@ -287,6 +287,7 @@ async fn call(
         headers: parts.headers,
         body: bytes,
         stream,
+        key: claim.as_ref().map(idempotency::Claim::key),
     });
     let result = match tokio::time::timeout(operation.timeout, work).await {
         Ok(result) => result,

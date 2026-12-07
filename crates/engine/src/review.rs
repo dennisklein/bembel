@@ -15,7 +15,7 @@ use serde_json::json;
 use uuid::Uuid;
 
 use crate::branches::{
-    agent_owns, branch_in, emit_on, load_branch, not_main, set_state, state_of, wrong_state,
+    agent_owns, branch_answer, branch_in, emit_on, not_main, set_state, state_of, wrong_state,
 };
 use crate::engine::Engine;
 use crate::forecast::{overlay_stamp, stored_forecast};
@@ -218,40 +218,36 @@ impl Engine {
     ) -> Result<Branch> {
         self.require(actor, Some(space), Permission::JoinRequest)
             .await?;
-        let id = self
-            .write(actor, space, &BranchSel::Main, false, |cx| {
-                Box::pin(async {
-                    let row = branch_in(cx, branch).await?;
-                    not_main(&row, "review")?;
-                    agent_owns(cx.actor, &row, Permission::JoinRequest)?;
-                    match state_of(&row)? {
-                        BranchState::Open => {}
-                        BranchState::Review => return Ok(row.id),
-                        _ => return Err(wrong_state(&row, "only an open branch goes to review")),
-                    }
-                    sqlx::query(
-                        "UPDATE branch SET state = 'review', visibility = $2 WHERE id = $1",
-                    )
+        self.write(actor, space, &BranchSel::Main, false, |cx| {
+            Box::pin(async {
+                let row = branch_in(cx, branch).await?;
+                not_main(&row, "review")?;
+                agent_owns(cx.actor, &row, Permission::JoinRequest)?;
+                match state_of(&row)? {
+                    BranchState::Open => {}
+                    BranchState::Review => return branch_answer(cx.conn, row.id).await,
+                    _ => return Err(wrong_state(&row, "only an open branch goes to review")),
+                }
+                sqlx::query("UPDATE branch SET state = 'review', visibility = $2 WHERE id = $1")
                     .bind(row.id)
                     .bind(Visibility::Space.as_str())
                     .execute(&mut *cx.conn)
                     .await
                     .db()?;
-                    let payload = json!({"note": input.note});
-                    emit_on(
-                        cx,
-                        &row,
-                        EventType::BranchReviewRequested,
-                        None,
-                        None,
-                        payload,
-                    )
-                    .await?;
-                    Ok(row.id)
-                })
+                let payload = json!({"note": input.note});
+                emit_on(
+                    cx,
+                    &row,
+                    EventType::BranchReviewRequested,
+                    None,
+                    None,
+                    payload,
+                )
+                .await?;
+                branch_answer(cx.conn, row.id).await
             })
-            .await?;
-        self.branch_answer(id).await
+        })
+        .await
     }
 
     /// `branches.approve`: binds an approval to a forecast hash.
@@ -312,37 +308,26 @@ impl Engine {
         person_only(actor)?;
         self.require(actor, Some(space), Permission::JoinApprove)
             .await?;
-        let id = self
-            .write(actor, space, &BranchSel::Main, false, |cx| {
-                Box::pin(async {
-                    let row = branch_in(cx, branch).await?;
-                    not_main(&row, "review")?;
-                    match state_of(&row)? {
-                        BranchState::Review | BranchState::Approved => {}
-                        BranchState::Open => return Ok(row.id),
-                        _ => return Err(wrong_state(&row, "only a branch in review is rejected")),
-                    }
-                    sqlx::query("DELETE FROM approval WHERE branch = $1")
-                        .bind(row.id)
-                        .execute(&mut *cx.conn)
-                        .await
-                        .db()?;
-                    set_state(cx.conn, row.id, BranchState::Open).await?;
-                    let payload = json!({"reason": input.reason});
-                    emit_on(cx, &row, EventType::BranchRejected, None, None, payload).await?;
-                    Ok(row.id)
-                })
+        self.write(actor, space, &BranchSel::Main, false, |cx| {
+            Box::pin(async {
+                let row = branch_in(cx, branch).await?;
+                not_main(&row, "review")?;
+                match state_of(&row)? {
+                    BranchState::Review | BranchState::Approved => {}
+                    BranchState::Open => return branch_answer(cx.conn, row.id).await,
+                    _ => return Err(wrong_state(&row, "only a branch in review is rejected")),
+                }
+                sqlx::query("DELETE FROM approval WHERE branch = $1")
+                    .bind(row.id)
+                    .execute(&mut *cx.conn)
+                    .await
+                    .db()?;
+                set_state(cx.conn, row.id, BranchState::Open).await?;
+                let payload = json!({"reason": input.reason});
+                emit_on(cx, &row, EventType::BranchRejected, None, None, payload).await?;
+                branch_answer(cx.conn, row.id).await
             })
-            .await?;
-        self.branch_answer(id).await
-    }
-
-    /// The contract form of a branch by id.
-    pub(crate) async fn branch_answer(&self, id: Uuid) -> Result<Branch> {
-        let mut conn = self.pool.acquire().await.db()?;
-        load_branch(&mut conn, id)
-            .await?
-            .ok_or_else(|| Problem::internal("the branch is gone"))?
-            .answer()
+        })
+        .await
     }
 }

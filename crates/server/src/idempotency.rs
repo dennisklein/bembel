@@ -1,17 +1,26 @@
 //! Idempotency keys. See `design/contract#idempotency`.
 //!
-//! The dispatch claims a key before the handler runs and stores the answer
-//! after it. The claim and the answer use their own short transactions: the
-//! write transaction of the engine is separate. A claim whose call ended
-//! without an answer (a stopped replica, a lost connection) is taken over
-//! after the time limit of the operation.
+//! The dispatch claims a key in a short transaction before the handler
+//! runs. A handler that writes through the engine uses [`Call::write`]: the
+//! [`AnswerHook`] stores the answer in the write transaction of the engine,
+//! so a retry after a crash replays the answer and never runs the write
+//! again. Reads and operations without an engine write store the answer
+//! after the handler, in their own short transaction. A claim whose call
+//! ended without an answer (a stopped replica, a lost connection) is taken
+//! over after the time limit of the operation.
+//!
+//! [`Call::write`]: crate::call::Call::write
 
+use std::any::Any;
 use std::time::Duration;
 
 use bembel_contract::{Body, Header, Idempotency, Operation};
 use bembel_core::dto::contract::canonical;
 use bembel_core::{Actor, Code, Problem, Result};
-use bembel_store::{DbResultExt, Pool, sqlx};
+use bembel_engine::CommitHook;
+use bembel_store::{Conn, DbResultExt, Pool, sqlx};
+use chrono::{DateTime, Utc};
+use futures::future::BoxFuture;
 use http::{HeaderMap, HeaderName, HeaderValue};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -144,9 +153,17 @@ pub enum Begin {
 /// A claimed key. A claim that is dropped without `finish` removes its row.
 pub struct Claim {
     pool: Pool,
+    key: KeyRef,
+    open: bool,
+}
+
+/// The row of a claimed key. `claimed_at` tells this claim from a later
+/// claim of the same key.
+#[derive(Debug, Clone)]
+pub struct KeyRef {
     subject: Uuid,
     key: String,
-    open: bool,
+    claimed_at: DateTime<Utc>,
 }
 
 #[derive(sqlx::FromRow)]
@@ -170,16 +187,19 @@ pub async fn begin(
     let pool = state.pool();
     let subject = actor.subject.uuid();
     let stale_after = operation.timeout + GRACE;
-    let claim = || Claim {
+    let claim = |claimed_at| Claim {
         pool: pool.clone(),
-        subject,
-        key: key.to_owned(),
+        key: KeyRef {
+            subject,
+            key: key.to_owned(),
+            claimed_at,
+        },
         open: true,
     };
     for _ in 0..3 {
-        let inserted: Option<i32> = sqlx::query_scalar(concat!(
+        let inserted: Option<DateTime<Utc>> = sqlx::query_scalar(concat!(
             "INSERT INTO idempotency_key (subject, key, fingerprint) VALUES ($1, $2, $3) ",
-            "ON CONFLICT (subject, key) DO NOTHING RETURNING 1"
+            "ON CONFLICT (subject, key) DO NOTHING RETURNING created_at"
         ))
         .bind(subject)
         .bind(key)
@@ -187,8 +207,8 @@ pub async fn begin(
         .fetch_optional(pool)
         .await
         .db()?;
-        if inserted.is_some() {
-            return Ok(Begin::Run(claim()));
+        if let Some(claimed_at) = inserted {
+            return Ok(Begin::Run(claim(claimed_at)));
         }
         let Some(row) = read(pool, subject, key, stale_after).await? else {
             continue;
@@ -213,10 +233,10 @@ pub async fn begin(
             return replay(status, answer).map(Begin::Replay);
         }
         if row.stale {
-            let taken: Option<i32> = sqlx::query_scalar(concat!(
+            let taken: Option<DateTime<Utc>> = sqlx::query_scalar(concat!(
                 "UPDATE idempotency_key SET created_at = now() ",
                 "WHERE subject = $1 AND key = $2 AND status IS NULL AND created_at = $3 ",
-                "RETURNING 1"
+                "RETURNING created_at"
             ))
             .bind(subject)
             .bind(key)
@@ -224,8 +244,8 @@ pub async fn begin(
             .fetch_optional(pool)
             .await
             .db()?;
-            if taken.is_some() {
-                return Ok(Begin::Run(claim()));
+            if let Some(claimed_at) = taken {
+                return Ok(Begin::Run(claim(claimed_at)));
             }
             continue;
         }
@@ -291,7 +311,7 @@ fn replay(status: i32, stored: &Value) -> Result<Answer> {
     })
 }
 
-/// The stored form of an answer. A byte answer is not stored.
+/// The stored form of a success answer. A byte answer is not stored.
 fn stored(answer: &Answer) -> Option<(u16, Value)> {
     match answer {
         Answer::Json {
@@ -311,30 +331,89 @@ fn stored(answer: &Answer) -> Option<(u16, Value)> {
         Answer::Empty(status) => Some((*status, json!({"kind": "empty"}))),
         Answer::Bytes { .. } => None,
     }
+    .filter(|(status, _)| (200..300).contains(status))
+}
+
+/// Stores the answer of a keyed call in the write transaction of the
+/// engine. `shape` makes the answer from the value of the write; the
+/// handler makes its answer with the same function. A write whose value
+/// has another type stores nothing.
+pub struct AnswerHook<T> {
+    key: KeyRef,
+    shape: fn(&T) -> Result<Answer>,
+}
+
+impl<T> AnswerHook<T> {
+    pub fn new(key: KeyRef, shape: fn(&T) -> Result<Answer>) -> Self {
+        Self { key, shape }
+    }
+}
+
+impl<T: Any + Send + Sync> CommitHook for AnswerHook<T> {
+    fn before_commit<'a>(
+        &'a self,
+        conn: &'a mut Conn,
+        value: &'a (dyn Any + Send + Sync),
+    ) -> BoxFuture<'a, Result<()>> {
+        Box::pin(async move {
+            let Some(value) = value.downcast_ref::<T>() else {
+                return Ok(());
+            };
+            let Some((status, answer)) = stored(&(self.shape)(value)?) else {
+                return Ok(());
+            };
+            let kept: Option<i32> = sqlx::query_scalar(concat!(
+                "UPDATE idempotency_key SET status = $4, answer = $5 ",
+                "WHERE subject = $1 AND key = $2 AND created_at = $3 RETURNING 1"
+            ))
+            .bind(self.key.subject)
+            .bind(&self.key.key)
+            .bind(self.key.claimed_at)
+            .bind(i32::from(status))
+            .bind(answer)
+            .fetch_optional(conn)
+            .await
+            .db()?;
+            match kept {
+                Some(_) => Ok(()),
+                // Another call took the key over: the write rolls back.
+                None => Err(Problem::new(Code::IdempotencyInProgress)
+                    .detail("another call holds the key")
+                    .with("retry_after", 1)),
+            }
+        })
+    }
 }
 
 impl Claim {
+    /// The row of the claim, for an [`AnswerHook`].
+    pub fn key(&self) -> KeyRef {
+        self.key.clone()
+    }
+
     /// Stores a success answer, or removes the claim after a failure. A
-    /// failed call stores nothing.
+    /// failed call stores nothing. An answer that the engine stored in its
+    /// write transaction stays.
     pub async fn finish(mut self, result: &Result<Answer>) {
         self.open = false;
         let keep = match result {
-            Ok(answer) => stored(answer).filter(|(status, _)| (200..300).contains(status)),
+            Ok(answer) => stored(answer),
             Err(_) => None,
         };
+        let (subject, key) = (self.key.subject, &self.key.key);
         let outcome = match keep {
             Some((status, answer)) => sqlx::query(concat!(
                 "UPDATE idempotency_key SET status = $3, answer = $4 ",
                 "WHERE subject = $1 AND key = $2 AND status IS NULL"
             ))
-            .bind(self.subject)
-            .bind(&self.key)
+            .bind(subject)
+            .bind(key)
             .bind(i32::from(status))
             .bind(answer)
             .execute(&self.pool)
             .await
             .map(|_| ()),
-            None => remove(&self.pool, self.subject, &self.key).await,
+            None => remove(&self.pool, subject, key).await,
         };
         if let Err(error) = outcome {
             tracing::warn!(%error, "the idempotency key is not stored");
@@ -358,7 +437,7 @@ impl Drop for Claim {
         }
         // The call stopped before its end: give the key free.
         if let Ok(runtime) = tokio::runtime::Handle::try_current() {
-            let (pool, subject, key) = (self.pool.clone(), self.subject, self.key.clone());
+            let (pool, subject, key) = (self.pool.clone(), self.key.subject, self.key.key.clone());
             runtime.spawn(async move {
                 if let Err(error) = remove(&pool, subject, &key).await {
                     tracing::warn!(%error, "the idempotency claim is not removed");

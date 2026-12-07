@@ -1,6 +1,7 @@
 //! What a handler gets and gives. Each area module binds handlers to
 //! operation names; the dispatch does the rest.
 
+use std::any::Any;
 use std::future::Future;
 use std::sync::Arc;
 
@@ -13,6 +14,7 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
+use crate::idempotency::{AnswerHook, KeyRef};
 use crate::state::AppState;
 
 /// One call after authentication and the access check.
@@ -29,6 +31,8 @@ pub struct Call {
     pub body: Bytes,
     /// The body of a multipart or stream entry. The handler takes it.
     pub stream: Option<axum::body::Body>,
+    /// The claimed idempotency key of the call.
+    pub key: Option<KeyRef>,
 }
 
 impl Call {
@@ -68,6 +72,33 @@ impl Call {
     /// A header value as text.
     pub fn header(&self, name: &str) -> Option<&str> {
         self.headers.get(name)?.to_str().ok()
+    }
+
+    /// Runs the engine write of the call and makes its answer with
+    /// `shape`. With an idempotency key, the write transaction of the
+    /// engine also stores the answer: a retry after a crash replays it and
+    /// never runs the write again. See `design/contract#idempotency`.
+    /// The future does not borrow the call.
+    pub fn write<T, F>(
+        &self,
+        work: F,
+        shape: fn(&T) -> Result<Answer>,
+    ) -> impl Future<Output = Result<Answer>> + Send + use<T, F>
+    where
+        T: Any + Send + Sync,
+        F: Future<Output = Result<T>> + Send,
+    {
+        let key = self.key.clone();
+        async move {
+            let value = match key {
+                Some(key) => {
+                    let hook = Arc::new(AnswerHook::new(key, shape));
+                    bembel_engine::with_commit_hook(hook, work).await?
+                }
+                None => work.await?,
+            };
+            shape(&value)
+        }
     }
 }
 

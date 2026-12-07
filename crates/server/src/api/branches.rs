@@ -30,8 +30,8 @@ async fn create(call: Call) -> Result<Answer> {
     let path: SpacePath = call.path()?;
     let body: BranchCreate = call.json()?;
     let (engine, actor) = (&call.state.engine, &call.actor);
-    let branch = engine.branch_create(actor, &path.space, body).await?;
-    Answer::created(&branch)
+    let work = engine.branch_create(actor, &path.space, body);
+    call.write(work, Answer::created).await
 }
 
 async fn list(call: Call) -> Result<Answer> {
@@ -69,12 +69,9 @@ async fn diff(call: Call) -> Result<Answer> {
 async fn evidence_add(call: Call) -> Result<Answer> {
     let path: BranchPath = call.path()?;
     let body: EvidenceAdd = call.json()?;
-    let evidence = call
-        .state
-        .engine
-        .evidence_add(&call.actor, &path.space, &path.branch, body)
-        .await?;
-    Answer::created(&evidence)
+    let (engine, actor) = (&call.state.engine, &call.actor);
+    let work = engine.evidence_add(actor, &path.space, &path.branch, body);
+    call.write(work, Answer::created).await
 }
 
 async fn evidence_list(call: Call) -> Result<Answer> {
@@ -99,46 +96,38 @@ async fn request_review(call: Call) -> Result<Answer> {
     let path: BranchPath = call.path()?;
     let body: ReviewRequest = call.json()?;
     let (engine, actor) = (&call.state.engine, &call.actor);
-    let branch = engine
-        .request_review(actor, &path.space, &path.branch, body)
-        .await?;
-    Answer::json(&branch)
+    let work = engine.request_review(actor, &path.space, &path.branch, body);
+    call.write(work, Answer::json).await
 }
 
 async fn close(call: Call) -> Result<Answer> {
     let path: BranchPath = call.path()?;
     let body: Reason = call.json()?;
     let (engine, actor) = (&call.state.engine, &call.actor);
-    let branch = engine
-        .branch_close(actor, &path.space, &path.branch, body)
-        .await?;
-    Answer::json(&branch)
+    let work = engine.branch_close(actor, &path.space, &path.branch, body);
+    call.write(work, Answer::json).await
 }
 
 async fn approve(call: Call) -> Result<Answer> {
     let path: BranchPath = call.path()?;
     let body: ApproveRequest = call.json()?;
     let (engine, actor) = (&call.state.engine, &call.actor);
-    let approval = engine
-        .approve(actor, &path.space, &path.branch, body)
-        .await?;
-    Answer::json(&approval)
+    let work = engine.approve(actor, &path.space, &path.branch, body);
+    call.write(work, Answer::json).await
 }
 
 async fn reject(call: Call) -> Result<Answer> {
     let path: BranchPath = call.path()?;
     let body: Reason = call.json()?;
     let (engine, actor) = (&call.state.engine, &call.actor);
-    let branch = engine
-        .reject(actor, &path.space, &path.branch, body)
-        .await?;
-    Answer::json(&branch)
+    let work = engine.reject(actor, &path.space, &path.branch, body);
+    call.write(work, Answer::json).await
 }
 
 async fn join(call: Call) -> Result<Answer> {
     let path: BranchPath = call.path()?;
     let body: JoinRequest = call.json()?;
     let (engine, actor) = (&call.state.engine, &call.actor);
-    let result = engine.join(actor, &path.space, &path.branch, body).await?;
-    Answer::json(&result)
+    let work = engine.join(actor, &path.space, &path.branch, body);
+    call.write(work, Answer::json).await
 }

@@ -26,13 +26,13 @@ async fn get(call: Call) -> Result<Answer> {
 
 async fn create(call: Call) -> Result<Answer> {
     let create: SpaceCreate = call.json()?;
-    let space = call.state.engine.space_create(&call.actor, &create).await?;
-    Answer::created(&space)
+    let work = call.state.engine.space_create(&call.actor, &create);
+    call.write(work, Answer::created).await
 }
 
 async fn update(call: Call) -> Result<Answer> {
     let path: SpacePath = call.path()?;
     let update: SpaceUpdate = call.json()?;
-    let space = call.state.engine.space_update(&path.space, &update).await?;
-    Answer::json(&space)
+    let work = call.state.engine.space_update(&path.space, &update);
+    call.write(work, Answer::json).await
 }

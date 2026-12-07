@@ -17,12 +17,11 @@ pub fn routes() -> Vec<Route> {
 async fn create(call: Call) -> Result<Answer> {
     let path: SpacePath = call.path()?;
     let body: HoldCreate = call.json()?;
-    let hold = call
+    let work = call
         .state
         .engine
-        .hold_create(&call.actor, &path.space, body)
-        .await?;
-    Answer::created(&hold)
+        .hold_create(&call.actor, &path.space, body);
+    call.write(work, Answer::created).await
 }
 
 async fn list(call: Call) -> Result<Answer> {
@@ -39,20 +38,14 @@ async fn list(call: Call) -> Result<Answer> {
 async fn extend(call: Call) -> Result<Answer> {
     let path: HoldPath = call.path()?;
     let body: HoldExtend = call.json()?;
-    let hold = call
-        .state
-        .engine
-        .hold_extend(&call.actor, &path.space, path.hold, body)
-        .await?;
-    Answer::json(&hold)
+    let engine = &call.state.engine;
+    let work = engine.hold_extend(&call.actor, &path.space, path.hold, body);
+    call.write(work, Answer::json).await
 }
 
 async fn release(call: Call) -> Result<Answer> {
     let path: HoldPath = call.path()?;
-    let hold = call
-        .state
-        .engine
-        .hold_release(&call.actor, &path.space, path.hold)
-        .await?;
-    Answer::json(&hold)
+    let engine = &call.state.engine;
+    let work = engine.hold_release(&call.actor, &path.space, path.hold);
+    call.write(work, Answer::json).await
 }

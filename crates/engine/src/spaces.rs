@@ -19,6 +19,7 @@ use crate::engine::Engine;
 use crate::word_commands::{changed_payload, put_word};
 use crate::wordset::WordSet;
 use crate::write::WriteCx;
+use crate::write::before_commit;
 
 /// The most characters of a space title.
 const TITLE_MAX: usize = 200;
@@ -79,6 +80,7 @@ impl Engine {
         let space = self
             .create_in(&mut tx, actor, create, &title, words)
             .await?;
+        before_commit(&mut tx, &space).await?;
         tx.commit().await.db()?;
         Ok(space)
     }
@@ -260,6 +262,7 @@ impl Engine {
             .transpose()?;
         let mut tx = self.pool.begin().await.db()?;
         let space = self.update_in(&mut tx, name, update, title).await?;
+        before_commit(&mut tx, &space).await?;
         tx.commit().await.db()?;
         Ok(space)
     }

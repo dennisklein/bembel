@@ -20,8 +20,8 @@ pub fn routes() -> Vec<Route> {
 async fn create(call: Call) -> Result<Answer> {
     let body: ChangeSetCreate = call.json()?;
     let (engine, actor) = (&call.state.engine, &call.actor);
-    let set = engine.change_set_create(actor, body).await?;
-    Answer::created(&set)
+    call.write(engine.change_set_create(actor, body), Answer::created)
+        .await
 }
 
 async fn list(call: Call) -> Result<Answer> {
@@ -48,14 +48,14 @@ async fn add_space(call: Call) -> Result<Answer> {
     let path: ChangeSetPath = call.path()?;
     let body: ChangeSetAddSpace = call.json()?;
     let (engine, actor) = (&call.state.engine, &call.actor);
-    let branch = engine.change_set_add_space(actor, &path.cs, body).await?;
-    Answer::created(&branch)
+    let work = engine.change_set_add_space(actor, &path.cs, body);
+    call.write(work, Answer::created).await
 }
 
 async fn stop(call: Call) -> Result<Answer> {
     let path: ChangeSetPath = call.path()?;
     let body: Reason = call.json()?;
     let (engine, actor) = (&call.state.engine, &call.actor);
-    let set = engine.change_set_stop(actor, &path.cs, body).await?;
-    Answer::json(&set)
+    call.write(engine.change_set_stop(actor, &path.cs, body), Answer::json)
+        .await
 }

@@ -3,7 +3,7 @@
 use bembel_core::Result;
 use bembel_core::dto::read::{
     NamePath, NewRequest, QueryDecl, QueryGetQuery, QueryListQuery, QueryRun, RequestListQuery,
-    RequestPath, RequestUpdate, RequestVote, ScreenDecl, ShareScreen,
+    RequestPath, RequestUpdate, RequestVote, SavedQuery, Screen, ScreenDecl, ShareScreen,
 };
 use bembel_engine::query::saved::etag;
 use http::header;
@@ -34,6 +34,14 @@ fn tagged<T: serde::Serialize>(value: &T, revision: u32) -> Result<Answer> {
     Ok(Answer::json(value)?.with_header(header::ETAG, &etag(revision)))
 }
 
+fn screen_answer(screen: &Screen) -> Result<Answer> {
+    tagged(screen, screen.revision)
+}
+
+fn query_answer(saved: &SavedQuery) -> Result<Answer> {
+    tagged(saved, saved.revision)
+}
+
 async fn screens_list(call: Call) -> Result<Answer> {
     let screens = call.state.engine.screens_list(&call.actor).await?;
     Answer::json(&screens)
@@ -52,12 +60,9 @@ async fn screen_get(call: Call) -> Result<Answer> {
 async fn screen_put(call: Call) -> Result<Answer> {
     let path: NamePath = call.path()?;
     let decl: ScreenDecl = call.json()?;
-    let screen = call
-        .state
-        .engine
-        .screen_put(&call.actor, &path.name, &decl, call.header("if-match"))
-        .await?;
-    tagged(&screen, screen.revision)
+    let engine = &call.state.engine;
+    let work = engine.screen_put(&call.actor, &path.name, &decl, call.header("if-match"));
+    call.write(work, screen_answer).await
 }
 
 async fn screen_delete(call: Call) -> Result<Answer> {
@@ -72,12 +77,9 @@ async fn screen_delete(call: Call) -> Result<Answer> {
 async fn screen_share(call: Call) -> Result<Answer> {
     let path: NamePath = call.path()?;
     let body: ShareScreen = call.json()?;
-    let screen = call
-        .state
-        .engine
-        .screen_share(&call.actor, &path.name, &body.team)
-        .await?;
-    tagged(&screen, screen.revision)
+    let engine = &call.state.engine;
+    let work = engine.screen_share(&call.actor, &path.name, &body.team);
+    call.write(work, screen_answer).await
 }
 
 async fn queries_list(call: Call) -> Result<Answer> {
@@ -100,12 +102,9 @@ async fn query_get(call: Call) -> Result<Answer> {
 async fn query_put(call: Call) -> Result<Answer> {
     let path: NamePath = call.path()?;
     let decl: QueryDecl = call.json()?;
-    let saved = call
-        .state
-        .engine
-        .query_put(&call.actor, &path.name, &decl, call.header("if-match"))
-        .await?;
-    tagged(&saved, saved.revision)
+    let engine = &call.state.engine;
+    let work = engine.query_put(&call.actor, &path.name, &decl, call.header("if-match"));
+    call.write(work, query_answer).await
 }
 
 async fn query_delete(call: Call) -> Result<Answer> {

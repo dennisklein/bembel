@@ -25,6 +25,7 @@ use uuid::Uuid;
 use crate::engine::Engine;
 use crate::query::{Columns, PageToken, PlanInput};
 use crate::read::ReadCx;
+use crate::write::before_commit;
 
 /// The entity tag of a revision: `"<revision>"`.
 pub fn etag(revision: u32) -> String {
@@ -484,8 +485,10 @@ impl Engine {
             .fetch_one(&mut *conn)
             .await
             .db()?;
+        let saved = row.to_saved()?;
+        before_commit(&mut tx, &saved).await?;
         tx.commit().await.db()?;
-        row.to_saved()
+        Ok(saved)
     }
 
     /// `queries.delete`: marks all revisions of a query deleted. Pins keep

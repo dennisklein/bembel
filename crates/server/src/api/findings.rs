@@ -59,10 +59,7 @@ async fn tasks_list(call: Call) -> Result<Answer> {
 async fn task_close(call: Call) -> Result<Answer> {
     let path: TaskPath = call.path()?;
     let body: TaskClose = call.json()?;
-    let task = call
-        .state
-        .engine
-        .task_close(&call.actor, &path.space, &path.task, &body)
-        .await?;
-    Answer::json(&task)
+    let engine = &call.state.engine;
+    let work = engine.task_close(&call.actor, &path.space, &path.task, &body);
+    call.write(work, Answer::json).await
 }

@@ -108,7 +108,7 @@ impl Fixture {
     }
 
     /// Runs a body as one command in a write transaction on a branch.
-    pub async fn write<'env, T>(
+    pub async fn write<'env, T: std::any::Any + Send + Sync>(
         &self,
         branch: &BranchSel,
         mut body: impl for<'c, 'w> FnMut(&'c mut WriteCx<'w>) -> WriteFuture<'env, 'w, 'c, T> + Send,
@@ -122,7 +122,7 @@ impl Fixture {
     }
 
     /// Runs a body as a join: a write on main without a command.
-    pub async fn join<'env, T>(
+    pub async fn join<'env, T: std::any::Any + Send + Sync>(
         &self,
         body: impl for<'c, 'w> FnMut(&'c mut WriteCx<'w>) -> WriteFuture<'env, 'w, 'c, T> + Send,
     ) -> Result<T> {

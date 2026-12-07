@@ -19,6 +19,7 @@ use uuid::Uuid;
 use crate::engine::Engine;
 use crate::query::resolve_path;
 use crate::query::saved::check_if_match;
+use crate::write::before_commit;
 
 /// The view types of the engine. Packs add more.
 pub const BASE_VIEW_TYPES: [&str; 4] = ["table", "form", "card", "tree"];
@@ -414,8 +415,10 @@ impl Engine {
             .fetch_one(&mut *conn)
             .await
             .db()?;
+        let screen = row.to_screen()?;
+        before_commit(&mut tx, &screen).await?;
         tx.commit().await.db()?;
-        row.to_screen()
+        Ok(screen)
     }
 
     /// `screens.delete`: deletes the own screen. For a copy this is the
@@ -483,8 +486,10 @@ impl Engine {
             .fetch_one(&mut *conn)
             .await
             .db()?;
+        let screen = row.to_screen()?;
+        before_commit(&mut tx, &screen).await?;
         tx.commit().await.db()?;
-        row.to_screen()
+        Ok(screen)
     }
 }
 

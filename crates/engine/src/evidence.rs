@@ -14,6 +14,7 @@ use uuid::Uuid;
 
 use crate::branches::{agent_owns, not_main, state_of, wrong_state};
 use crate::engine::Engine;
+use crate::write::before_commit;
 
 /// The largest body of one piece of evidence.
 pub const MAX_BODY: usize = 1 << 20;
@@ -120,8 +121,10 @@ impl Engine {
         .fetch_one(&mut *tx)
         .await
         .db()?;
+        let evidence = row.answer()?;
+        before_commit(&mut tx, &evidence).await?;
         tx.commit().await.db()?;
-        row.answer()
+        Ok(evidence)
     }
 
     /// `branches.evidence-list`: the evidence of a branch, oldest first.

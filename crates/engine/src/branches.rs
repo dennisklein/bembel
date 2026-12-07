@@ -106,6 +106,15 @@ pub(crate) async fn load_branch(conn: &mut Conn, id: Uuid) -> Result<Option<Bran
         .db()
 }
 
+/// The contract form of a branch by id. A write body uses it, so that the
+/// answer comes from the transaction of the write.
+pub(crate) async fn branch_answer(conn: &mut Conn, id: Uuid) -> Result<Branch> {
+    load_branch(conn, id)
+        .await?
+        .ok_or_else(|| Problem::internal("the branch is gone"))?
+        .answer()
+}
+
 /// The branches of a change set, in space name order.
 pub(crate) async fn branches_of_change_set(conn: &mut Conn, cs: Uuid) -> Result<Vec<BranchFull>> {
     sqlx::query_as(select_branch!("WHERE b.change_set = $1 ORDER BY s.name"))
@@ -466,33 +475,27 @@ impl Engine {
     ) -> Result<Branch> {
         self.require(actor, Some(space), Permission::BranchWrite)
             .await?;
-        let row = self
-            .write(actor, space, &BranchSel::Main, false, |cx| {
-                Box::pin(async {
-                    check_new_name(cx, &input.name).await?;
-                    check_agent_limit(cx).await?;
-                    let change_set = match input.change_set {
-                        Some(cs) => {
-                            crate::change_sets::check_joinable(cx, cs.uuid(), "/change_set")
-                                .await?;
-                            Some(cs.uuid())
-                        }
-                        None => None,
-                    };
-                    let new = NewBranch {
-                        name: input.name.clone(),
-                        visibility: input.visibility.unwrap_or(Visibility::Space),
-                        change_set,
-                    };
-                    open_branch(cx, &new).await
-                })
+        self.write(actor, space, &BranchSel::Main, false, |cx| {
+            Box::pin(async {
+                check_new_name(cx, &input.name).await?;
+                check_agent_limit(cx).await?;
+                let change_set = match input.change_set {
+                    Some(cs) => {
+                        crate::change_sets::check_joinable(cx, cs.uuid(), "/change_set").await?;
+                        Some(cs.uuid())
+                    }
+                    None => None,
+                };
+                let new = NewBranch {
+                    name: input.name.clone(),
+                    visibility: input.visibility.unwrap_or(Visibility::Space),
+                    change_set,
+                };
+                let row = open_branch(cx, &new).await?;
+                branch_answer(cx.conn, row.id).await
             })
-            .await?;
-        let mut conn = self.pool.acquire().await.db()?;
-        load_branch(&mut conn, row.id)
-            .await?
-            .ok_or_else(|| Problem::internal("the new branch is gone"))?
-            .answer()
+        })
+        .await
     }
 
     /// `branches.list`: the branches of a space that the actor sees, in id
@@ -704,38 +707,32 @@ impl Engine {
         branch: &BranchSel,
         input: Reason,
     ) -> Result<Branch> {
-        let row = self
-            .write(actor, space, &BranchSel::Main, false, |cx| {
-                Box::pin(async {
-                    let row = branch_in(cx, branch).await?;
-                    not_main(&row, "close")?;
-                    let permission = if is_own(cx.actor, &row) {
-                        Permission::JoinRequest
-                    } else {
-                        Permission::SpaceAdmin
-                    };
-                    cx.engine
-                        .access
-                        .require(cx.conn, cx.actor, Some(&cx.space_name), permission)
-                        .await?;
-                    agent_owns(cx.actor, &row, permission)?;
-                    match state_of(&row)? {
-                        BranchState::Closed => return Ok(row),
-                        BranchState::Joined => {
-                            return Err(wrong_state(&row, "a joined branch stays joined"));
-                        }
-                        _ => {}
+        self.write(actor, space, &BranchSel::Main, false, |cx| {
+            Box::pin(async {
+                let row = branch_in(cx, branch).await?;
+                not_main(&row, "close")?;
+                let permission = if is_own(cx.actor, &row) {
+                    Permission::JoinRequest
+                } else {
+                    Permission::SpaceAdmin
+                };
+                cx.engine
+                    .access
+                    .require(cx.conn, cx.actor, Some(&cx.space_name), permission)
+                    .await?;
+                agent_owns(cx.actor, &row, permission)?;
+                match state_of(&row)? {
+                    BranchState::Closed => return branch_answer(cx.conn, row.id).await,
+                    BranchState::Joined => {
+                        return Err(wrong_state(&row, "a joined branch stays joined"));
                     }
-                    close_branch(cx, &row, input.reason.as_deref()).await?;
-                    Ok(row)
-                })
+                    _ => {}
+                }
+                close_branch(cx, &row, input.reason.as_deref()).await?;
+                branch_answer(cx.conn, row.id).await
             })
-            .await?;
-        let mut conn = self.pool.acquire().await.db()?;
-        load_branch(&mut conn, row.id)
-            .await?
-            .ok_or_else(|| Problem::internal("the branch is gone"))?
-            .answer()
+        })
+        .await
     }
 }
 

@@ -16,12 +16,9 @@ async fn submit(call: Call) -> Result<Answer> {
     let path: BranchPath = call.path()?;
     let batch: CommandBatch = call.json()?;
     batch.check_shape()?;
-    let result = call
-        .state
-        .engine
-        .submit(&call.actor, &path.space, &path.branch, batch)
-        .await?;
-    Answer::json(&result)
+    let engine = &call.state.engine;
+    let work = engine.submit(&call.actor, &path.space, &path.branch, batch);
+    call.write(work, Answer::json).await
 }
 
 async fn events_list(call: Call) -> Result<Answer> {

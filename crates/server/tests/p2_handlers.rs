@@ -6,7 +6,9 @@ use std::sync::Arc;
 use axum::body::Body;
 use bembel_contract::Registry;
 use bembel_core::event::EventType;
-use bembel_core::{BranchId, BranchSel, ChangeSetId, Config, Problem, SpaceName, SubjectKind};
+use bembel_core::{
+    BranchId, BranchSel, ChangeSetId, CommandResult, Config, Problem, SpaceName, SubjectKind,
+};
 use bembel_engine::{AllowAll as EngineAllowAll, Engine, PackRegistry, word_commands};
 use bembel_rules::NoRules;
 use bembel_server::probes::Readiness;
@@ -43,6 +45,7 @@ fields:
 
 struct Setup {
     state: AppState,
+    person: bembel_core::Actor,
     branch: BranchId,
     change_set: Uuid,
     rack: String,
@@ -132,6 +135,7 @@ async fn setup(pool: PgPool) -> Setup {
     };
     Setup {
         state,
+        person,
         branch: BranchId::from_uuid(id),
         change_set,
         rack,
@@ -300,4 +304,103 @@ async fn holds_through_the_router(pool: PgPool) {
     )
     .await;
     assert_eq!(status, StatusCode::NOT_FOUND, "{problem}");
+}
+
+/// Claims a key for a `commands.submit` call on the branch of the setup,
+/// as the dispatch does.
+async fn claim(s: &Setup, key: &str, body: &Value) -> (String, bembel_server::idempotency::Claim) {
+    use bembel_server::idempotency::{self, Begin};
+    let path = format!("/v1/spaces/lab/branches/{}/commands", s.branch);
+    let operation = *s.state.registry.get("commands.submit").unwrap();
+    let mut headers = http::HeaderMap::new();
+    headers.insert("idempotency-key", key.parse().unwrap());
+    let print = idempotency::fingerprint(&operation, &path, None, &headers, Some(body), None);
+    match idempotency::begin(&s.state, &s.person, &operation, key, &print)
+        .await
+        .unwrap()
+    {
+        Begin::Run(claim) => (path, claim),
+        Begin::Replay(_) => panic!("the key is new"),
+    }
+}
+
+async fn device_events(s: &Setup) -> i64 {
+    let mut conn = s.state.pool().acquire().await.unwrap();
+    sqlx::query_scalar("SELECT count(*) FROM event WHERE type = 'record.created' AND branch = $1")
+        .bind(s.branch.uuid())
+        .fetch_one(&mut *conn)
+        .await
+        .unwrap()
+}
+
+#[sqlx::test(migrator = "bembel_store::MIGRATOR")]
+async fn a_retry_after_a_crash_replays_the_answer(pool: PgPool) {
+    use bembel_server::idempotency::AnswerHook;
+    use bembel_server::{Answer, idempotency};
+    let s = setup(pool).await;
+    let body = json!({"commands": [
+        {"op": "record.create", "kind": "lab/device", "set": {"lab/device.name": "a"}}
+    ]});
+    let (path, claim) = claim(&s, "key-crash-001", &body).await;
+
+    // The call commits through the engine; the replica stops before the
+    // dispatch ends the call.
+    let hook = Arc::new(AnswerHook::new(claim.key(), Answer::json::<CommandResult>));
+    let batch = serde_json::from_value(body.clone()).unwrap();
+    let (lab, sel): (SpaceName, _) = ("lab".parse().unwrap(), BranchSel::Id(s.branch));
+    let work = s.state.engine.submit(&s.person, &lab, &sel, batch);
+    let first = bembel_engine::with_commit_hook(hook, work).await.unwrap();
+    std::mem::forget(claim);
+    assert_eq!(device_events(&s).await, 1);
+
+    // Long after the time limit of the call, the retry gets the stored
+    // answer and the batch does not run again.
+    sqlx::query("UPDATE idempotency_key SET created_at = now() - interval '1 hour'")
+        .execute(s.state.pool())
+        .await
+        .unwrap();
+    let response = router(s.state.clone())
+        .oneshot(post(&path, Some("key-crash-001"), body.clone()))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(response.headers()[idempotency::IDEMPOTENT_REPLAYED], "true");
+    let bytes = response.into_body().collect().await.unwrap().to_bytes();
+    let replayed: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(replayed, serde_json::to_value(&first).unwrap());
+    assert_eq!(device_events(&s).await, 1);
+
+    // A normal keyed call stores its answer in the write transaction too.
+    let (status, done) = call(&s.state, post(&path, Some("key-crash-002"), body.clone())).await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, again) = call(&s.state, post(&path, Some("key-crash-002"), body)).await;
+    assert_eq!((status, &again), (StatusCode::OK, &done));
+    assert_eq!(device_events(&s).await, 2);
+}
+
+#[sqlx::test(migrator = "bembel_store::MIGRATOR")]
+async fn a_lost_claim_rolls_the_write_back(pool: PgPool) {
+    use bembel_core::Code;
+    use bembel_server::Answer;
+    use bembel_server::idempotency::AnswerHook;
+    let s = setup(pool).await;
+    let body = json!({"commands": [
+        {"op": "record.create", "kind": "lab/device", "set": {"lab/device.name": "a"}}
+    ]});
+    let (_, claim) = claim(&s, "key-lost-0001", &body).await;
+    // Another call takes the key over: the claim has a new time.
+    sqlx::query("UPDATE idempotency_key SET created_at = now() - interval '1 hour'")
+        .execute(s.state.pool())
+        .await
+        .unwrap();
+    let hook = Arc::new(AnswerHook::new(claim.key(), Answer::json::<CommandResult>));
+    let batch = serde_json::from_value(body).unwrap();
+    let (lab, sel): (SpaceName, _) = ("lab".parse().unwrap(), BranchSel::Id(s.branch));
+    let work = s.state.engine.submit(&s.person, &lab, &sel, batch);
+    let problem = bembel_engine::with_commit_hook(hook, work)
+        .await
+        .unwrap_err();
+    assert!(problem.is(Code::IdempotencyInProgress), "{problem}");
+    assert_eq!(device_events(&s).await, 0);
+    drop(claim);
 }
