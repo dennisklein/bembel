@@ -849,15 +849,23 @@ fn relation_records_of_any_kind_have_typed_values() {
 
 #[test]
 fn plus_bounds_the_strings_and_lists_that_it_builds() {
-    let fx = Fixture::new();
-    let stage = format!("map(a, {})", vec!["a"; 30].join(" + "));
+    // The limits of size end the evaluation, not the deadline.
+    let fx = Fixture::with(CelRules::new(
+        RuleLimits {
+            eval_timeout: Duration::from_secs(5),
+            ..RuleLimits::default()
+        },
+        Vec::new(),
+    ));
+    // Each stage makes each item 10 times longer.
+    let stage = format!("map(a, {})", ["a"; 10].join(" + "));
     let strings = format!("size(['x'].{stage}.{stage}.{stage}.{stage}.{stage}[0]) > 0");
     let started = std::time::Instant::now();
     assert!(matches!(
         fx.eval(RACK_KIND, RACK, &strings),
         Err(EvalError::Error(message)) if message.contains("64 KiB")
     ));
-    let lists = format!("size([[1]].{stage}.{stage}.{stage}[0]) > 0");
+    let lists = format!("size([[1]].{stage}.{stage}.{stage}.{stage}.{stage}[0]) > 0");
     assert!(matches!(
         fx.eval(RACK_KIND, RACK, &lists),
         Err(EvalError::Error(message)) if message.contains("10000 items")

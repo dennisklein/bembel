@@ -51,13 +51,53 @@ const ITEMS_PER_UNIT: usize = 8;
 /// It bounds and charges the strings and lists that `+` builds.
 pub(crate) const ADD: &str = "@add";
 /// The function that the check puts around the argument of `string()` and
-/// `bytes()`. It charges the budget for the copy of a string or bytes.
+/// `bytes()`, and around each item of a list and each value of a map that
+/// the source builds. It charges the budget for the copy of the value.
 const METER: &str = "@meter";
+/// The function that the check puts in place of each `matches()`. It
+/// compiles the pattern with the limits of [`regex`].
+const MATCHES: &str = "@matches";
+/// A regular expression compiles to at most this many bytes. A larger one
+/// can take seconds for one match on a string of 64 KiB.
+pub(crate) const MAX_REGEX: usize = 1024 * 1024;
 
-/// Puts [`ADD`] in place of each `+` of the source, and [`METER`] around
-/// the argument of each `string()` and `bytes()`. The `+` of the macro
-/// steps stays: it appends to the accumulator `@result`, which the
-/// comprehension and the iteration limit bound.
+/// Compiles a regular expression of `matches()` with the size limit.
+pub(crate) fn regex(pattern: &str) -> Result<regex::Regex, String> {
+    regex::RegexBuilder::new(pattern)
+        .size_limit(MAX_REGEX)
+        .build()
+        .map_err(|error| match error {
+            regex::Error::CompiledTooBig(_) => format!(
+                "the regular expression compiles to more than {} KiB",
+                MAX_REGEX / 1024
+            ),
+            // The text of a syntax error repeats the pattern.
+            _ => "the pattern is not a valid regular expression".to_owned(),
+        })
+}
+
+/// Wraps an expression in a call of [`METER`].
+fn metered(expr: &mut IdedExpr) {
+    if matches!(expr.expr, Expr::Literal(_)) {
+        return;
+    }
+    let inner = std::mem::take(expr);
+    *expr = IdedExpr {
+        id: inner.id,
+        expr: Expr::Call(CallExpr {
+            func_name: METER.to_owned(),
+            target: None,
+            args: vec![inner],
+        }),
+    };
+}
+
+/// Puts [`ADD`] in place of each `+` of the source, [`MATCHES`] in place of
+/// each `matches()`, and [`METER`] around the argument of each `string()`
+/// and `bytes()` and around each item that a list or a map copies. The `+`
+/// of the macro steps stays: it appends to the accumulator `@result`, which
+/// the comprehension and the iteration limit bound. The item that it
+/// appends is in a list, and thus metered.
 pub(crate) fn meter(expr: &mut IdedExpr) {
     match &mut expr.expr {
         Expr::Call(call) => {
@@ -68,17 +108,15 @@ pub(crate) fn meter(expr: &mut IdedExpr) {
             if call.func_name == operators::ADD && call.target.is_none() && !of_macro {
                 call.func_name = ADD.to_owned();
             }
+            if call.func_name == "matches" {
+                if let Some(target) = call.target.take() {
+                    call.args.insert(0, *target);
+                }
+                call.func_name = MATCHES.to_owned();
+            }
             let copies = matches!(call.func_name.as_str(), "string" | "bytes");
             if copies && call.target.is_none() && call.args.len() == 1 {
-                let arg = std::mem::take(&mut call.args[0]);
-                call.args[0] = IdedExpr {
-                    id: arg.id,
-                    expr: Expr::Call(CallExpr {
-                        func_name: METER.to_owned(),
-                        target: None,
-                        args: vec![arg],
-                    }),
-                };
+                metered(&mut call.args[0]);
             }
             if let Some(target) = &mut call.target {
                 meter(target);
@@ -96,12 +134,18 @@ pub(crate) fn meter(expr: &mut IdedExpr) {
                 meter(part);
             }
         }
-        Expr::List(list) => list.elements.iter_mut().for_each(meter),
+        Expr::List(list) => {
+            for element in &mut list.elements {
+                meter(element);
+                metered(element);
+            }
+        }
         Expr::Map(map) => {
             for entry in &mut map.entries {
                 if let EntryExpr::MapEntry(entry) = &mut entry.expr {
                     meter(&mut entry.key);
                     meter(&mut entry.value);
+                    metered(&mut entry.value);
                 }
             }
         }
@@ -148,6 +192,7 @@ fn bridge(ftx: &FunctionContext, Arguments(args): Arguments) -> Result<Cel, Exec
     let name = match ftx.name {
         ADD => "_+_",
         METER => "string",
+        MATCHES => "matches",
         other => other,
     };
     match answer {
@@ -200,6 +245,7 @@ impl Runtime {
             limit: self.limits.max_runtime_cost,
             deadline,
             records: Mutex::new(HashMap::new()),
+            regexes: Mutex::new(HashMap::new()),
         };
         let interrupt = Deadline::at(deadline);
         let mut ctx = Context::with_env(self.env.clone());
@@ -207,7 +253,7 @@ impl Runtime {
             .iter()
             .map(|b| b.name())
             .chain(pack.iter().map(|f| f.name))
-            .chain([ADD, METER]);
+            .chain([ADD, METER, MATCHES]);
         for name in names {
             ctx.add_function(name, bridge)
                 .map_err(|e| EvalError::Error(e.to_string()))?;
@@ -288,6 +334,8 @@ struct State<'a> {
     deadline: Instant,
     /// The CEL values of the records, by thing.
     records: Mutex<HashMap<Ulid, Cel>>,
+    /// The compiled patterns of `matches()`, by pattern.
+    regexes: Mutex<HashMap<String, Arc<regex::Regex>>>,
 }
 
 impl VariableResolver for State<'_> {
@@ -448,6 +496,69 @@ impl<'a> State<'a> {
         records.first().map_or(Cel::Null, |r| self.record(r))
     }
 
+    /// Charges the budget for the copy of a value: 1 unit for each
+    /// [`ITEMS_PER_UNIT`] items of its lists and maps, nested items too,
+    /// and 1 unit for each [`BYTES_PER_UNIT`] bytes of its strings and
+    /// bytes. The count stops at the limit, so that it ends soon.
+    fn charge_copy(&self, values: &[&Cel]) -> Outcome<()> {
+        let left = self
+            .limit
+            .saturating_sub(self.spent.load(Ordering::Relaxed))
+            .saturating_add(1);
+        let (mut items, mut bytes) = (0u64, 0u64);
+        let mut stack: Vec<&Cel> = values.to_vec();
+        while let Some(value) = stack.pop() {
+            match value {
+                Cel::List(list) => {
+                    items += list.len() as u64;
+                    stack.extend(list.iter());
+                }
+                Cel::Map(map) => {
+                    items += map.map.len() as u64;
+                    stack.extend(map.map.values());
+                }
+                Cel::String(text) => bytes += text.len() as u64,
+                Cel::Bytes(data) => bytes += data.len() as u64,
+                _ => {}
+            }
+            let units = items / ITEMS_PER_UNIT as u64 + bytes / BYTES_PER_UNIT as u64;
+            if units > left {
+                return self.charge(units);
+            }
+        }
+        self.charge(items / ITEMS_PER_UNIT as u64 + bytes / BYTES_PER_UNIT as u64)
+    }
+
+    /// `matches()`: the pattern compiles with the limits of [`regex`], once
+    /// for each evaluation. It charges the budget by the length of the text
+    /// and of a new pattern.
+    fn matches(&self, args: &[Cel]) -> Outcome<Cel> {
+        let [Cel::String(text), Cel::String(pattern)] = args else {
+            return fail("matches() takes a string and a pattern");
+        };
+        self.charge(CALL_COST)?;
+        let cached = self
+            .regexes
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(pattern.as_str())
+            .cloned();
+        let compiled = match cached {
+            Some(compiled) => compiled,
+            None => {
+                self.charge_bytes(pattern.len())?;
+                let compiled = Arc::new(regex(pattern).map_err(Failure::Error)?);
+                self.regexes
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .insert(pattern.to_string(), compiled.clone());
+                compiled
+            }
+        };
+        self.charge_bytes(text.len())?;
+        Ok(Cel::Bool(compiled.is_match(text)))
+    }
+
     /// `+` of the source: a string, bytes or list result has a maximum
     /// size and charges the budget by its size.
     fn add(&self, args: &[Cel]) -> Outcome<Cel> {
@@ -467,14 +578,18 @@ impl<'a> State<'a> {
                 if len > MAX_STRING {
                     return fail("a bytes value has more than 64 KiB");
                 }
-                len / BYTES_PER_UNIT
+                self.charge_bytes(len)?;
+                // The `+` of the values of the `cel` crate has no bytes.
+                return Ok(Cel::Bytes(Arc::new([x.as_slice(), y.as_slice()].concat())));
             }
             (Cel::List(x), Cel::List(y)) => {
                 let len = x.len() + y.len();
                 if len > MAX_LIST {
                     return fail(format!("a list has more than {MAX_LIST} items"));
                 }
-                len / ITEMS_PER_UNIT
+                // The result copies the items, nested items too.
+                self.charge_copy(&[a, b])?;
+                0
             }
             _ => 0,
         };
@@ -491,14 +606,10 @@ impl<'a> State<'a> {
         match (name, args) {
             (ADD, _) => return self.add(args),
             (METER, [value]) => {
-                let len = match value {
-                    Cel::String(text) => text.len(),
-                    Cel::Bytes(bytes) => bytes.len(),
-                    _ => 0,
-                };
-                self.charge_bytes(len)?;
+                self.charge_copy(&[value])?;
                 return Ok(value.clone());
             }
+            (MATCHES, _) => return self.matches(args),
             _ => {}
         }
         self.charge(CALL_COST)?;

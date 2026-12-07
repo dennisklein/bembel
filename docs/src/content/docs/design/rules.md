@@ -69,9 +69,9 @@ The supported subset has no protocol buffer types, no optional values and no ext
 
 The engine checks each CEL expression when a command puts a word, a screen or a query. A failed check gives `422 cel.invalid` with the position.
 
-1. The text has at most 4 KiB. The parsed tree has at most 1000 nodes. Comprehensions nest at most 2 deep.
+1. The text has at most 4 KiB. The parsed tree has at most 1000 nodes and at most 32 levels; the argument of `string()` and `bytes()` and the items of a list or a map count one level more. Comprehensions nest at most 2 deep.
 2. Each identifier is a variable of the table below, or a comprehension variable.
-3. Each function is in the allow list, with the right number of arguments.
+3. Each function is in the allow list, with the right number of arguments. A conversion such as `int()` or `bytes()` takes only the types that CEL converts. A literal pattern of `matches()` compiles.
 4. Each field path exists in the words that the expression can see. Where the field type is known, the checker compares types. A comparison of an `enum` field with a string checks that the list holds the value.
 5. The static cost is at most `rules.max_static_cost`.
 6. Relation calls take only literals, `self`, fields of `self`, `params` or another relation call as arguments. They nest at most 2 deep.
@@ -135,13 +135,14 @@ The `cel` crate gives an iteration limit and a cancellation deadline. Bembel set
 | Guard | How | Default | Setting |
 |---|---|---|---|
 | Static cost | The checker walks the tree. Each node costs 1. A comprehension over any list multiplies the cost of its body by the maximum size of the list: 1000 for value lists, a map, a JSON value and a member of `params`, the max size for function results. | 1 000 000 | `rules.max_static_cost` |
-| Runtime budget | Each custom function charges 10 units per call and 1 unit per returned record against a counter of the evaluation. `+`, `string()`, `bytes()` and the string functions charge 1 unit for each 64 bytes and 1 unit for each 8 items of a list. The iteration limit counts comprehension steps. | 100 000 | `rules.max_runtime_cost` |
-| Time | The evaluation runs on a bounded blocking pool with no database handle. The deadline ends it. | 50 ms per evaluation; 2 s per command; 20 s per forecast | `rules.eval_timeout`, `rules.command_timeout`, `join.rules_timeout` |
+| Runtime budget | Each custom function and `matches()` charge 10 units per call and 1 unit per returned record against a counter of the evaluation. `+`, `string()`, `bytes()`, `matches()` and the string functions charge 1 unit for each 64 bytes. A list or a map that the evaluation builds (a literal, `+`, `map`, `filter`) charges 1 unit for each 8 items that it copies, nested items too. The iteration limit counts comprehension steps. | 100 000 | `rules.max_runtime_cost` |
+| Time | The evaluation runs on a bounded blocking pool with no database handle. Each comprehension step and each call of a custom function or of `matches()` reads the deadline; the deadline ends the evaluation. | 50 ms per evaluation; 2 s per command; 20 s per forecast | `rules.eval_timeout`, `rules.command_timeout`, `join.rules_timeout` |
 | Query | One call of `records.query`, `queries.run`, `search.run` or the inventory. The filter of each candidate stops at the deadline. | 5 s; 10 000 candidates | `query.timeout`, `query.max_scan` |
 
 - An exceeded budget or deadline ends the evaluation with the finding `rule.cost-exceeded` at level `warning`.
 - Lists in record values are at most 1000 items. Thus macros over values stay bounded.
 - A string or a `bytes` value is at most 64 KiB. A list that `+` builds is at most 10 000 items.
+- The pattern of `matches()` compiles to at most 1 MiB, one time for each evaluation. A larger pattern can take seconds for one match; it gives `rule.error`.
 - A window is at most 366 days long. Its `rrule` has at most 96 start times in a day, and no `BYSECOND`, `COUNT` or `DTSTART`.
 
 ## Findings and tasks

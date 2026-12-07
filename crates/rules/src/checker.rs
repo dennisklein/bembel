@@ -26,6 +26,9 @@ use crate::snapshot::{FindValue, Relation};
 
 /// The most nodes of the parsed tree, after macro expansion.
 pub(crate) const MAX_NODES: usize = 1000;
+/// The parsed tree is at most this deep, after macro expansion. The
+/// evaluation recurses once for each level, on the stack of its thread.
+pub(crate) const MAX_DEPTH: u32 = 32;
 /// Comprehensions nest at most this deep.
 pub(crate) const MAX_NESTING: u32 = 2;
 /// Relation calls nest at most this deep.
@@ -273,20 +276,23 @@ pub(crate) fn check(
             reason: format!("the expression has more than {} bytes", limits::CEL_BYTES),
         });
     }
-    let (expr, info) = cel_env
-        .parser()
-        .enable_ident_escape_syntax(true)
-        .parse_with_source_info(source)
-        .map_err(|errors| {
-            let first = errors.errors.first();
-            CelError {
-                position: first.map(|e| (to_u32(e.pos.0), to_u32(e.pos.1))),
-                reason: first.map_or_else(
-                    || "the expression does not parse".into(),
-                    |e| format!("the expression does not parse: {}", e.msg),
-                ),
-            }
-        })?;
+    let (expr, info) = parse(cel_env, source)?.map_err(|errors| {
+        let first = errors.errors.first();
+        // The error of the recursion limit has no position in the source.
+        if first.is_some_and(|e| e.msg.contains("Recursion limit")) {
+            return CelError {
+                position: Some((1, 1)),
+                reason: "the expression does not parse: it nests too deep".into(),
+            };
+        }
+        CelError {
+            position: first.map(|e| (to_u32(e.pos.0), to_u32(e.pos.1))),
+            reason: first.map_or_else(
+                || "the expression does not parse".into(),
+                |e| format!("the expression does not parse: {}", e.msg),
+            ),
+        }
+    })?;
     let mut walker = Walker::new(env, pack, source, &info);
     for (alias, word) in env.uses {
         if env.words.word(word).is_none() {
@@ -335,6 +341,36 @@ pub(crate) fn check(
     })
 }
 
+/// The parser of the `cel` crate recurses several frames deep for each level
+/// of the source, and its recursion limit counts only some of them. One
+/// level takes more than 100 KiB of stack in a build without optimisation.
+/// Thus the parse runs on its own thread with this stack. The memory of the
+/// stack is reserved, not used, until the parse goes deep.
+const PARSE_STACK: usize = 256 * 1024 * 1024;
+
+type Parsed = Result<(IdedExpr, SourceInfo), cel::ParseErrors>;
+
+/// Parses the source on a thread with [`PARSE_STACK`].
+fn parse(cel_env: &cel::Env, source: &str) -> Result<Parsed, CelError> {
+    let failed = |what: &str| CelError {
+        position: Some((1, 1)),
+        reason: format!("the expression does not parse: {what}"),
+    };
+    std::thread::scope(|scope| {
+        let parser = std::thread::Builder::new()
+            .name("cel-parse".into())
+            .stack_size(PARSE_STACK)
+            .spawn_scoped(scope, || {
+                cel_env
+                    .parser()
+                    .enable_ident_escape_syntax(true)
+                    .parse_with_source_info(source)
+            })
+            .map_err(|_| failed("no thread for the parser"))?;
+        parser.join().map_err(|_| failed("the parser failed"))
+    })
+}
+
 fn to_u32(n: isize) -> u32 {
     u32::try_from(n.max(1)).unwrap_or(u32::MAX)
 }
@@ -366,6 +402,8 @@ struct Walker<'a, 'e> {
     scopes: Vec<(String, Info)>,
     nesting: u32,
     nodes: usize,
+    /// The level of the node under check.
+    depth: u32,
     relations: Vec<RelationCall>,
     reads: Vec<WordRef>,
     fields: BTreeSet<FieldPath>,
@@ -393,6 +431,7 @@ impl<'a, 'e> Walker<'a, 'e> {
             scopes: Vec::new(),
             nesting: 0,
             nodes: 0,
+            depth: 0,
             relations: Vec::new(),
             reads: Vec::new(),
             fields: BTreeSet::new(),
@@ -415,6 +454,24 @@ impl<'a, 'e> Walker<'a, 'e> {
     }
 
     fn walk(&mut self, expr: &IdedExpr, at: u64) -> Checking<Info> {
+        self.depth += 1;
+        if self.depth > MAX_DEPTH {
+            let at = if self.info.offset_for(expr.id).is_some() {
+                expr.id
+            } else {
+                at
+            };
+            return Err(self.error(
+                at,
+                format!("the expression nests more than {MAX_DEPTH} levels deep"),
+            ));
+        }
+        let info = self.walk_node(expr, at);
+        self.depth -= 1;
+        info
+    }
+
+    fn walk_node(&mut self, expr: &IdedExpr, at: u64) -> Checking<Info> {
         self.nodes += 1;
         let at = if self.info.offset_for(expr.id).is_some() {
             expr.id
@@ -439,12 +496,15 @@ impl<'a, 'e> Walker<'a, 'e> {
                 }
                 let mut ty = Ty::Null;
                 let (mut cost, mut depth) = (1u64, None);
+                // The evaluation meters each item in one more call.
+                self.depth += 1;
                 for element in &list.elements {
                     let item = self.walk(element, at)?;
                     ty = ty.join(&item.ty);
                     cost = cost.saturating_add(item.cost);
                     depth = max_depth(depth, item.depth);
                 }
+                self.depth -= 1;
                 let ty = if ty == Ty::Null && list.elements.is_empty() {
                     Ty::Dyn
                 } else {
@@ -473,7 +533,9 @@ impl<'a, 'e> Walker<'a, 'e> {
                             self.error(at, format!("a map key cannot be a {}", key.ty.name()))
                         );
                     }
+                    self.depth += 1;
                     let value = self.walk(&entry_expr.value, at)?;
+                    self.depth -= 1;
                     ty = ty.join(&value.ty);
                     cost = cost.saturating_add(key.cost).saturating_add(value.cost);
                 }
@@ -891,16 +953,42 @@ impl<'a, 'e> Walker<'a, 'e> {
                 Ok(Info::of(Ty::Bool).cost(sum_cost(&infos)))
             }
             "string" | "int" | "uint" | "double" | "bytes" | "timestamp" | "duration" => {
+                // The evaluation wraps the argument of `string()` and
+                // `bytes()` in one more call; see `eval::meter`.
+                let metered = matches!(name, "string" | "bytes");
+                self.depth += u32::from(metered);
                 let infos = self.walk_args(name, args, 1, at)?;
-                let ty = match name {
-                    "string" => Ty::String,
-                    "int" => Ty::Int,
-                    "uint" => Ty::UInt,
-                    "double" => Ty::Double,
-                    "bytes" => Ty::Bytes,
-                    "timestamp" => Ty::Timestamp,
-                    _ => Ty::Duration,
+                self.depth -= u32::from(metered);
+                let (ty, from): (Ty, &[&str]) = match name {
+                    "string" => (
+                        Ty::String,
+                        &[
+                            "bool",
+                            "int",
+                            "uint",
+                            "double",
+                            "string",
+                            "bytes",
+                            "timestamp",
+                            "duration",
+                        ],
+                    ),
+                    "int" => (Ty::Int, &["int", "uint", "double", "string"]),
+                    "uint" => (Ty::UInt, &["int", "uint", "double", "string"]),
+                    "double" => (Ty::Double, &["int", "uint", "double", "string"]),
+                    "bytes" => (Ty::Bytes, &["string", "bytes"]),
+                    "timestamp" => (Ty::Timestamp, &["int", "string", "timestamp"]),
+                    _ => (Ty::Duration, &["string", "duration"]),
                 };
+                // The conversions of the `cel` crate; another type fails at
+                // run time.
+                let arg = infos[0].ty.name();
+                if infos[0].ty != Ty::Dyn && !from.contains(&arg.as_str()) {
+                    return Err(self.error(
+                        at,
+                        format!("{name}() takes a {}, not a {arg}", from.join(", a ")),
+                    ));
+                }
                 Ok(Info::of(ty).cost(sum_cost(&infos)))
             }
             "max" | "min" => {
@@ -1035,7 +1123,7 @@ impl<'a, 'e> Walker<'a, 'e> {
 
     fn regex(&self, info: &Info, at: u64) -> Checking<()> {
         if let Some(Lit::Str(pattern)) = &info.lit
-            && let Err(error) = regex::Regex::new(pattern)
+            && let Err(error) = crate::eval::regex(pattern)
         {
             return Err(self.error(at, format!("bad regular expression: {error}")));
         }

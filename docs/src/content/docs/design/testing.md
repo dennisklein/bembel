@@ -65,6 +65,8 @@ The tests in `crates/server/tests/concurrency/` run real parallel transactions. 
 
 - Each function of the [CEL reference](/bembel/reference/cel/) has a test in `crates/rules/tests/p4_cel.rs`. Other tests cover absent fields, refused features, the static cost, the runtime budget, the deadline and the size limits.
 - Property tests check that the checker never panics and that integer arithmetic gives the result of Rust.
+- A property test makes expressions from a grammar (literals, fields, the Bembel functions, comprehensions, growing strings and lists, deep nesting) over random record values. Each check and each evaluation ends without a panic or a stack overflow, within the cost and time limits, with a value or a typed error. An accepted expression never fails as an unknown function or a missing overload. Each PR: 64 cases. Nightly: `PROPTEST_CASES`.
+- Table tests cover the known traps: exponential string and list growth, deep nesting in the parser, integer and time overflow, and costly regular expressions.
 - Tests read a sensitive field as an agent: records, diffs, forecasts, findings, views and rules. The value is in no answer.
 - (Later) The cel-spec conformance files run for the supported features. A list in the test names the excluded files.
 - (Later) A fuzz target and a property test check that each expression that passes the checker ends within `rules.eval_timeout` on a worst-case record: lists of 1000 items, 1000 children. 60 s per PR, 1 h nightly.

@@ -21,6 +21,8 @@ Rules, filters and computed fields use CEL. See [rules](/bembel/design/rules/) f
 | CEL extension libraries (strings, math, sets, encoders) | No. Bembel functions replace the parts that rules need. |
 | CEL type checker | No. The Bembel checker replaces it. |
 
+`matches()` takes the syntax of the Rust `regex` crate. The pattern compiles to at most 1 MiB; see the [cost limits](/bembel/design/rules/#cost-limits).
+
 ## Relation functions
 
 A relation function reads other records of the [rule snapshot](/bembel/design/rules/#rule-snapshot). The checker uses the maximum size of a list result for the static cost.
