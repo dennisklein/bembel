@@ -8,14 +8,17 @@
 use std::collections::BTreeMap;
 
 use bembel_core::dto::read::{
-    QueryDecl, QueryGetQuery, QueryListQuery, QueryRun, Reach, RecordPage, SavedQuery,
+    ContextParams, QueryDecl, QueryGetQuery, QueryListQuery, QueryRun, Reach, RecordPage,
+    SavedQuery,
 };
 use bembel_core::field::FieldDef;
-use bembel_core::id::{QueryId, is_short_name};
+use bembel_core::id::{FieldPath, QueryId, is_short_name};
+use bembel_core::record::Record;
 use bembel_core::{
     Actor, Code, PageParams, Permission, Problem, Result, SpaceName, SubjectId, SubjectKind,
     Timestamp,
 };
+use bembel_rules::WordLookup;
 use bembel_store::landscape;
 use bembel_store::{Conn, DbResultExt};
 use serde_json::{Value, json};
@@ -78,6 +81,20 @@ pub fn with_defaults(
         }
     }
     Ok(out)
+}
+
+/// Records that one step of an export reads.
+const EXPORT_PAGE: u32 = 1000;
+
+/// The result of a pinned query for an export.
+#[derive(Debug, Clone)]
+pub struct QueryRows {
+    /// The records in id order. `fields` of each holds the columns.
+    pub records: Vec<Record>,
+    /// The specs of `fields` that name a plain field, with the field.
+    pub paths: Vec<(String, FieldPath)>,
+    /// The specs of `fields` that compute a value.
+    pub computed: Vec<String>,
 }
 
 #[derive(Debug, Clone, FromRow)]
@@ -332,6 +349,65 @@ impl Engine {
             .db()?;
         row.ok_or_else(|| Problem::not_found(format!("no team query {name}@{revision}")))?
             .to_saved()
+    }
+
+    /// The result of a pinned team query on main at `seq`, as `actor`
+    /// reads it: all pages, with the columns of `fields`. Sensitive values
+    /// stay out. The export of a git target uses it.
+    pub async fn pinned_query_rows(
+        &self,
+        actor: &Actor,
+        space: &SpaceName,
+        pin: &str,
+        seq: i64,
+    ) -> Result<QueryRows> {
+        let (name, revision) = parse_pin(pin)?;
+        let mut conn = self.pool.acquire().await.db()?;
+        let conn: &mut Conn = &mut conn;
+        let context = ContextParams {
+            context: None,
+            as_of: None,
+            as_of_seq: Some(seq),
+        };
+        let mut rx = self.read_cx(conn, actor, Some(space), context).await?;
+        let view = self.call_view(conn, &mut rx, space).await?;
+        let saved = self.pinned_query(conn, view.id(), name, revision).await?;
+        let decl = &saved.declaration;
+        let params = with_defaults(&decl.params, &BTreeMap::new())?;
+        let input = PlanInput {
+            of: &decl.of,
+            filter: decl.filter.as_deref(),
+            params: &params,
+            param_defs: Some(&decl.params),
+            fields: &decl.fields,
+            sort: &[],
+        };
+        let plan = self.plan(conn, &mut rx, view, &input).await?;
+        let mut records = Vec::new();
+        let mut after: Option<Vec<Value>> = None;
+        loop {
+            let page = self
+                .run_plan(conn, &mut rx, &plan, after.as_deref(), EXPORT_PAGE)
+                .await?;
+            records.extend(page.records);
+            match page.next {
+                Some(next) => after = Some(next),
+                None => break,
+            }
+        }
+        self.finish_records(conn, &mut rx, &plan, &mut records)
+            .await?;
+        let words = &plan.view.words;
+        for record in &mut records {
+            record
+                .values
+                .retain(|path, _| words.field(path).is_none_or(|f| !f.sensitive));
+        }
+        Ok(QueryRows {
+            records,
+            paths: plan.columns.paths(),
+            computed: plan.columns.computed(),
+        })
     }
 
     /// Checks a declaration: the plan step in main of its space and the

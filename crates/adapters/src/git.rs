@@ -1,8 +1,9 @@
 //! The git export: the file set of a target. See `design/integrations#gitops-export`.
 //!
 //! - The target owns all files under `root` and no file outside it.
-//! - A file holds one record of the query result. Keys are sorted; line
-//!   ends are LF.
+//! - A file holds one record of the query result: its plain fields under
+//!   `values` and the computed columns of `fields` under `fields`. Keys are
+//!   sorted; line ends are LF.
 //! - A record that fails the gate keeps its last file.
 //! - Only a retired record, or a record that leaves the query, loses its
 //!   file. More than `max_deletes` deletes stop the build.
@@ -28,6 +29,8 @@ pub struct GitRow {
     pub kind: WordName,
     pub state: Option<String>,
     pub values: Values,
+    /// The computed columns of `fields`, by their spec.
+    pub columns: BTreeMap<String, Value>,
     /// Why the record fails the gate. `None`: it passes.
     pub held: Option<String>,
 }
@@ -100,7 +103,8 @@ fn placeholders(template: &str) -> Result<Vec<(String, String)>, String> {
     Ok(out)
 }
 
-/// The path of a record below the root.
+/// The path of a record below the root. A placeholder names a plain
+/// field, or a computed column of the same spec.
 fn path_of(template: &str, row: &GitRow) -> Result<String, String> {
     let mut out = template.to_owned();
     for (alias, field) in placeholders(template)? {
@@ -109,6 +113,7 @@ fn path_of(template: &str, row: &GitRow) -> Result<String, String> {
             .iter()
             .find(|(path, _)| path.word.alias() == alias && path.field == field)
             .map(|(_, value)| value)
+            .or_else(|| row.columns.get(&format!("{alias}.{field}")))
             .ok_or_else(|| format!("the record {} has no value {alias}.{field}", row.thing))?;
         let text = match value {
             Value::String(s) => s.clone(),
@@ -152,6 +157,10 @@ pub fn content(row: &GitRow, format: GitFormat) -> Result<Vec<u8>, String> {
         doc.insert("state".into(), state.clone().into());
     }
     doc.insert("values".into(), Value::Object(values));
+    if !row.columns.is_empty() {
+        let columns = row.columns.clone().into_iter().collect();
+        doc.insert("fields".into(), Value::Object(columns));
+    }
     let doc = sorted(&Value::Object(doc));
     let mut text = match format {
         GitFormat::Json => serde_json::to_string_pretty(&doc).map_err(|e| e.to_string())?,
@@ -275,6 +284,7 @@ max_deletes: 1
                     json!({"zeta": 1, "alpha": [2, {"b": 1, "a": 0}]}),
                 ),
             ]),
+            columns: BTreeMap::new(),
             held: None,
         }
     }
@@ -320,6 +330,28 @@ max_deletes: 1
         assert!(text.ends_with("}\n") && !text.contains('\r'));
         let a = text.find("\"alpha\"").unwrap();
         assert!(a < text.find("\"zeta\"").unwrap());
+    }
+
+    #[test]
+    fn computed_columns_go_to_fields() {
+        let mut host = row(0, "cn-017.example.org");
+        host.values.clear();
+        host.columns = BTreeMap::from([
+            ("host.fqdn".to_owned(), json!("cn-017.example.org")),
+            ("ref(self, 'host.rack').rack.name".to_owned(), json!("R07")),
+        ]);
+        let text = String::from_utf8(content(&host, GitFormat::Json).unwrap()).unwrap();
+        let doc: Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(doc["values"], json!({}));
+        assert_eq!(doc["fields"]["ref(self, 'host.rack').rack.name"], "R07");
+        // A placeholder reads a column of the same spec.
+        assert_eq!(
+            path_of("{host.fqdn}.yaml", &host).unwrap(),
+            "cn-017.example.org.yaml"
+        );
+        // A row without columns has no member `fields`.
+        let plain = String::from_utf8(content(&row(0, "a"), GitFormat::Json).unwrap()).unwrap();
+        assert!(!plain.contains("\"fields\""));
     }
 
     #[test]

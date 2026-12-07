@@ -5,12 +5,13 @@ mod p8_seed;
 
 use std::sync::Arc;
 
-use bembel_core::Code;
 use bembel_core::access::Actor;
 use bembel_core::dto::read::{ChefNodeQuery, InventoryQuery, QueryDecl};
 use bembel_core::id::{ThingId, Ulid};
+use bembel_core::{Code, Config};
+use bembel_rules::{CelRules, RuleLimits};
 use bembel_testkit::fixtures::ROLE;
-use p8_seed::{HideSpaces, Seed, name, seed};
+use p8_seed::{HideSpaces, Seed, name, seed, seed_with};
 use serde_json::{Value, json};
 use sqlx::PgPool;
 
@@ -455,4 +456,67 @@ async fn the_chef_node_matches_the_example(pool: PgPool) {
         .await
         .unwrap_err();
     assert!(problem.is(Code::NotFound));
+}
+
+#[sqlx::test(migrator = "bembel_store::MIGRATOR")]
+async fn a_pinned_query_reads_relations_and_computed_fields(pool: PgPool) {
+    let rules = CelRules::new(RuleLimits::default(), Vec::new());
+    let s = seed_with(
+        pool,
+        Config::default(),
+        Arc::new(rules),
+        Arc::new(bembel_engine::AllowAll),
+    )
+    .await;
+    landscape(&s).await;
+    let rack = s
+        .create("cfg", "config/rack", json!({"config/rack.name": "R08"}))
+        .await;
+    s.create(
+        "cfg",
+        "config/host",
+        json!({"config/host.fqdn": "cn-018.example.org", "config/host.rack": rack.to_string()}),
+    )
+    .await;
+    let decl: QueryDecl = serde_json::from_value(json!({
+        "query": "rack-r07", "reach": "team", "team": "infra", "of": "cfg:config/host@1",
+        "where": "ref(self, 'host.rack').rack.name == 'R07'",
+        "fields": ["host.fqdn", "ref(self, 'host.rack').rack.name"]
+    }))
+    .unwrap();
+    s.engine
+        .query_put(&s.actor, "rack-r07", &decl, None)
+        .await
+        .unwrap();
+    let seq: i64 = sqlx::query_scalar("SELECT last_seq FROM space WHERE name = 'cfg'")
+        .fetch_one(&s.pool)
+        .await
+        .unwrap();
+
+    let rows = s
+        .engine
+        .pinned_query_rows(&s.actor, &name("cfg"), "rack-r07@1", seq)
+        .await
+        .unwrap();
+    let paths: Vec<&str> = rows.paths.iter().map(|(spec, _)| spec.as_str()).collect();
+    assert_eq!(paths, ["host.fqdn"]);
+    assert_eq!(rows.computed, ["ref(self, 'host.rack').rack.name"]);
+    assert_eq!(rows.records.len(), 1, "{:?}", rows.records);
+    let host = &rows.records[0];
+    assert_eq!(
+        host.values[&"config/host.fqdn".parse().unwrap()],
+        json!("cn-017.example.org")
+    );
+    assert_eq!(
+        host.fields["ref(self, 'host.rack').rack.name"],
+        json!("R07")
+    );
+
+    // An unknown pin is no result.
+    let problem = s
+        .engine
+        .pinned_query_rows(&s.actor, &name("cfg"), "rack-r07@2", seq)
+        .await
+        .unwrap_err();
+    assert!(problem.is(Code::NotFound), "{problem}");
 }

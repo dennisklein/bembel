@@ -281,6 +281,29 @@ impl Columns {
         self.items.is_empty()
     }
 
+    /// The specs that name a plain field, with the field.
+    pub fn paths(&self) -> Vec<(String, FieldPath)> {
+        self.items
+            .iter()
+            .filter_map(|c| match c {
+                Column::Path(spec, path) => Some((spec.clone(), path.clone())),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// The specs that compute a value, or that read a space the actor
+    /// cannot read.
+    pub fn computed(&self) -> Vec<String> {
+        self.items
+            .iter()
+            .filter_map(|c| match c {
+                Column::Cel(spec, _) | Column::Denied(spec) => Some(spec.clone()),
+                Column::Path(..) => None,
+            })
+            .collect()
+    }
+
     /// The relation calls of the computed columns.
     fn relations(&self) -> Vec<RelationCall> {
         self.items
