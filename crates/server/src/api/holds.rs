@@ -3,7 +3,6 @@
 use bembel_core::Result;
 use bembel_core::dto::commands::{HoldCreate, HoldExtend, HoldPath, HoldsQuery, SpacePath};
 
-use super::commands::detached;
 use crate::call::{Answer, Call, Route, route};
 
 pub fn routes() -> Vec<Route> {
@@ -18,9 +17,10 @@ pub fn routes() -> Vec<Route> {
 async fn create(call: Call) -> Result<Answer> {
     let path: SpacePath = call.path()?;
     let body: HoldCreate = call.json()?;
-    let (engine, actor) = (call.state.engine.clone(), call.actor.clone());
-    // Send workaround: see Engine::write
-    let hold = detached(move || async move { engine.hold_create(&actor, &path.space, body).await })
+    let hold = call
+        .state
+        .engine
+        .hold_create(&call.actor, &path.space, body)
         .await?;
     Answer::created(&hold)
 }
@@ -39,23 +39,20 @@ async fn list(call: Call) -> Result<Answer> {
 async fn extend(call: Call) -> Result<Answer> {
     let path: HoldPath = call.path()?;
     let body: HoldExtend = call.json()?;
-    let (engine, actor) = (call.state.engine.clone(), call.actor.clone());
-    // Send workaround: see Engine::write
-    let hold = detached(move || async move {
-        engine
-            .hold_extend(&actor, &path.space, path.hold, body)
-            .await
-    })
-    .await?;
+    let hold = call
+        .state
+        .engine
+        .hold_extend(&call.actor, &path.space, path.hold, body)
+        .await?;
     Answer::json(&hold)
 }
 
 async fn release(call: Call) -> Result<Answer> {
     let path: HoldPath = call.path()?;
-    let (engine, actor) = (call.state.engine.clone(), call.actor.clone());
-    // Send workaround: see Engine::write
-    let hold =
-        detached(move || async move { engine.hold_release(&actor, &path.space, path.hold).await })
-            .await?;
+    let hold = call
+        .state
+        .engine
+        .hold_release(&call.actor, &path.space, path.hold)
+        .await?;
     Answer::json(&hold)
 }

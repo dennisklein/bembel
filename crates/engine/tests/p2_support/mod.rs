@@ -224,15 +224,17 @@ impl World {
     pub async fn seed_words(&self, space: &SpaceName, yamls: &[&str]) {
         let yamls: Vec<String> = yamls.iter().map(|y| (*y).to_owned()).collect();
         self.engine
-            .write(&self.person, space, &BranchSel::Main, false, async |cx| {
-                for yaml in &yamls {
-                    let name = fixtures::declaration(yaml).name().clone();
-                    let seq = cx
-                        .emit(EventType::WordChanged, None, Some(&name), json!({}))
-                        .await?;
-                    word_commands::put_word(cx, fixtures::word(yaml, seq)).await?;
-                }
-                Ok(())
+            .write(&self.person, space, &BranchSel::Main, false, |cx| {
+                Box::pin(async {
+                    for yaml in &yamls {
+                        let name = fixtures::declaration(yaml).name().clone();
+                        let seq = cx
+                            .emit(EventType::WordChanged, None, Some(&name), json!({}))
+                            .await?;
+                        word_commands::put_word(cx, fixtures::word(yaml, seq)).await?;
+                    }
+                    Ok(())
+                })
             })
             .await
             .unwrap();

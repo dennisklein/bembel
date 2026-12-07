@@ -60,15 +60,17 @@ async fn setup(pool: PgPool) -> Setup {
         .with_ids(Arc::new(SeededIds::new(3)));
     let name: SpaceName = "lab".parse().unwrap();
     let rack = engine
-        .write(&person, &name, &BranchSel::Main, false, async |cx| {
-            for yaml in [RACK, DEVICE] {
-                let word = fixtures::declaration(yaml).name().clone();
-                let seq = cx
-                    .emit(EventType::WordChanged, None, Some(&word), json!({}))
-                    .await?;
-                word_commands::put_word(cx, fixtures::word(yaml, seq)).await?;
-            }
-            Ok(())
+        .write(&person, &name, &BranchSel::Main, false, |cx| {
+            Box::pin(async {
+                for yaml in [RACK, DEVICE] {
+                    let word = fixtures::declaration(yaml).name().clone();
+                    let seq = cx
+                        .emit(EventType::WordChanged, None, Some(&word), json!({}))
+                        .await?;
+                    word_commands::put_word(cx, fixtures::word(yaml, seq)).await?;
+                }
+                Ok(())
+            })
         })
         .await;
     rack.unwrap();

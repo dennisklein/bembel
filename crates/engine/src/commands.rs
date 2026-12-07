@@ -50,39 +50,41 @@ impl Engine {
         batch: CommandBatch,
     ) -> Result<CommandResult> {
         batch.check_shape()?;
-        self.write(actor, space, branch, batch.dry_run, async |cx| {
-            let policy = admit(cx, &batch.commands).await?;
-            let mut run = Batch {
-                created: vec![None; batch.commands.len()],
-                policy,
-            };
-            for (index, command) in batch.commands.iter().enumerate() {
-                cx.command = Some(CommandId::from(cx.engine.ids.ulid()));
-                apply(cx, &mut run, index, command)
-                    .await
-                    .map_err(|p| p.at_command(index))?;
-            }
-            cx.command = None;
-            let findings = rules_run::run(cx, &Impact::of(cx)).await?;
-            if cx.on_main() {
-                let stops: Vec<_> = findings
-                    .added
-                    .iter()
-                    .filter(|f| f.level == Level::Stop)
-                    .collect();
-                if !stops.is_empty() {
-                    let list = serde_json::to_value(&stops).map_err(Problem::internal)?;
-                    return Err(Problem::new(Code::RuleStop)
-                        .detail("a command on main adds a finding at level stop")
-                        .with("findings", list));
+        self.write(actor, space, branch, batch.dry_run, |cx| {
+            Box::pin(async {
+                let policy = admit(cx, &batch.commands).await?;
+                let mut run = Batch {
+                    created: vec![None; batch.commands.len()],
+                    policy,
+                };
+                for (index, command) in batch.commands.iter().enumerate() {
+                    cx.command = Some(CommandId::from(cx.engine.ids.ulid()));
+                    apply(cx, &mut run, index, command)
+                        .await
+                        .map_err(|p| p.at_command(index))?;
                 }
-                outbox(cx).await?;
-            }
-            let head = cx.events.last().map_or(cx.branch.head_seq, |e| e.seq);
-            Ok(CommandResult {
-                events: cloud_events(cx),
-                findings,
-                head,
+                cx.command = None;
+                let findings = rules_run::run(cx, &Impact::of(cx)).await?;
+                if cx.on_main() {
+                    let stops: Vec<_> = findings
+                        .added
+                        .iter()
+                        .filter(|f| f.level == Level::Stop)
+                        .collect();
+                    if !stops.is_empty() {
+                        let list = serde_json::to_value(&stops).map_err(Problem::internal)?;
+                        return Err(Problem::new(Code::RuleStop)
+                            .detail("a command on main adds a finding at level stop")
+                            .with("findings", list));
+                    }
+                    outbox(cx).await?;
+                }
+                let head = cx.events.last().map_or(cx.branch.head_seq, |e| e.seq);
+                Ok(CommandResult {
+                    events: cloud_events(cx),
+                    findings,
+                    head,
+                })
             })
         })
         .await

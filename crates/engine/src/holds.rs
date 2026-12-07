@@ -578,49 +578,51 @@ impl Engine {
         let now = self.clock.now();
         let expires_at = body.expires_at.unwrap_or(now + DEFAULT_LIFE);
         check_expiry(expires_at, now, "/expires_at")?;
-        self.write(actor, space, &BranchSel::Main, false, async |cx| {
-            let set = change_set(cx.conn, body.change_set.uuid()).await?;
-            check_owner(cx, &set).await?;
-            if set.stopped_at.is_some() {
-                return Err(Problem::validation(
-                    "/change_set",
-                    "the change set is stopped",
-                ));
-            }
-            let target = pool_target(cx, &pool, &body.pool.name).await?;
-            let strategy = if body.span.is_some() {
-                Strategy::Exact
-            } else {
-                Strategy::First
-            };
-            let choice = Choice {
-                size: body.size.as_ref(),
-                span: body.span.as_ref(),
-                strategy,
-                hold: None,
-                pointer: "",
-            };
-            let chosen = choose_span(cx, &target, &choice).await?;
-            let hold = insert_hold(
-                cx,
-                &NewHold {
-                    pool: &target.id,
-                    pool_kind: &target.kind,
-                    name: &target.name,
-                    span: chosen.span,
-                    int_span: chosen.int_span,
-                    change_set: Some(body.change_set.uuid()),
-                    branch: None,
-                    expires_at: Some(expires_at),
-                },
-            )
-            .await?;
-            let payload = json!({"hold": hold.id, "pool": hold.pool, "span": hold.span,
-                "change_set": hold.change_set, "expires_at": hold.expires_at});
-            cx.emit(EventType::HoldCreated, Some(&target.id), None, payload)
+        self.write(actor, space, &BranchSel::Main, false, |cx| {
+            Box::pin(async {
+                let set = change_set(cx.conn, body.change_set.uuid()).await?;
+                check_owner(cx, &set).await?;
+                if set.stopped_at.is_some() {
+                    return Err(Problem::validation(
+                        "/change_set",
+                        "the change set is stopped",
+                    ));
+                }
+                let target = pool_target(cx, &pool, &body.pool.name).await?;
+                let strategy = if body.span.is_some() {
+                    Strategy::Exact
+                } else {
+                    Strategy::First
+                };
+                let choice = Choice {
+                    size: body.size.as_ref(),
+                    span: body.span.as_ref(),
+                    strategy,
+                    hold: None,
+                    pointer: "",
+                };
+                let chosen = choose_span(cx, &target, &choice).await?;
+                let hold = insert_hold(
+                    cx,
+                    &NewHold {
+                        pool: &target.id,
+                        pool_kind: &target.kind,
+                        name: &target.name,
+                        span: chosen.span,
+                        int_span: chosen.int_span,
+                        change_set: Some(body.change_set.uuid()),
+                        branch: None,
+                        expires_at: Some(expires_at),
+                    },
+                )
                 .await?;
-            outbox(cx).await?;
-            Ok(hold)
+                let payload = json!({"hold": hold.id, "pool": hold.pool, "span": hold.span,
+                "change_set": hold.change_set, "expires_at": hold.expires_at});
+                cx.emit(EventType::HoldCreated, Some(&target.id), None, payload)
+                    .await?;
+                outbox(cx).await?;
+                Ok(hold)
+            })
         })
         .await
     }
@@ -697,22 +699,24 @@ impl Engine {
     ) -> Result<Hold> {
         let now = self.clock.now();
         check_expiry(body.expires_at, now, "/expires_at")?;
-        self.write(actor, space, &BranchSel::Main, false, async |cx| {
-            let row = change_set_hold(cx, hold, now).await?;
-            sqlx::query("UPDATE hold SET expires_at = $2 WHERE id = $1")
-                .bind(row.id)
-                .bind(body.expires_at)
-                .execute(&mut *cx.conn)
-                .await
-                .db()?;
-            let mut out = row.to_hold(&cx.space_name)?;
-            out.expires_at = Some(body.expires_at);
-            let pool: Option<ThingId> = row.pool_text.parse().ok();
-            let payload = json!({"hold": out.id, "expires_at": out.expires_at});
-            cx.emit(EventType::HoldExtended, pool.as_ref(), None, payload)
-                .await?;
-            outbox(cx).await?;
-            Ok(out)
+        self.write(actor, space, &BranchSel::Main, false, |cx| {
+            Box::pin(async {
+                let row = change_set_hold(cx, hold, now).await?;
+                sqlx::query("UPDATE hold SET expires_at = $2 WHERE id = $1")
+                    .bind(row.id)
+                    .bind(body.expires_at)
+                    .execute(&mut *cx.conn)
+                    .await
+                    .db()?;
+                let mut out = row.to_hold(&cx.space_name)?;
+                out.expires_at = Some(body.expires_at);
+                let pool: Option<ThingId> = row.pool_text.parse().ok();
+                let payload = json!({"hold": out.id, "expires_at": out.expires_at});
+                cx.emit(EventType::HoldExtended, pool.as_ref(), None, payload)
+                    .await?;
+                outbox(cx).await?;
+                Ok(out)
+            })
         })
         .await
     }
@@ -725,15 +729,17 @@ impl Engine {
         hold: HoldId,
     ) -> Result<Hold> {
         let now = self.clock.now();
-        self.write(actor, space, &BranchSel::Main, false, async |cx| {
-            let row = change_set_hold(cx, hold, now).await?;
-            let out = end_hold(cx, &row, HoldState::Released).await?;
-            let pool: Option<ThingId> = row.pool_text.parse().ok();
-            let payload = json!({"hold": out.id, "pool": out.pool, "span": out.span});
-            cx.emit(EventType::HoldReleased, pool.as_ref(), None, payload)
-                .await?;
-            outbox(cx).await?;
-            Ok(out)
+        self.write(actor, space, &BranchSel::Main, false, |cx| {
+            Box::pin(async {
+                let row = change_set_hold(cx, hold, now).await?;
+                let out = end_hold(cx, &row, HoldState::Released).await?;
+                let pool: Option<ThingId> = row.pool_text.parse().ok();
+                let payload = json!({"hold": out.id, "pool": out.pool, "span": out.span});
+                cx.emit(EventType::HoldReleased, pool.as_ref(), None, payload)
+                    .await?;
+                outbox(cx).await?;
+                Ok(out)
+            })
         })
         .await
     }
@@ -741,17 +747,6 @@ impl Engine {
     /// Ends the holds whose time passed and returns their count. The
     /// reaper calls it.
     pub async fn expire_holds(&self) -> Result<u64> {
-        // Send workaround: see Engine::write. The reaper needs a future that
-        // is `Send`; the work runs on a thread of its own.
-        let engine = self.clone();
-        tokio::task::spawn_blocking(move || {
-            tokio::runtime::Handle::current().block_on(engine.expire_due_holds())
-        })
-        .await
-        .map_err(Problem::internal)?
-    }
-
-    async fn expire_due_holds(&self) -> Result<u64> {
         let now = self.clock.now();
         let spaces: Vec<String> = {
             let mut conn = self.pool.acquire().await.db()?;
@@ -771,27 +766,29 @@ impl Engine {
                 continue;
             };
             count += self
-                .write(&actor, &space, &BranchSel::Main, false, async |cx| {
-                    let rows: Vec<HoldRow> = sqlx::query_as(select_hold!(
-                        "WHERE h.space = $1 AND h.state = 'active' AND h.expires_at <= $2 \
+                .write(&actor, &space, &BranchSel::Main, false, |cx| {
+                    Box::pin(async {
+                        let rows: Vec<HoldRow> = sqlx::query_as(select_hold!(
+                            "WHERE h.space = $1 AND h.state = 'active' AND h.expires_at <= $2 \
                          ORDER BY h.id LIMIT $3 FOR UPDATE OF h SKIP LOCKED"
-                    ))
-                    .bind(cx.space.id)
-                    .bind(now)
-                    .bind(EXPIRE_BATCH)
-                    .fetch_all(&mut *cx.conn)
-                    .await
-                    .db()?;
-                    for row in &rows {
-                        let hold = end_hold(cx, row, HoldState::Expired).await?;
-                        let pool: Option<ThingId> = row.pool_text.parse().ok();
-                        let payload = json!({"hold": hold.id, "pool": hold.pool,
+                        ))
+                        .bind(cx.space.id)
+                        .bind(now)
+                        .bind(EXPIRE_BATCH)
+                        .fetch_all(&mut *cx.conn)
+                        .await
+                        .db()?;
+                        for row in &rows {
+                            let hold = end_hold(cx, row, HoldState::Expired).await?;
+                            let pool: Option<ThingId> = row.pool_text.parse().ok();
+                            let payload = json!({"hold": hold.id, "pool": hold.pool,
                             "span": hold.span, "change_set": hold.change_set});
-                        cx.emit(EventType::HoldExpired, pool.as_ref(), None, payload)
-                            .await?;
-                    }
-                    outbox(cx).await?;
-                    Ok(rows.len() as u64)
+                            cx.emit(EventType::HoldExpired, pool.as_ref(), None, payload)
+                                .await?;
+                        }
+                        outbox(cx).await?;
+                        Ok(rows.len() as u64)
+                    })
                 })
                 .await?;
         }
