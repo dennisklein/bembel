@@ -31,3 +31,8 @@ CREATE TABLE edge_end (               -- graph ends with max = 1
   PRIMARY KEY (space, branch, edge, endpoint)
 );
 CREATE UNIQUE INDEX edge_end_single ON edge_end (space, edge_kind, endpoint) WHERE on_main AND NOT deleted;
+
+CREATE TABLE hold_span (              -- the span of a hold, in the form of its pool
+  hold  uuid PRIMARY KEY,             -- hold.id; 0008 creates the hold table
+  span  jsonb NOT NULL
+);
