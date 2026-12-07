@@ -210,7 +210,7 @@ impl Engine {
         let mut branches = Vec::new();
         for branch in &all {
             if !self
-                .can_read(conn, actor, &branch.space_name, &mut readable)
+                .can_read_cached(conn, actor, &branch.space_name, &mut readable)
                 .await?
             {
                 continue;
@@ -222,7 +222,7 @@ impl Engine {
         let mut holds = Vec::new();
         for hold in holds_of_change_set(conn, row.id).await? {
             if self
-                .can_read(conn, actor, hold.space.as_str(), &mut readable)
+                .can_read_cached(conn, actor, hold.space.as_str(), &mut readable)
                 .await?
             {
                 holds.push(hold);
@@ -245,7 +245,7 @@ impl Engine {
     }
 
     /// True when the actor may read the space; the answers are cached.
-    async fn can_read(
+    async fn can_read_cached(
         &self,
         conn: &mut Conn,
         actor: &Actor,
@@ -278,7 +278,7 @@ impl Engine {
         }
         for branch in branches_of_change_set(conn, row.id).await? {
             if self
-                .can_read(conn, actor, &branch.space_name, cache)
+                .can_read_cached(conn, actor, &branch.space_name, cache)
                 .await?
             {
                 return Ok(true);

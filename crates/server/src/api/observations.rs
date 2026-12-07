@@ -10,18 +10,6 @@ use bembel_core::{Problem, Result};
 use crate::call::{Answer, Call, Route, route};
 use crate::dispatch;
 
-/// Runs an engine call on a blocking thread with its own `block_on`.
-// Send workaround: see Engine::write
-pub(crate) async fn blocking<T, F>(work: F) -> Result<T>
-where
-    F: FnOnce() -> Result<T> + Send + 'static,
-    T: Send + 'static,
-{
-    tokio::task::spawn_blocking(work)
-        .await
-        .map_err(Problem::internal)?
-}
-
 pub fn routes() -> Vec<Route> {
     vec![
         route("observations.post", post),
@@ -37,13 +25,11 @@ pub fn routes() -> Vec<Route> {
 async fn post(call: Call) -> Result<Answer> {
     let path: SpacePath = call.path()?;
     let batch: ObservationBatch = call.json()?;
-    let (engine, actor) = (call.state.engine.clone(), call.actor.clone());
-    // Send workaround: see Engine::write
-    let result = blocking(move || {
-        tokio::runtime::Handle::current()
-            .block_on(async move { engine.observations_post(&actor, &path.space, &batch).await })
-    })
-    .await?;
+    let result = call
+        .state
+        .engine
+        .observations_post(&call.actor, &path.space, &batch)
+        .await?;
     Answer::json(&result)
 }
 
@@ -111,12 +97,9 @@ async fn data_collector(mut call: Call) -> Result<Answer> {
         .ok_or_else(|| Problem::internal("the collector has no body stream"))?;
     let limit = call.state.config().limits.collector_body_bytes;
     let body = dispatch::read(stream, limit).await?;
-    let (engine, actor) = (call.state.engine.clone(), call.actor.clone());
-    // Send workaround: see Engine::write
-    blocking(move || {
-        tokio::runtime::Handle::current()
-            .block_on(async move { engine.chef_data_collector(&actor, &body).await })
-    })
-    .await?;
+    call.state
+        .engine
+        .chef_data_collector(&call.actor, &body)
+        .await?;
     Ok(Answer::no_content())
 }

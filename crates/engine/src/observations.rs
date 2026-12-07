@@ -693,63 +693,66 @@ impl Engine {
         space: &SpaceName,
         pending: &[(Uuid, FieldPath)],
     ) -> Result<usize> {
-        self.write(actor, space, &BranchSel::Main, false, async |cx| {
-            let now = cx.engine.clock.now();
-            let mut changed: BTreeMap<Uuid, i64> = BTreeMap::new();
-            for (thing, path) in pending {
-                let Some(def) = WordLookup::field(&*cx.words, path).cloned() else {
-                    continue;
-                };
-                let found =
-                    drift_now(cx.conn, cx.space.id, cx.main, &def, *thing, path, now).await?;
-                let step = refresh_row(
-                    cx.conn,
-                    cx.space.id,
-                    *thing,
-                    path,
-                    &def,
-                    found.as_ref(),
-                    now,
-                    true,
-                )
-                .await?;
-                let etype = match step {
-                    DriftStep::None => continue,
-                    DriftStep::Report => EventType::DriftDetected,
-                    DriftStep::Clear => EventType::DriftCleared,
-                };
-                let Some(row) = state::thing(cx.conn, *thing).await.db()? else {
-                    continue;
-                };
-                let id: ThingId = row.id_text.parse().map_err(Problem::internal)?;
-                let payload = drift_payload(&def, path, found.as_ref());
-                let seq = cx.emit(etype, Some(&id), None, payload).await?;
-                changed.entry(*thing).or_insert(seq);
-                let task = def.drift.as_ref().is_some_and(|d| d.task);
-                if step == DriftStep::Report && task {
-                    let owner = owner_team(cx.conn, &path.word, cx.space).await?;
-                    let title = format!("Drift of {path} on {id}");
-                    let dedupe = format!("drift:{}:{path}", id.ulid);
-                    tasks::open(
+        self.write(actor, space, &BranchSel::Main, false, |cx| {
+            Box::pin(async {
+                let now = cx.engine.clock.now();
+                let mut changed: BTreeMap<Uuid, i64> = BTreeMap::new();
+                for (thing, path) in pending {
+                    let Some(def) = WordLookup::field(&*cx.words, path).cloned() else {
+                        continue;
+                    };
+                    let found =
+                        drift_now(cx.conn, cx.space.id, cx.main, &def, *thing, path, now).await?;
+                    let step = refresh_row(
                         cx.conn,
-                        &*cx.engine.ids,
-                        &NewTask {
-                            space: cx.space.id,
-                            thing: Some(*thing),
-                            cause: finding_rule::DRIFT,
-                            owner_team: owner,
-                            title: &title,
-                            dedupe: &dedupe,
-                            due: None,
-                        },
+                        cx.space.id,
+                        *thing,
+                        path,
+                        &def,
+                        found.as_ref(),
+                        now,
+                        true,
                     )
                     .await?;
+                    let etype = match step {
+                        DriftStep::None => continue,
+                        DriftStep::Report => EventType::DriftDetected,
+                        DriftStep::Clear => EventType::DriftCleared,
+                    };
+                    let Some(row) = state::thing(cx.conn, *thing).await.db()? else {
+                        continue;
+                    };
+                    let id: ThingId = row.id_text.parse().map_err(Problem::internal)?;
+                    let payload = drift_payload(&def, path, found.as_ref());
+                    let seq = cx.emit(etype, Some(&id), None, payload).await?;
+                    changed.entry(*thing).or_insert(seq);
+                    let task = def.drift.as_ref().is_some_and(|d| d.task);
+                    if step == DriftStep::Report && task {
+                        let owner = owner_team(cx.conn, &path.word, cx.space).await?;
+                        let title = format!("Drift of {path} on {id}");
+                        let dedupe = format!("drift:{}:{path}", id.ulid);
+                        tasks::open(
+                            cx.conn,
+                            &*cx.engine.ids,
+                            &NewTask {
+                                space: cx.space.id,
+                                thing: Some(*thing),
+                                cause: finding_rule::DRIFT,
+                                owner_team: owner,
+                                title: &title,
+                                dedupe: &dedupe,
+                                due: None,
+                            },
+                        )
+                        .await?;
+                    }
                 }
-            }
-            for (thing, seq) in &changed {
-                put_drift_finding(cx.conn, cx.space.id, cx.main, cx.words, *thing, *seq).await?;
-            }
-            Ok(changed.len())
+                for (thing, seq) in &changed {
+                    put_drift_finding(cx.conn, cx.space.id, cx.main, cx.words, *thing, *seq)
+                        .await?;
+                }
+                Ok(changed.len())
+            })
         })
         .await
     }

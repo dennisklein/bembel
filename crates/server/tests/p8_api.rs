@@ -2,6 +2,7 @@
 //! the collector body limit and the write paths of observations.
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering};
 
 use axum::body::Body;
 use bembel_contract::Registry;
@@ -101,67 +102,69 @@ fields:
   kernel: {type: string, mode: observed, sources: [ansible]}
 ";
     let id = engine
-        .write(&actor, &cfg, &BranchSel::Main, false, async |cx| {
-            for yaml in [fixtures::HOST, fixtures::GROUP, fixtures::ROLE, observed] {
+        .write(&actor, &cfg, &BranchSel::Main, false, |cx| {
+            Box::pin(async {
+                for yaml in [fixtures::HOST, fixtures::GROUP, fixtures::ROLE, observed] {
+                    let seq = cx
+                        .emit(EventType::WordChanged, None, None, json!({}))
+                        .await?;
+                    word_commands::put_word(cx, fixtures::word(yaml, seq)).await?;
+                }
+                let kind = cx
+                    .words
+                    .get(&"config/host".parse().unwrap())
+                    .cloned()
+                    .unwrap();
+                let id = cx
+                    .engine
+                    .thing_id(&cx.space_name, &kind.name, cx.engine.ids.ulid())?;
                 let seq = cx
-                    .emit(EventType::WordChanged, None, None, json!({}))
+                    .emit(EventType::RecordCreated, Some(&id), None, json!({}))
                     .await?;
-                word_commands::put_word(cx, fixtures::word(yaml, seq)).await?;
-            }
-            let kind = cx
-                .words
-                .get(&"config/host".parse().unwrap())
-                .cloned()
-                .unwrap();
-            let id = cx
-                .engine
-                .thing_id(&cx.space_name, &kind.name, cx.engine.ids.ulid())?;
-            let seq = cx
-                .emit(EventType::RecordCreated, Some(&id), None, json!({}))
-                .await?;
-            state::insert_thing(
-                cx.conn,
-                &ThingRow {
-                    ulid: id.uuid(),
-                    id_text: id.to_string(),
-                    home_space: cx.space.id,
-                    kind: kind.name.to_string(),
-                    state: "active".into(),
-                    branch: None,
-                    merged_into: None,
-                },
-            )
-            .await
-            .unwrap();
-            let after = RecordState {
-                values: serde_json::from_value(
-                    json!({"config/host.fqdn": "cn-017.example.org", "config/host.cores": 8}),
+                state::insert_thing(
+                    cx.conn,
+                    &ThingRow {
+                        ulid: id.uuid(),
+                        id_text: id.to_string(),
+                        home_space: cx.space.id,
+                        kind: kind.name.to_string(),
+                        state: "active".into(),
+                        branch: None,
+                        merged_into: None,
+                    },
                 )
-                .unwrap(),
-                ..RecordState::default()
-            };
-            let row = RecordRow {
-                space: cx.space.id,
-                branch: cx.branch.id,
-                thing: id.uuid(),
-                is_home: true,
-                vals: serde_json::to_value(&after.values).unwrap(),
-                estimates: Vec::new(),
-                sketch: false,
-                lc_state: None,
-                deleted: false,
-                base: None,
-                base_seq: None,
-                seq,
-            };
-            let change = RecordChange {
-                id: &id,
-                kind: &kind,
-                before: None,
-                after: Some(&after),
-            };
-            project::put_record(cx, &change, &row).await?;
-            Ok(id)
+                .await
+                .unwrap();
+                let after = RecordState {
+                    values: serde_json::from_value(
+                        json!({"config/host.fqdn": "cn-017.example.org", "config/host.cores": 8}),
+                    )
+                    .unwrap(),
+                    ..RecordState::default()
+                };
+                let row = RecordRow {
+                    space: cx.space.id,
+                    branch: cx.branch.id,
+                    thing: id.uuid(),
+                    is_home: true,
+                    vals: serde_json::to_value(&after.values).unwrap(),
+                    estimates: Vec::new(),
+                    sketch: false,
+                    lc_state: None,
+                    deleted: false,
+                    base: None,
+                    base_seq: None,
+                    seq,
+                };
+                let change = RecordChange {
+                    id: &id,
+                    kind: &kind,
+                    before: None,
+                    after: Some(&after),
+                };
+                project::put_record(cx, &change, &row).await?;
+                Ok(id)
+            })
         })
         .await
         .unwrap();
@@ -169,11 +172,13 @@ fields:
 }
 
 fn json_request(method: &str, path: &str, body: Value) -> Request<Body> {
+    static KEYS: AtomicU32 = AtomicU32::new(0);
+    let key = format!("key-{:08}", KEYS.fetch_add(1, Ordering::Relaxed));
     Request::builder()
         .method(method)
         .uri(path)
         .header("content-type", "application/json")
-        .header("idempotency-key", "k-1")
+        .header("idempotency-key", key)
         .body(Body::from(body.to_string()))
         .expect("request")
 }

@@ -117,8 +117,8 @@ impl Engine {
         }
         let payload =
             json!({"request": request.id, "title": request.title, "state": request.state});
-        self.write(actor, &space, &BranchSel::Main, false, async |cx| {
-            cx.emit(etype, None, None, payload.clone()).await
+        self.write(actor, &space, &BranchSel::Main, false, |cx| {
+            Box::pin(async { cx.emit(etype, None, None, payload.clone()).await })
         })
         .await?;
         Ok(())

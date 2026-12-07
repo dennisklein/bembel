@@ -341,11 +341,21 @@ pub async fn read(body: axum::body::Body, limit: usize) -> Result<bytes::Bytes, 
     let limited = http_body_util::Limited::new(body, limit);
     match limited.collect().await {
         Ok(collected) => Ok(collected.to_bytes()),
-        Err(error) if error.is::<http_body_util::LengthLimitError>() => {
-            Err(limits::too_large(limit))
-        }
+        Err(error) if over_limit(error.as_ref()) => Err(limits::too_large(limit)),
         Err(error) => Err(Problem::invalid_request(format!("body: {error}"))),
     }
+}
+
+/// True when the error, or a cause of it, is the length limit of a body.
+fn over_limit(error: &(dyn std::error::Error + 'static)) -> bool {
+    let mut cause = Some(error);
+    while let Some(error) = cause {
+        if error.is::<http_body_util::LengthLimitError>() {
+            return true;
+        }
+        cause = error.source();
+    }
+    false
 }
 
 fn status_of(answer: &Answer) -> u16 {

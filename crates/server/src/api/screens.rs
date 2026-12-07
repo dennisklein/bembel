@@ -8,7 +8,6 @@ use bembel_core::dto::read::{
 use bembel_engine::query::saved::etag;
 use http::header;
 
-use crate::api::observations::blocking;
 use crate::call::{Answer, Call, Route, route};
 
 pub fn routes() -> Vec<Route> {
@@ -132,13 +131,7 @@ async fn query_run(call: Call) -> Result<Answer> {
 
 async fn request_create(call: Call) -> Result<Answer> {
     let new: NewRequest = call.json()?;
-    let (engine, actor) = (call.state.engine.clone(), call.actor.clone());
-    // Send workaround: see Engine::write
-    let request = blocking(move || {
-        tokio::runtime::Handle::current()
-            .block_on(async move { engine.request_create(&actor, &new).await })
-    })
-    .await?;
+    let request = call.state.engine.request_create(&call.actor, &new).await?;
     Answer::created(&request)
 }
 

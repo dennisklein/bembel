@@ -81,12 +81,8 @@ impl Seed {
     pub async fn words(&self, space: &str, yamls: &[&str]) {
         let yamls: Vec<String> = yamls.iter().map(|y| (*y).to_owned()).collect();
         self.engine
-            .write(
-                &self.actor,
-                &name(space),
-                &BranchSel::Main,
-                false,
-                async |cx| {
+            .write(&self.actor, &name(space), &BranchSel::Main, false, |cx| {
+                Box::pin(async {
                     for yaml in &yamls {
                         let seq = cx
                             .emit(EventType::WordChanged, None, None, json!({}))
@@ -94,8 +90,8 @@ impl Seed {
                         word_commands::put_word(cx, fixtures::word(yaml, seq)).await?;
                     }
                     Ok(())
-                },
-            )
+                })
+            })
             .await
             .unwrap();
     }
@@ -118,12 +114,8 @@ impl Seed {
         let kind_name: bembel_core::id::WordName = kind.parse().unwrap();
         let state = state.map(str::to_owned);
         self.engine
-            .write(
-                &self.actor,
-                &name(space),
-                &BranchSel::Main,
-                false,
-                async |cx| {
+            .write(&self.actor, &name(space), &BranchSel::Main, false, |cx| {
+                Box::pin(async {
                     let word = cx.words.get(&kind_name).cloned().expect("kind word");
                     let ulid = ulid.unwrap_or_else(|| cx.engine.ids.ulid());
                     let id = cx.engine.thing_id(&cx.space_name, &kind_name, ulid)?;
@@ -171,8 +163,8 @@ impl Seed {
                     };
                     project::put_record(cx, &change, &row).await?;
                     Ok(id)
-                },
-            )
+                })
+            })
             .await
             .unwrap()
     }
@@ -188,40 +180,42 @@ impl Seed {
     ) -> i64 {
         let state = state.map(str::to_owned);
         self.engine
-            .write(&self.actor, &name(space), branch, false, async |cx| {
-                let thing = state::thing(cx.conn, id.uuid()).await.unwrap().unwrap();
-                let kind_name: bembel_core::id::WordName = thing.kind.parse().unwrap();
-                let word = cx.words.get(&kind_name).cloned().expect("kind word");
-                let seq = cx
-                    .emit(EventType::RecordUpdated, Some(id), None, json!({}))
-                    .await?;
-                let after = RecordState {
-                    values: serde_json::from_value(values.clone()).unwrap(),
-                    state: state.clone(),
-                    ..RecordState::default()
-                };
-                let row = RecordRow {
-                    space: cx.space.id,
-                    branch: cx.branch.id,
-                    thing: id.uuid(),
-                    is_home: thing.home_space == cx.space.id,
-                    vals: serde_json::to_value(&after.values).unwrap(),
-                    estimates: Vec::new(),
-                    sketch: false,
-                    lc_state: after.state.clone(),
-                    deleted: false,
-                    base: None,
-                    base_seq: None,
-                    seq,
-                };
-                let change = RecordChange {
-                    id,
-                    kind: &word,
-                    before: None,
-                    after: Some(&after),
-                };
-                project::put_record(cx, &change, &row).await?;
-                Ok(seq)
+            .write(&self.actor, &name(space), branch, false, |cx| {
+                Box::pin(async {
+                    let thing = state::thing(cx.conn, id.uuid()).await.unwrap().unwrap();
+                    let kind_name: bembel_core::id::WordName = thing.kind.parse().unwrap();
+                    let word = cx.words.get(&kind_name).cloned().expect("kind word");
+                    let seq = cx
+                        .emit(EventType::RecordUpdated, Some(id), None, json!({}))
+                        .await?;
+                    let after = RecordState {
+                        values: serde_json::from_value(values.clone()).unwrap(),
+                        state: state.clone(),
+                        ..RecordState::default()
+                    };
+                    let row = RecordRow {
+                        space: cx.space.id,
+                        branch: cx.branch.id,
+                        thing: id.uuid(),
+                        is_home: thing.home_space == cx.space.id,
+                        vals: serde_json::to_value(&after.values).unwrap(),
+                        estimates: Vec::new(),
+                        sketch: false,
+                        lc_state: after.state.clone(),
+                        deleted: false,
+                        base: None,
+                        base_seq: None,
+                        seq,
+                    };
+                    let change = RecordChange {
+                        id,
+                        kind: &word,
+                        before: None,
+                        after: Some(&after),
+                    };
+                    project::put_record(cx, &change, &row).await?;
+                    Ok(seq)
+                })
             })
             .await
             .unwrap()
@@ -229,13 +223,16 @@ impl Seed {
 
     /// An active landscape key of a thing.
     pub async fn key(&self, id: &ThingId, name: &str, value: &str) {
-        sqlx::query("INSERT INTO thing_key (thing, name, value, active) VALUES ($1, $2, $3, true)")
-            .bind(id.uuid())
-            .bind(name)
-            .bind(value)
-            .execute(&self.pool)
-            .await
-            .unwrap();
+        sqlx::query(
+            "INSERT INTO thing_key (thing, name, value, active) VALUES ($1, $2, $3, true) \
+             ON CONFLICT (thing, name) DO UPDATE SET value = EXCLUDED.value, active = true",
+        )
+        .bind(id.uuid())
+        .bind(name)
+        .bind(value)
+        .execute(&self.pool)
+        .await
+        .unwrap();
     }
 
     /// An open branch of the person in a space.
