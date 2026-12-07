@@ -187,7 +187,7 @@ impl Engine {
             }
         }
         for word in set.iter() {
-            let report = declare::check(&set, &word.declaration, self.rules.as_ref(), false);
+            let report = declare::check_pack_word(&set, &word.declaration, self.rules.as_ref());
             if !report.ok {
                 let i = from[&word.name.to_string()];
                 return Err(report.problem(&format!("/packs/{i}")));

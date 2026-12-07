@@ -236,10 +236,31 @@ pub fn check(
     rules: &dyn RuleEngine,
     agent: bool,
 ) -> DeclarationReport {
+    run(words, declaration, rules, agent, false)
+}
+
+/// Checks a word of a pack for a new space. A word of another space can
+/// be missing: that space can come later.
+pub fn check_pack_word(
+    words: &WordSet,
+    declaration: &Declaration,
+    rules: &dyn RuleEngine,
+) -> DeclarationReport {
+    run(words, declaration, rules, false, true)
+}
+
+fn run(
+    words: &WordSet,
+    declaration: &Declaration,
+    rules: &dyn RuleEngine,
+    agent: bool,
+    open_pins: bool,
+) -> DeclarationReport {
     let mut checker = Checker {
         words,
         rules,
         agent,
+        open_pins,
         report: DeclarationReport::default(),
     };
     checker.declaration(declaration);
@@ -283,6 +304,8 @@ struct Checker<'a> {
     words: &'a WordSet,
     rules: &'a dyn RuleEngine,
     agent: bool,
+    /// A missing word of another space is no error.
+    open_pins: bool,
     report: DeclarationReport,
 }
 
@@ -312,6 +335,7 @@ impl<'a> Checker<'a> {
             return None;
         }
         match words.resolve(target) {
+            None if other_space && self.open_pins => None,
             None if other_space => {
                 self.error(
                     Code::WordUnknown,
