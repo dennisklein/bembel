@@ -13,20 +13,45 @@ hero:
       variant: minimal
 ---
 
-import { CardGrid, LinkCard } from '@astrojs/starlight/components';
+import { Card, CardGrid, LinkCard } from '@astrojs/starlight/components';
 
 ## What Bembel is
 
-- One engine holds racks, devices, cables, networks, addresses, hosts, VMs, services and projects.
-- Each team owns its own space. Users change what the tool can hold at run time, safely.
-- Every feature is part of one public API. The web UI, the CLI and integrations use the same API.
+- Bembel holds racks, devices, cables, networks, addresses, hosts, VMs, services and projects in one engine.
+- Each team owns a space and changes what its records can hold at run time, on a branch, with a review at the join.
+- One public API serves everything. The web UI, the CLI, MCP clients and the integrations use the same API.
+
+## Who it is for
+
+<CardGrid>
+  <Card title="Teams that keep records" icon="document">
+    Physical, network and config teams keep their facts in their own space. They add fields and rules without a code release.
+  </Card>
+  <Card title="Configuration teams" icon="setting">
+    Ansible, Cinc and GitOps teams read hosts, addresses and memberships from Bembel. Facts come back as observed values.
+  </Card>
+  <Card title="Operators" icon="server">
+    One binary and one PostgreSQL database. A Helm chart runs it on Kubernetes with CloudNativePG.
+  </Card>
+  <Card title="Tool builders" icon="puzzle">
+    Every feature is an operation of the contract: REST with OpenAPI 3.1, a CLI and MCP tools.
+  </Card>
+</CardGrid>
 
 ## Find your way
 
 <CardGrid>
-  <LinkCard title="Tutorials" description="Learn Bembel step by step." href="/bembel/tutorials/" />
-  <LinkCard title="How-to guides" description="Do one specific task." href="/bembel/how-to/" />
-  <LinkCard title="Concepts" description="Understand how Bembel works." href="/bembel/concepts/" />
-  <LinkCard title="Reference" description="Look up the API, CLI and configuration." href="/bembel/reference/" />
-  <LinkCard title="Design" description="Read the architecture and data model." href="/bembel/design/" />
+  <LinkCard title="Tutorials" description="Learn Bembel step by step, from a first record to a first join." href="/bembel/tutorials/" />
+  <LinkCard title="How-to guides" description="Do one specific task, for example connect Ansible." href="/bembel/how-to/" />
+  <LinkCard title="Concepts" description="Understand spaces, words, branches, rules, pools and access." href="/bembel/concepts/" />
+  <LinkCard title="Reference" description="Look up the API, the CEL functions, the configuration and the Helm values." href="/bembel/reference/" />
+  <LinkCard title="Design" description="Read the architecture, the data model and the decisions." href="/bembel/design/" />
 </CardGrid>
+
+## How it fits together
+
+Clients call the `bembel` server over HTTPS. The server checks access, runs the engine and stores all state in PostgreSQL. DNS and DHCP servers pull signed bundles; configuration tools read inventory and send facts back.
+
+![The bembel server between its clients, the PostgreSQL database and the systems around it](../../assets/design/architecture.svg)
+
+The [architecture page](/bembel/design/) explains each part.
