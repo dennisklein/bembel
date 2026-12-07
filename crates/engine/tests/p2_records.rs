@@ -1,0 +1,1029 @@
+//! The record and edge commands of `commands.submit` against the database.
+
+mod p2_support;
+
+use std::sync::Arc;
+
+use bembel_core::{BranchSel, Permission, ThingId};
+use bembel_store::state;
+use p2_support::{Grants, code, lab, net, things, world};
+use serde_json::json;
+use sqlx::PgPool;
+
+#[sqlx::test(migrator = "bembel_store::MIGRATOR")]
+async fn a_batch_creates_things_with_batch_references(pool: PgPool) {
+    let w = world(pool).await;
+    let branch = w.branch(&w.lab, &w.person).await;
+    let result = w
+        .submit(
+            &w.person,
+            &lab(),
+            &branch,
+            json!([
+                {"op": "record.create", "kind": "lab/rack", "set": {"lab/rack.name": "r1", "lab/rack.height": 42}},
+                {"op": "record.create", "kind": "lab/device",
+                 "set": {"lab/device.name": "cn-1", "lab/device.rack": "$0"}},
+                {"op": "record.update", "thing": "$1", "set": {"lab/device.cores": 16}}
+            ]),
+        )
+        .await
+        .unwrap();
+    let made = things(&result);
+    assert_eq!(made.len(), 2);
+    assert_eq!(result.events.len(), 3);
+    assert_eq!(result.head, result.events[2].bembelseq);
+    let seqs: Vec<i64> = result.events.iter().map(|e| e.bembelseq).collect();
+    assert_eq!(seqs, [seqs[0], seqs[0] + 1, seqs[0] + 2]);
+    let device = w.values(&w.lab, &branch, &made[1]).await;
+    assert_eq!(device["lab/device.rack"], made[0].to_string());
+    assert_eq!(device["lab/device.cores"], 16);
+    assert_eq!(w.thing_state(&made[0]).await, "proposed");
+    // Main does not see the branch.
+    assert!(w.row(&w.lab, &BranchSel::Main, &made[1]).await.is_none());
+    let row = w.row(&w.lab, &branch, &made[1]).await.unwrap();
+    assert_eq!(row.lc_state.as_deref(), Some("planned"));
+    assert_eq!(row.base, None);
+}
+
+#[sqlx::test(migrator = "bembel_store::MIGRATOR")]
+async fn absent_fields_stay_and_null_is_refused(pool: PgPool) {
+    let w = world(pool).await;
+    let branch = w.branch(&w.lab, &w.person).await;
+    let made = w
+        .lab_ok(
+            &branch,
+            json!([{"op": "record.create", "kind": "lab/device",
+                    "set": {"lab/device.name": "cn-1", "lab/device.cores": 4, "lab/device.serial": "s-1"}}]),
+        )
+        .await;
+    let device = made[0].to_string();
+    w.lab_ok(
+        &branch,
+        json!([{"op": "record.update", "thing": device, "set": {"lab/device.cores": 8}}]),
+    )
+    .await;
+    let values = w.values(&w.lab, &branch, &made[0]).await;
+    assert_eq!(values["lab/device.serial"], "s-1");
+    assert_eq!(values["lab/device.cores"], 8);
+
+    let null = w
+        .submit(
+            &w.person,
+            &lab(),
+            &branch,
+            json!([{"op": "record.update", "thing": device, "set": {"lab/device.serial": null}}]),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(null.code.as_str(), "validation.failed");
+    assert_eq!(null.extra["command_index"], 0);
+
+    w.lab_ok(
+        &branch,
+        json!([{"op": "record.update", "thing": device, "unset": ["lab/device.serial"]}]),
+    )
+    .await;
+    let values = w.values(&w.lab, &branch, &made[0]).await;
+    assert!(values.get("lab/device.serial").is_none());
+    assert_eq!(values["lab/device.cores"], 8);
+
+    let required = w
+        .submit(
+            &w.person,
+            &lab(),
+            &branch,
+            json!([{"op": "record.update", "thing": device, "unset": ["lab/device.name"]}]),
+        )
+        .await;
+    assert_eq!(code(required), "validation.failed");
+    let bad = w
+        .submit(
+            &w.person,
+            &lab(),
+            &branch,
+            json!([{"op": "record.update", "thing": device, "set": {"lab/device.cores": 0}}]),
+        )
+        .await;
+    assert_eq!(code(bad), "validation.failed");
+}
+
+#[sqlx::test(migrator = "bembel_store::MIGRATOR")]
+async fn sketches_and_estimates(pool: PgPool) {
+    let w = world(pool).await;
+    let branch = w.branch(&w.lab, &w.person).await;
+    let made = w
+        .lab_ok(
+            &branch,
+            json!([{"op": "record.create", "kind": "lab/device", "sketch": true,
+                    "set": {"lab/device.cores": 4}, "estimate": ["lab/device.cores"]}]),
+        )
+        .await;
+    let device = made[0].to_string();
+    let row = w.row(&w.lab, &branch, &made[0]).await.unwrap();
+    assert!(row.sketch);
+    assert_eq!(row.estimates, ["lab/device.cores"]);
+    let missing = w
+        .submit(
+            &w.person,
+            &lab(),
+            &branch,
+            json!([{"op": "record.update", "thing": device, "sketch": false}]),
+        )
+        .await;
+    assert_eq!(code(missing), "validation.failed");
+    w.lab_ok(
+        &branch,
+        json!([{"op": "record.update", "thing": device, "sketch": false,
+                "set": {"lab/device.name": "cn-1"}, "final": ["lab/device.cores"]}]),
+    )
+    .await;
+    let row = w.row(&w.lab, &branch, &made[0]).await.unwrap();
+    assert!(!row.sketch);
+    assert!(row.estimates.is_empty());
+    let again = w
+        .submit(
+            &w.person,
+            &lab(),
+            &branch,
+            json!([{"op": "record.update", "thing": device, "sketch": true}]),
+        )
+        .await;
+    assert_eq!(code(again), "validation.failed");
+}
+
+#[sqlx::test(migrator = "bembel_store::MIGRATOR")]
+async fn unknown_words_and_references(pool: PgPool) {
+    let w = world(pool).await;
+    let branch = w.branch(&w.lab, &w.person).await;
+    let kind = w
+        .submit(
+            &w.person,
+            &lab(),
+            &branch,
+            json!([{"op": "record.create", "kind": "lab/nothing"}]),
+        )
+        .await;
+    assert_eq!(code(kind), "word.unknown");
+    let field = w
+        .submit(
+            &w.person,
+            &lab(),
+            &branch,
+            json!([{"op": "record.create", "kind": "lab/site", "set": {"lab/other.name": "x"}}]),
+        )
+        .await;
+    assert_eq!(code(field), "word.unknown");
+
+    let ghost: ThingId = "dc1/lab:rack/01JF3Y4K2M7N8P9Q0R1S2T3V4W".parse().unwrap();
+    let missing = w
+        .submit(
+            &w.person,
+            &lab(),
+            &branch,
+            json!([{"op": "record.create", "kind": "lab/device",
+                    "set": {"lab/device.name": "cn-1", "lab/device.rack": ghost.to_string()}}]),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(missing.code.as_str(), "ref.unknown");
+    assert_eq!(missing.extra["pointer"], "/commands/0/set/lab~1device.rack");
+
+    let site = w
+        .lab_ok(
+            &branch,
+            json!([{"op": "record.create", "kind": "lab/site"}]),
+        )
+        .await;
+    let wrong_kind = w
+        .submit(
+            &w.person,
+            &lab(),
+            &branch,
+            json!([{"op": "record.create", "kind": "lab/device",
+                    "set": {"lab/device.name": "cn-1", "lab/device.rack": site[0].to_string()}}]),
+        )
+        .await;
+    assert_eq!(code(wrong_kind), "ref.unknown");
+
+    // A thing that another branch proposes is not visible.
+    let other = w.branch(&w.lab, &w.person).await;
+    let hidden = w
+        .submit(
+            &w.person,
+            &lab(),
+            &other,
+            json!([{"op": "record.update", "thing": site[0].to_string(), "set": {"lab/site.name": "x"}}]),
+        )
+        .await;
+    assert_eq!(code(hidden), "ref.unknown");
+    let forward = w
+        .submit(
+            &w.person,
+            &lab(),
+            &branch,
+            json!([{"op": "record.create", "kind": "lab/port", "set": {"lab/port.device": "$0"}}]),
+        )
+        .await;
+    assert_eq!(code(forward), "validation.failed");
+}
+
+#[sqlx::test(migrator = "bembel_store::MIGRATOR")]
+async fn expect_seq_guards_a_changed_record(pool: PgPool) {
+    let w = world(pool).await;
+    let branch = w.branch(&w.lab, &w.person).await;
+    let result = w
+        .submit(
+            &w.person,
+            &lab(),
+            &branch,
+            json!([{"op": "record.create", "kind": "lab/site"}]),
+        )
+        .await
+        .unwrap();
+    let site = things(&result)[0].to_string();
+    let seq = result.head;
+    w.lab_ok(
+        &branch,
+        json!([{"op": "record.update", "thing": site, "set": {"lab/site.name": "a"}, "expect_seq": seq}]),
+    )
+    .await;
+    let stale = w
+        .submit(
+            &w.person,
+            &lab(),
+            &branch,
+            json!([{"op": "record.update", "thing": site, "set": {"lab/site.name": "b"}, "expect_seq": seq}]),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(stale.code.as_str(), "record.changed");
+    assert_eq!(stale.status, 409);
+    assert_eq!(stale.extra["seq"], seq + 1);
+}
+
+#[sqlx::test(migrator = "bembel_store::MIGRATOR")]
+async fn keys_and_unique_values(pool: PgPool) {
+    let w = world(pool).await;
+    let branch = w.branch(&w.lab, &w.person).await;
+    let two = w
+        .submit(
+            &w.person,
+            &lab(),
+            &branch,
+            json!([
+                {"op": "record.create", "kind": "lab/device", "set": {"lab/device.name": "a", "lab/device.serial": "S1"}},
+                {"op": "record.create", "kind": "lab/device", "set": {"lab/device.name": "b", "lab/device.serial": "S1"}}
+            ]),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(two.code.as_str(), "key.taken");
+    assert_eq!(two.extra["command_index"], 1);
+    let groups = w
+        .submit(
+            &w.person,
+            &lab(),
+            &branch,
+            json!([
+                {"op": "record.create", "kind": "lab/group", "set": {"lab/group.name": "g"}},
+                {"op": "record.create", "kind": "lab/group", "set": {"lab/group.name": "g"}}
+            ]),
+        )
+        .await;
+    assert_eq!(code(groups), "key.taken");
+
+    // A key of main blocks a branch; the database guards main.
+    let service = w.service("importer", &["lab/device", "lab/group"]).await;
+    w.submit(
+        &service,
+        &lab(),
+        &BranchSel::Main,
+        json!([
+            {"op": "record.create", "kind": "lab/device", "set": {"lab/device.name": "m", "lab/device.serial": "S2"}},
+            {"op": "record.create", "kind": "lab/group", "set": {"lab/group.name": "main"}}
+        ]),
+    )
+    .await
+    .unwrap();
+    let taken = w
+        .submit(
+            &w.person,
+            &lab(),
+            &branch,
+            json!([{"op": "record.create", "kind": "lab/device", "set": {"lab/device.name": "b", "lab/device.serial": "S2"}}]),
+        )
+        .await;
+    assert_eq!(code(taken), "key.taken");
+    let unique = w
+        .submit(
+            &w.person,
+            &lab(),
+            &branch,
+            json!([{"op": "record.create", "kind": "lab/group", "set": {"lab/group.name": "main"}}]),
+        )
+        .await;
+    assert_eq!(code(unique), "key.taken");
+    let on_main = w
+        .submit(
+            &service,
+            &lab(),
+            &BranchSel::Main,
+            json!([{"op": "record.create", "kind": "lab/device", "set": {"lab/device.name": "n", "lab/device.serial": "S2"}}]),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(on_main.code.as_str(), "key.taken");
+    assert_eq!(on_main.extra["constraint"], "thing_key_unique");
+    let unique_main = w
+        .submit(
+            &service,
+            &lab(),
+            &BranchSel::Main,
+            json!([{"op": "record.create", "kind": "lab/group", "set": {"lab/group.name": "main"}}]),
+        )
+        .await;
+    assert_eq!(code(unique_main), "key.taken");
+}
+
+#[sqlx::test(migrator = "bembel_store::MIGRATOR")]
+async fn life_cycle_steps(pool: PgPool) {
+    let w = world(pool).await;
+    let branch = w.branch(&w.lab, &w.person).await;
+    let made = w
+        .lab_ok(
+            &branch,
+            json!([{"op": "record.create", "kind": "lab/device", "set": {"lab/device.name": "a"}}]),
+        )
+        .await;
+    let device = made[0].to_string();
+    let result = w
+        .submit(
+            &w.person,
+            &lab(),
+            &branch,
+            json!([{"op": "record.set-state", "thing": device, "state": "active"}]),
+        )
+        .await
+        .unwrap();
+    assert_eq!(result.events[0].etype, "bembel.record.state-changed");
+    assert_eq!(result.events[0].data["from"], "planned");
+    let back = w
+        .submit(
+            &w.person,
+            &lab(),
+            &branch,
+            json!([{"op": "record.set-state", "thing": device, "state": "planned"}]),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(back.code.as_str(), "lifecycle.transition");
+    assert_eq!(back.status, 422);
+    let unknown = w
+        .submit(
+            &w.person,
+            &lab(),
+            &branch,
+            json!([{"op": "record.set-state", "thing": device, "state": "lost"}]),
+        )
+        .await;
+    assert_eq!(code(unknown), "validation.failed");
+    let start = w
+        .submit(
+            &w.person,
+            &lab(),
+            &branch,
+            json!([{"op": "record.create", "kind": "lab/device", "set": {"lab/device.name": "b"}, "state": "lost"}]),
+        )
+        .await;
+    assert_eq!(code(start), "validation.failed");
+    let none = w
+        .submit(
+            &w.person,
+            &lab(),
+            &branch,
+            json!([{"op": "record.create", "kind": "lab/site"},
+                   {"op": "record.set-state", "thing": "$0", "state": "active"}]),
+        )
+        .await;
+    assert_eq!(code(none), "validation.failed");
+    let row = w.row(&w.lab, &branch, &made[0]).await.unwrap();
+    assert_eq!(row.lc_state.as_deref(), Some("active"));
+}
+
+#[sqlx::test(migrator = "bembel_store::MIGRATOR")]
+async fn trees_refuse_cycles(pool: PgPool) {
+    let w = world(pool).await;
+    let branch = w.branch(&w.lab, &w.person).await;
+    let made = w
+        .lab_ok(
+            &branch,
+            json!([
+                {"op": "record.create", "kind": "lab/site", "set": {"lab/site.name": "top"}},
+                {"op": "record.create", "kind": "lab/site", "set": {"lab/site.parent": "$0"}},
+                {"op": "record.create", "kind": "lab/site", "set": {"lab/site.parent": "$1"}}
+            ]),
+        )
+        .await;
+    let cycle = w
+        .submit(
+            &w.person,
+            &lab(),
+            &branch,
+            json!([{"op": "record.update", "thing": made[0].to_string(),
+                    "set": {"lab/site.parent": made[2].to_string()}}]),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(cycle.code.as_str(), "tree.cycle");
+    let own = w
+        .submit(
+            &w.person,
+            &lab(),
+            &branch,
+            json!([{"op": "record.update", "thing": made[1].to_string(),
+                    "set": {"lab/site.parent": made[1].to_string()}}]),
+        )
+        .await;
+    assert_eq!(code(own), "tree.cycle");
+
+    // A chain of 32 sites is the limit.
+    let mut commands = vec![json!({"op": "record.create", "kind": "lab/site"})];
+    for n in 0..31 {
+        commands.push(json!({"op": "record.create", "kind": "lab/site", "set": {"lab/site.parent": format!("${n}")}}));
+    }
+    w.lab_ok(&branch, json!(commands)).await;
+    commands.push(
+        json!({"op": "record.create", "kind": "lab/site", "set": {"lab/site.parent": "$31"}}),
+    );
+    let deep = w.submit(&w.person, &lab(), &branch, json!(commands)).await;
+    assert_eq!(code(deep), "tree.cycle");
+}
+
+#[sqlx::test(migrator = "bembel_store::MIGRATOR")]
+async fn edges_keep_their_end_limits(pool: PgPool) {
+    let w = world(pool).await;
+    let branch = w.branch(&w.lab, &w.person).await;
+    let made = w
+        .lab_ok(
+            &branch,
+            json!([
+                {"op": "record.create", "kind": "lab/device", "set": {"lab/device.name": "a"}},
+                {"op": "record.create", "kind": "lab/port", "set": {"lab/port.device": "$0"}},
+                {"op": "record.create", "kind": "lab/port", "set": {"lab/port.device": "$0"}},
+                {"op": "record.create", "kind": "lab/port", "set": {"lab/port.device": "$0"}},
+                {"op": "edge.connect", "kind": "lab/cable", "a": "$1", "b": "$2", "set": {"lab/cable.length": 3}}
+            ]),
+        )
+        .await;
+    let (p1, p2, p3, cable) = (&made[1], &made[2], &made[3], &made[4]);
+    let values = w.values(&w.lab, &branch, cable).await;
+    assert_eq!(values["lab/cable.a"], p1.to_string());
+    assert_eq!(values["lab/cable.length"], 3);
+    let full = w
+        .submit(
+            &w.person,
+            &lab(),
+            &branch,
+            json!([{"op": "edge.connect", "kind": "lab/cable", "a": p3.to_string(), "b": p2.to_string()}]),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(full.code.as_str(), "graph.end-full");
+    assert_eq!(full.status, 409);
+    let not_edge = w
+        .submit(
+            &w.person,
+            &lab(),
+            &branch,
+            json!([{"op": "edge.connect", "kind": "lab/port", "a": p3.to_string(), "b": p2.to_string()}]),
+        )
+        .await;
+    assert_eq!(code(not_edge), "validation.failed");
+
+    // After a disconnect the port is free again.
+    let result = w
+        .submit(
+            &w.person,
+            &lab(),
+            &branch,
+            json!([
+                {"op": "edge.disconnect", "edge": cable.to_string()},
+                {"op": "edge.connect", "kind": "lab/cable", "a": p3.to_string(), "b": p2.to_string()}
+            ]),
+        )
+        .await
+        .unwrap();
+    assert_eq!(result.events[0].etype, "bembel.record.retired");
+    assert_eq!(w.thing_state(cable).await, "discarded");
+
+    // On main the unique index of the edge ends guards a port.
+    let service = w
+        .service("importer", &["lab/device", "lab/port", "lab/cable"])
+        .await;
+    let main = w
+        .submit(
+            &service,
+            &lab(),
+            &BranchSel::Main,
+            json!([
+                {"op": "record.create", "kind": "lab/device", "set": {"lab/device.name": "m"}},
+                {"op": "record.create", "kind": "lab/port", "set": {"lab/port.device": "$0"}},
+                {"op": "record.create", "kind": "lab/port", "set": {"lab/port.device": "$0"}},
+                {"op": "edge.connect", "kind": "lab/cable", "a": "$1", "b": "$2"}
+            ]),
+        )
+        .await
+        .unwrap();
+    let ports = things(&main);
+    let twice = w
+        .submit(
+            &service,
+            &lab(),
+            &BranchSel::Main,
+            json!([{"op": "edge.connect", "kind": "lab/cable", "a": ports[2].to_string(), "b": ports[1].to_string()}]),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(twice.code.as_str(), "graph.end-full");
+    assert_eq!(twice.extra["constraint"], "edge_end_single");
+}
+
+#[sqlx::test(migrator = "bembel_store::MIGRATOR")]
+async fn memberships_have_no_limit(pool: PgPool) {
+    let w = world(pool).await;
+    let branch = w.branch(&w.lab, &w.person).await;
+    let made = w
+        .lab_ok(
+            &branch,
+            json!([
+                {"op": "record.create", "kind": "lab/device", "set": {"lab/device.name": "a"}},
+                {"op": "record.create", "kind": "lab/group", "set": {"lab/group.name": "g1"}},
+                {"op": "record.create", "kind": "lab/group", "set": {"lab/group.name": "g2"}},
+                {"op": "edge.connect", "kind": "lab/member", "a": "$0", "b": "$1", "set": {"lab/member.role": "x"}},
+                {"op": "edge.connect", "kind": "lab/member", "a": "$0", "b": "$2"},
+                {"op": "edge.connect", "kind": "lab/member", "a": "$0", "b": "$1"}
+            ]),
+        )
+        .await;
+    assert_eq!(made.len(), 6);
+}
+
+#[sqlx::test(migrator = "bembel_store::MIGRATOR")]
+async fn templates_add_child_records(pool: PgPool) {
+    let w = world(pool).await;
+    let branch = w.branch(&w.lab, &w.person).await;
+    let made = w
+        .lab_ok(
+            &branch,
+            json!([{"op": "record.create", "kind": "lab/device", "template": "lab/server",
+                    "set": {"lab/device.name": "gpu-1"}}]),
+        )
+        .await;
+    assert_eq!(made.len(), 3);
+    let device = w.values(&w.lab, &branch, &made[0]).await;
+    assert_eq!(device["lab/device.cores"], 8);
+    assert_eq!(device["lab/device.name"], "gpu-1");
+    let port = w.values(&w.lab, &branch, &made[2]).await;
+    assert_eq!(port["lab/port.device"], made[0].to_string());
+    assert_eq!(port["lab/port.name"], "eth1");
+    let wrong = w
+        .submit(
+            &w.person,
+            &lab(),
+            &branch,
+            json!([{"op": "record.create", "kind": "lab/site", "template": "lab/server"}]),
+        )
+        .await;
+    assert_eq!(code(wrong), "validation.failed");
+}
+
+#[sqlx::test(migrator = "bembel_store::MIGRATOR")]
+async fn retire_and_delete(pool: PgPool) {
+    let w = world(pool).await;
+    let service = w.service("importer", &["lab/device", "lab/site"]).await;
+    let main = w
+        .submit(
+            &service,
+            &lab(),
+            &BranchSel::Main,
+            json!([
+                {"op": "record.create", "kind": "lab/device", "set": {"lab/device.name": "m", "lab/device.serial": "K"}},
+                {"op": "record.create", "kind": "lab/site"}
+            ]),
+        )
+        .await
+        .unwrap();
+    let kept = things(&main);
+    assert_eq!(w.thing_state(&kept[0]).await, "active");
+    let branch = w.branch(&w.lab, &w.person).await;
+    let device = kept[0].to_string();
+    let wrong = w
+        .submit(
+            &w.person,
+            &lab(),
+            &branch,
+            json!([{"op": "record.delete", "thing": device}]),
+        )
+        .await;
+    assert_eq!(code(wrong), "validation.failed");
+    w.lab_ok(
+        &branch,
+        json!([{"op": "record.update", "thing": device, "set": {"lab/device.cores": 2}},
+               {"op": "record.retire", "thing": device}]),
+    )
+    .await;
+    let tomb = w.row(&w.lab, &branch, &kept[0]).await.unwrap();
+    assert!(tomb.deleted);
+    assert_eq!(tomb.base.as_ref().unwrap()["lab/device.name"], "m");
+    assert!(w.row(&w.lab, &BranchSel::Main, &kept[0]).await.is_some());
+    let gone = w
+        .submit(
+            &w.person,
+            &lab(),
+            &branch,
+            json!([{"op": "record.update", "thing": device, "set": {"lab/device.cores": 3}}]),
+        )
+        .await;
+    assert_eq!(code(gone), "ref.unknown");
+
+    // A proposed thing goes with record.delete.
+    let made = w
+        .lab_ok(
+            &branch,
+            json!([{"op": "record.create", "kind": "lab/site"}]),
+        )
+        .await;
+    let proposed = made[0].to_string();
+    let retire = w
+        .submit(
+            &w.person,
+            &lab(),
+            &branch,
+            json!([{"op": "record.retire", "thing": proposed}]),
+        )
+        .await;
+    assert_eq!(code(retire), "validation.failed");
+    w.lab_ok(&branch, json!([{"op": "record.delete", "thing": proposed}]))
+        .await;
+    assert!(w.row(&w.lab, &branch, &made[0]).await.is_none());
+    assert_eq!(w.thing_state(&made[0]).await, "discarded");
+
+    // On main a retire removes the record and frees the key.
+    w.submit(
+        &service,
+        &lab(),
+        &BranchSel::Main,
+        json!([{"op": "record.retire", "thing": device},
+               {"op": "record.create", "kind": "lab/device", "set": {"lab/device.name": "n", "lab/device.serial": "K"}}]),
+    )
+    .await
+    .unwrap();
+    assert!(w.row(&w.lab, &BranchSel::Main, &kept[0]).await.is_none());
+    assert_eq!(w.thing_state(&kept[0]).await, "retired");
+}
+
+#[sqlx::test(migrator = "bembel_store::MIGRATOR")]
+async fn facets_add_fields_of_another_space(pool: PgPool) {
+    let w = world(pool).await;
+    let service = w.service("importer", &["lab/device"]).await;
+    let main = w
+        .submit(
+            &service,
+            &lab(),
+            &BranchSel::Main,
+            json!([{"op": "record.create", "kind": "lab/device", "set": {"lab/device.name": "m"}}]),
+        )
+        .await
+        .unwrap();
+    let device = things(&main)[0].clone();
+    let branch = w.branch(&w.net, &w.person).await;
+    let result = w
+        .submit(
+            &w.person,
+            &net(),
+            &branch,
+            json!([{"op": "record.create", "thing": device.to_string(),
+                    "set": {"net/mgmt.vlan": 7, "net/mgmt.secret": "x"}}]),
+        )
+        .await
+        .unwrap();
+    assert_eq!(result.events[0].data["home"], false);
+    let row = w.row(&w.net, &branch, &device).await.unwrap();
+    assert!(!row.is_home);
+    assert_eq!(row.vals["net/mgmt.vlan"], 7);
+    let twice = w
+        .submit(
+            &w.person,
+            &net(),
+            &branch,
+            json!([{"op": "record.create", "thing": device.to_string()}]),
+        )
+        .await;
+    assert_eq!(code(twice), "validation.failed");
+    let own_field = w
+        .submit(
+            &w.person,
+            &net(),
+            &branch,
+            json!([{"op": "record.update", "thing": device.to_string(), "set": {"lab/device.name": "x"}}]),
+        )
+        .await;
+    assert_eq!(code(own_field), "word.unknown");
+    let retire = w
+        .submit(
+            &w.person,
+            &net(),
+            &branch,
+            json!([{"op": "record.retire", "thing": device.to_string()}]),
+        )
+        .await;
+    assert_eq!(code(retire), "validation.failed");
+    let home = w
+        .submit(
+            &w.person,
+            &lab(),
+            &w.branch(&w.lab, &w.person).await,
+            json!([{"op": "record.create", "thing": device.to_string()}]),
+        )
+        .await;
+    assert_eq!(code(home), "validation.failed");
+    w.submit(
+        &w.person,
+        &net(),
+        &branch,
+        json!([{"op": "record.delete", "thing": device.to_string()}]),
+    )
+    .await
+    .unwrap();
+    assert!(w.row(&w.net, &branch, &device).await.is_none());
+    assert_eq!(w.thing_state(&device).await, "active");
+}
+
+#[sqlx::test(migrator = "bembel_store::MIGRATOR")]
+async fn adopt_takes_the_observed_value(pool: PgPool) {
+    let w = world(pool).await;
+    let branch = w.branch(&w.lab, &w.person).await;
+    let made = w
+        .lab_ok(
+            &branch,
+            json!([{"op": "record.create", "kind": "lab/device", "set": {"lab/device.name": "a"}}]),
+        )
+        .await;
+    let device = made[0].to_string();
+    let none = w
+        .submit(
+            &w.person,
+            &lab(),
+            &branch,
+            json!([{"op": "record.adopt", "thing": device, "field": "lab/device.os"}]),
+        )
+        .await;
+    assert_eq!(code(none), "validation.failed");
+    sqlx::query(
+        "INSERT INTO observed_value (space, thing, field, source, value, as_of, received_at) \
+         VALUES ($1, $2, 'lab/device.os', 'ansible', '\"rocky-9\"', now(), now())",
+    )
+    .bind(w.lab.id)
+    .bind(made[0].uuid())
+    .execute(&w.pool)
+    .await
+    .unwrap();
+    let result = w
+        .submit(
+            &w.person,
+            &lab(),
+            &branch,
+            json!([{"op": "record.adopt", "thing": device, "field": "lab/device.os"}]),
+        )
+        .await
+        .unwrap();
+    assert_eq!(result.events[0].data["adopted"]["source"], "ansible");
+    let values = w.values(&w.lab, &branch, &made[0]).await;
+    assert_eq!(values["lab/device.os"], "rocky-9");
+    let intended = w
+        .submit(
+            &w.person,
+            &lab(),
+            &branch,
+            json!([{"op": "record.adopt", "thing": device, "field": "lab/device.name"}]),
+        )
+        .await;
+    assert_eq!(code(intended), "validation.failed");
+}
+
+#[sqlx::test(migrator = "bembel_store::MIGRATOR")]
+async fn a_dry_run_writes_nothing(pool: PgPool) {
+    let w = world(pool).await;
+    let branch = w.branch(&w.lab, &w.person).await;
+    let before = w.last_seq(&w.lab).await;
+    let result = w
+        .dry_run(
+            &w.person,
+            &lab(),
+            &branch,
+            json!([
+                {"op": "record.create", "kind": "lab/domain"},
+                {"op": "record.create", "kind": "lab/vlan", "set": {"lab/vlan.domain": "$0"}},
+                {"op": "pool.allocate", "pool": "$0", "holder": "$1", "size": 1}
+            ]),
+        )
+        .await
+        .unwrap();
+    assert_eq!(result.events.len(), 3);
+    assert_eq!(result.head, before + 3);
+    assert_eq!(w.last_seq(&w.lab).await, before);
+    let made = things(&result);
+    let mut conn = w.conn().await;
+    assert!(
+        state::thing(&mut conn, made[0].uuid())
+            .await
+            .unwrap()
+            .is_none()
+    );
+    let counts: (i64, i64, i64) = sqlx::query_as(
+        "SELECT (SELECT count(*) FROM record WHERE space = $1), \
+                (SELECT count(*) FROM pool_span WHERE space = $1), \
+                (SELECT count(*) FROM hold WHERE space = $1)",
+    )
+    .bind(w.lab.id)
+    .fetch_one(&mut *conn)
+    .await
+    .unwrap();
+    assert_eq!(counts, (0, 0, 0));
+}
+
+#[sqlx::test(migrator = "bembel_store::MIGRATOR")]
+async fn the_writer_rules_of_a_branch(pool: PgPool) {
+    let w = world(pool).await;
+    let create = json!([{"op": "record.create", "kind": "lab/site"}]);
+
+    let closed = w.branch(&w.lab, &w.person).await;
+    let BranchSel::Id(id) = &closed else {
+        panic!("a branch")
+    };
+    sqlx::query("UPDATE branch SET state = 'closed' WHERE id = $1")
+        .bind(id.uuid())
+        .execute(&w.pool)
+        .await
+        .unwrap();
+    let not_open = w
+        .submit(&w.person, &lab(), &closed, create.clone())
+        .await
+        .unwrap_err();
+    assert_eq!(not_open.code.as_str(), "branch.not-open");
+    assert_eq!(not_open.status, 409);
+
+    // A command on a branch in review opens it again.
+    let review = w.branch(&w.lab, &w.person).await;
+    let BranchSel::Id(review_id) = &review else {
+        panic!("a branch")
+    };
+    sqlx::query("UPDATE branch SET state = 'review' WHERE id = $1")
+        .bind(review_id.uuid())
+        .execute(&w.pool)
+        .await
+        .unwrap();
+    w.lab_ok(&review, create.clone()).await;
+    let mut conn = w.conn().await;
+    let row = state::branch(&mut conn, review_id.uuid())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(row.state, "open");
+    assert_eq!(row.head_seq, w.last_seq(&w.lab).await);
+
+    let private = w.branch_with(&w.lab, &w.person, None, "private").await;
+    let hidden = w.submit(&w.other, &lab(), &private, create.clone()).await;
+    assert_eq!(code(hidden), "not-found");
+    w.lab_ok(&private, create.clone()).await;
+
+    let agent = w.agent(&w.person).await;
+    let foreign = w.submit(&agent, &lab(), &review, create.clone()).await;
+    assert_eq!(code(foreign), "permission.denied");
+    let own = w.branch(&w.lab, &agent).await;
+    w.submit(&agent, &lab(), &own, create.clone())
+        .await
+        .unwrap();
+
+    let missing = w
+        .submit(
+            &w.person,
+            &lab(),
+            &BranchSel::Id(bembel_core::BranchId::from_uuid(uuid::Uuid::new_v4())),
+            create,
+        )
+        .await;
+    assert_eq!(code(missing), "not-found");
+}
+
+#[sqlx::test(migrator = "bembel_store::MIGRATOR")]
+async fn each_command_needs_its_permission(pool: PgPool) {
+    let mut w = world(pool).await;
+    let branch = w.branch(&w.lab, &w.person).await;
+    let commands = json!([
+        {"op": "record.create", "kind": "lab/site"},
+        {"op": "word.publish", "name": "lab/site", "published": true}
+    ]);
+    w.engine = w.engine.clone().with_access(Arc::new(Grants(vec![])));
+    let unseen = w.submit(&w.person, &lab(), &branch, commands.clone()).await;
+    assert_eq!(code(unseen), "not-found");
+    w.engine = w
+        .engine
+        .clone()
+        .with_access(Arc::new(Grants(vec![Permission::SpaceRead])));
+    let no_write = w
+        .submit(&w.person, &lab(), &branch, commands.clone())
+        .await
+        .unwrap_err();
+    assert_eq!(no_write.code.as_str(), "permission.denied");
+    assert_eq!(no_write.extra["command_index"], 0);
+    w.engine = w.engine.clone().with_access(Arc::new(Grants(vec![
+        Permission::SpaceRead,
+        Permission::BranchWrite,
+    ])));
+    let no_words = w
+        .submit(&w.person, &lab(), &branch, commands)
+        .await
+        .unwrap_err();
+    assert_eq!(no_words.code.as_str(), "permission.denied");
+    assert_eq!(no_words.extra["command_index"], 1);
+    let main = w
+        .submit(
+            &w.person,
+            &lab(),
+            &BranchSel::Main,
+            json!([{"op": "record.create", "kind": "lab/site"}]),
+        )
+        .await;
+    assert_eq!(code(main), "permission.denied");
+}
+
+#[sqlx::test(migrator = "bembel_store::MIGRATOR")]
+async fn commands_on_main_need_the_direct_main_policy(pool: PgPool) {
+    let w = world(pool).await;
+    let create = json!([{"op": "record.create", "kind": "lab/site"}]);
+    let person = w
+        .submit(&w.person, &lab(), &BranchSel::Main, create.clone())
+        .await;
+    assert_eq!(code(person), "permission.denied");
+    let service = w.service("importer", &["lab/device"]).await;
+    let other_kind = w
+        .submit(&service, &lab(), &BranchSel::Main, create)
+        .await
+        .unwrap_err();
+    assert_eq!(other_kind.code.as_str(), "permission.denied");
+    assert_eq!(other_kind.extra["command_index"], 0);
+    let result = w
+        .submit(
+            &service,
+            &lab(),
+            &BranchSel::Main,
+            json!([{"op": "record.create", "kind": "lab/device", "set": {"lab/device.name": "m"}}]),
+        )
+        .await
+        .unwrap();
+    assert_eq!(result.events[0].bembelbranch, "main");
+    let outbox: Vec<(i64, serde_json::Value)> =
+        sqlx::query_as("SELECT seq, event FROM outbox WHERE space = $1")
+            .bind(w.lab.id)
+            .fetch_all(&w.pool)
+            .await
+            .unwrap();
+    assert_eq!(outbox.len(), 1);
+    assert_eq!(outbox[0].0, result.head);
+    assert_eq!(outbox[0].1["type"], "bembel.record.created");
+    let conflict = w
+        .submit(
+            &service,
+            &lab(),
+            &BranchSel::Main,
+            json!([{"op": "conflict.resolve", "thing": things(&result)[0].to_string(),
+                    "path": "lab/device.name", "take": "ours"}]),
+        )
+        .await;
+    assert_eq!(code(conflict), "validation.failed");
+}
+
+#[sqlx::test(migrator = "bembel_store::MIGRATOR")]
+async fn agents_get_redacted_values(pool: PgPool) {
+    let w = world(pool).await;
+    let agent = w.agent(&w.person).await;
+    let branch = w.branch(&w.lab, &agent).await;
+    let result = w
+        .submit(
+            &agent,
+            &lab(),
+            &branch,
+            json!([{"op": "record.create", "kind": "lab/device",
+                    "set": {"lab/device.name": "a", "lab/device.token": "vault://kv/a"}}]),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        result.events[0].data["set"]["lab/device.token"],
+        "[redacted]"
+    );
+    assert_eq!(result.events[0].data["set"]["lab/device.name"], "a");
+    let values = w.values(&w.lab, &branch, &things(&result)[0]).await;
+    assert_eq!(values["lab/device.token"], "vault://kv/a");
+}
