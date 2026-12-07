@@ -15,6 +15,136 @@
       "url": "/v1"
     }
   ],
+  "tags": [
+    {
+      "name": "records",
+      "description": "Read and query the records of a space."
+    },
+    {
+      "name": "things",
+      "description": "Find things in the registry of the landscape."
+    },
+    {
+      "name": "search",
+      "description": "Search the records of the readable spaces."
+    },
+    {
+      "name": "findings",
+      "description": "List the rule findings of a space or a branch."
+    },
+    {
+      "name": "tasks",
+      "description": "List and close the tasks of a space."
+    },
+    {
+      "name": "commands",
+      "description": "Run batches of commands on a branch."
+    },
+    {
+      "name": "events",
+      "description": "Read the change feed of a space."
+    },
+    {
+      "name": "words",
+      "description": "Read and find the words of a space."
+    },
+    {
+      "name": "declarations",
+      "description": "Check word declarations before you record them."
+    },
+    {
+      "name": "branches",
+      "description": "Open, review and join branches."
+    },
+    {
+      "name": "change-sets",
+      "description": "Open and stop change sets that span spaces."
+    },
+    {
+      "name": "holds",
+      "description": "Hold spans of a pool for a change set."
+    },
+    {
+      "name": "screens",
+      "description": "Save, read and share screens."
+    },
+    {
+      "name": "queries",
+      "description": "Save and run team queries."
+    },
+    {
+      "name": "requests",
+      "description": "Send requests to the engineers and track them."
+    },
+    {
+      "name": "observations",
+      "description": "Report and read observed values."
+    },
+    {
+      "name": "drift",
+      "description": "List the fields whose observed value differs from the intended value."
+    },
+    {
+      "name": "inventory",
+      "description": "Read inventory data for Ansible and for Chef or Cinc."
+    },
+    {
+      "name": "chef",
+      "description": "Take run messages of Chef or Cinc clients."
+    },
+    {
+      "name": "exports",
+      "description": "Manage export targets, their builds and their bundles."
+    },
+    {
+      "name": "imports",
+      "description": "Import command files into new branches."
+    },
+    {
+      "name": "operations",
+      "description": "Read the state of long-running operations."
+    },
+    {
+      "name": "openapi",
+      "description": "Read the OpenAPI document of the contract."
+    },
+    {
+      "name": "me",
+      "description": "Read the actor of the call and its permissions."
+    },
+    {
+      "name": "teams",
+      "description": "List and create teams."
+    },
+    {
+      "name": "grants",
+      "description": "Give roles to subjects and take them back."
+    },
+    {
+      "name": "services",
+      "description": "Create service subjects for adapters, plugins and pipelines."
+    },
+    {
+      "name": "agents",
+      "description": "Create, list and disable agents that act for a person."
+    },
+    {
+      "name": "tokens",
+      "description": "Create, rotate and revoke tokens."
+    },
+    {
+      "name": "subjects",
+      "description": "Pseudonymise persons."
+    },
+    {
+      "name": "audit",
+      "description": "Read the audit log."
+    },
+    {
+      "name": "spaces",
+      "description": "List, create and change spaces."
+    }
+  ],
   "paths": {
     "/spaces/{space}/records/{thing}": {
       "get": {
@@ -31,8 +161,10 @@
             "required": true,
             "schema": {
               "type": "string",
-              "pattern": "^[a-z][a-z0-9-]{0,15}$"
-            }
+              "pattern": "^[a-z][a-z0-9-]{0,15}$",
+              "description": "The name of the space."
+            },
+            "description": "The name of the space."
           },
           {
             "name": "thing",
@@ -40,8 +172,10 @@
             "required": true,
             "schema": {
               "type": "string",
-              "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
-            }
+              "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+              "description": "The ULID of the thing."
+            },
+            "description": "The ULID of the thing."
           },
           {
             "name": "context",
@@ -159,8 +293,10 @@
             "required": true,
             "schema": {
               "type": "string",
-              "pattern": "^[a-z][a-z0-9-]{0,15}$"
-            }
+              "pattern": "^[a-z][a-z0-9-]{0,15}$",
+              "description": "The name of the space."
+            },
+            "description": "The name of the space."
           }
         ],
         "requestBody": {
@@ -232,8 +368,10 @@
             "required": true,
             "schema": {
               "type": "string",
-              "pattern": "^[a-z][a-z0-9-]{0,15}$"
-            }
+              "pattern": "^[a-z][a-z0-9-]{0,15}$",
+              "description": "The name of the space."
+            },
+            "description": "The name of the space."
           },
           {
             "name": "thing",
@@ -241,8 +379,10 @@
             "required": true,
             "schema": {
               "type": "string",
-              "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
-            }
+              "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+              "description": "The ULID of the thing."
+            },
+            "description": "The ULID of the thing."
           },
           {
             "name": "branch",
@@ -268,8 +408,10 @@
                 "null"
               ],
               "format": "uint32",
-              "minimum": 0
-            }
+              "minimum": 0,
+              "description": "The items on one page: 100 by default, at most 1000."
+            },
+            "description": "The items on one page: 100 by default, at most 1000."
           },
           {
             "name": "page_token",
@@ -279,8 +421,10 @@
               "type": [
                 "string",
                 "null"
-              ]
-            }
+              ],
+              "description": "The `next_page_token` of the page before."
+            },
+            "description": "The `next_page_token` of the page before."
           }
         ],
         "responses": {
@@ -343,8 +487,10 @@
             "required": true,
             "schema": {
               "type": "string",
-              "pattern": "^[a-z][a-z0-9-]{0,15}$"
-            }
+              "pattern": "^[a-z][a-z0-9-]{0,15}$",
+              "description": "The name of the space."
+            },
+            "description": "The name of the space."
           },
           {
             "name": "thing",
@@ -352,8 +498,10 @@
             "required": true,
             "schema": {
               "type": "string",
-              "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
-            }
+              "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+              "description": "The ULID of the thing."
+            },
+            "description": "The ULID of the thing."
           },
           {
             "name": "page_size",
@@ -365,8 +513,10 @@
                 "null"
               ],
               "format": "uint32",
-              "minimum": 0
-            }
+              "minimum": 0,
+              "description": "The items on one page: 100 by default, at most 1000."
+            },
+            "description": "The items on one page: 100 by default, at most 1000."
           },
           {
             "name": "page_token",
@@ -376,8 +526,10 @@
               "type": [
                 "string",
                 "null"
-              ]
-            }
+              ],
+              "description": "The `next_page_token` of the page before."
+            },
+            "description": "The `next_page_token` of the page before."
           }
         ],
         "responses": {
@@ -439,8 +591,10 @@
             "required": true,
             "schema": {
               "type": "string",
-              "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
-            }
+              "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+              "description": "The ULID of the thing."
+            },
+            "description": "The ULID of the thing."
           }
         ],
         "responses": {
@@ -598,8 +752,10 @@
                 "null"
               ],
               "format": "uint32",
-              "minimum": 0
-            }
+              "minimum": 0,
+              "description": "The items on one page: 100 by default, at most 1000."
+            },
+            "description": "The items on one page: 100 by default, at most 1000."
           },
           {
             "name": "page_token",
@@ -609,8 +765,10 @@
               "type": [
                 "string",
                 "null"
-              ]
-            }
+              ],
+              "description": "The `next_page_token` of the page before."
+            },
+            "description": "The `next_page_token` of the page before."
           }
         ],
         "responses": {
@@ -673,8 +831,10 @@
             "required": true,
             "schema": {
               "type": "string",
-              "pattern": "^[a-z][a-z0-9-]{0,15}$"
-            }
+              "pattern": "^[a-z][a-z0-9-]{0,15}$",
+              "description": "The name of the space."
+            },
+            "description": "The name of the space."
           },
           {
             "name": "thing",
@@ -682,8 +842,10 @@
             "required": true,
             "schema": {
               "type": "string",
-              "pattern": "^[a-z][a-z0-9-]{0,15}/[a-z][a-z0-9-]{0,15}:[a-z][a-z0-9-]{0,47}/[0-9A-HJKMNP-TV-Z]{26}$"
-            }
+              "pattern": "^[a-z][a-z0-9-]{0,15}/[a-z][a-z0-9-]{0,15}:[a-z][a-z0-9-]{0,47}/[0-9A-HJKMNP-TV-Z]{26}$",
+              "description": "The ULID of the thing."
+            },
+            "description": "The ULID of the thing."
           },
           {
             "name": "profile",
@@ -770,8 +932,10 @@
             "required": true,
             "schema": {
               "type": "string",
-              "pattern": "^[a-z][a-z0-9-]{0,15}$"
-            }
+              "pattern": "^[a-z][a-z0-9-]{0,15}$",
+              "description": "The name of the space."
+            },
+            "description": "The name of the space."
           },
           {
             "name": "branch",
@@ -828,8 +992,10 @@
                 "null"
               ],
               "format": "uint32",
-              "minimum": 0
-            }
+              "minimum": 0,
+              "description": "The items on one page: 100 by default, at most 1000."
+            },
+            "description": "The items on one page: 100 by default, at most 1000."
           },
           {
             "name": "page_token",
@@ -839,8 +1005,10 @@
               "type": [
                 "string",
                 "null"
-              ]
-            }
+              ],
+              "description": "The `next_page_token` of the page before."
+            },
+            "description": "The `next_page_token` of the page before."
           }
         ],
         "responses": {
@@ -902,8 +1070,10 @@
             "required": true,
             "schema": {
               "type": "string",
-              "pattern": "^[a-z][a-z0-9-]{0,15}$"
-            }
+              "pattern": "^[a-z][a-z0-9-]{0,15}$",
+              "description": "The name of the space."
+            },
+            "description": "The name of the space."
           },
           {
             "name": "state",
@@ -945,8 +1115,10 @@
                 "null"
               ],
               "format": "uint32",
-              "minimum": 0
-            }
+              "minimum": 0,
+              "description": "The items on one page: 100 by default, at most 1000."
+            },
+            "description": "The items on one page: 100 by default, at most 1000."
           },
           {
             "name": "page_token",
@@ -956,8 +1128,10 @@
               "type": [
                 "string",
                 "null"
-              ]
-            }
+              ],
+              "description": "The `next_page_token` of the page before."
+            },
+            "description": "The `next_page_token` of the page before."
           }
         ],
         "responses": {
@@ -1018,8 +1192,10 @@
             "required": true,
             "schema": {
               "type": "string",
-              "pattern": "^[a-z][a-z0-9-]{0,15}$"
-            }
+              "pattern": "^[a-z][a-z0-9-]{0,15}$",
+              "description": "The name of the space."
+            },
+            "description": "The name of the space."
           },
           {
             "name": "task",
@@ -1027,8 +1203,10 @@
             "required": true,
             "schema": {
               "type": "string",
-              "pattern": "^task_[0-9A-HJKMNP-TV-Z]{26}$"
-            }
+              "pattern": "^task_[0-9A-HJKMNP-TV-Z]{26}$",
+              "description": "The id of the task."
+            },
+            "description": "The id of the task."
           },
           {
             "name": "Idempotency-Key",
@@ -1110,8 +1288,10 @@
             "required": true,
             "schema": {
               "type": "string",
-              "pattern": "^[a-z][a-z0-9-]{0,15}$"
-            }
+              "pattern": "^[a-z][a-z0-9-]{0,15}$",
+              "description": "The name of the space."
+            },
+            "description": "The name of the space."
           },
           {
             "name": "branch",
@@ -1119,8 +1299,10 @@
             "required": true,
             "schema": {
               "type": "string",
-              "pattern": "^(main|br_[0-9A-HJKMNP-TV-Z]{26})$"
-            }
+              "pattern": "^(main|br_[0-9A-HJKMNP-TV-Z]{26})$",
+              "description": "`main`, or a branch id."
+            },
+            "description": "`main`, or a branch id."
           },
           {
             "name": "Idempotency-Key",
@@ -1201,8 +1383,10 @@
             "required": true,
             "schema": {
               "type": "string",
-              "pattern": "^[a-z][a-z0-9-]{0,15}$"
-            }
+              "pattern": "^[a-z][a-z0-9-]{0,15}$",
+              "description": "The name of the space."
+            },
+            "description": "The name of the space."
           },
           {
             "name": "after",
@@ -1253,8 +1437,10 @@
                 "null"
               ],
               "format": "uint32",
-              "minimum": 0
-            }
+              "minimum": 0,
+              "description": "The items on one page: 100 by default, at most 1000."
+            },
+            "description": "The items on one page: 100 by default, at most 1000."
           }
         ],
         "responses": {
@@ -1316,8 +1502,10 @@
             "required": true,
             "schema": {
               "type": "string",
-              "pattern": "^[a-z][a-z0-9-]{0,15}$"
-            }
+              "pattern": "^[a-z][a-z0-9-]{0,15}$",
+              "description": "The name of the space."
+            },
+            "description": "The name of the space."
           },
           {
             "name": "context",
@@ -1345,8 +1533,10 @@
                 {
                   "type": "null"
                 }
-              ]
-            }
+              ],
+              "description": "Only words of this type."
+            },
+            "description": "Only words of this type."
           },
           {
             "name": "state",
@@ -1360,8 +1550,10 @@
                 {
                   "type": "null"
                 }
-              ]
-            }
+              ],
+              "description": "Only words in this state."
+            },
+            "description": "Only words in this state."
           },
           {
             "name": "published",
@@ -1371,8 +1563,10 @@
               "type": [
                 "boolean",
                 "null"
-              ]
-            }
+              ],
+              "description": "`true`: only words of the front door. `false`: only the other words."
+            },
+            "description": "`true`: only words of the front door. `false`: only the other words."
           },
           {
             "name": "page_size",
@@ -1384,8 +1578,10 @@
                 "null"
               ],
               "format": "uint32",
-              "minimum": 0
-            }
+              "minimum": 0,
+              "description": "The items on one page: 100 by default, at most 1000."
+            },
+            "description": "The items on one page: 100 by default, at most 1000."
           },
           {
             "name": "page_token",
@@ -1395,8 +1591,10 @@
               "type": [
                 "string",
                 "null"
-              ]
-            }
+              ],
+              "description": "The `next_page_token` of the page before."
+            },
+            "description": "The `next_page_token` of the page before."
           }
         ],
         "responses": {
@@ -1458,8 +1656,10 @@
             "required": true,
             "schema": {
               "type": "string",
-              "pattern": "^[a-z][a-z0-9-]{0,15}$"
-            }
+              "pattern": "^[a-z][a-z0-9-]{0,15}$",
+              "description": "The name of the space."
+            },
+            "description": "The name of the space."
           },
           {
             "name": "team",
@@ -1571,8 +1771,10 @@
             "required": true,
             "schema": {
               "type": "string",
-              "pattern": "^[a-z][a-z0-9-]{0,15}$"
-            }
+              "pattern": "^[a-z][a-z0-9-]{0,15}$",
+              "description": "The name of the space."
+            },
+            "description": "The name of the space."
           },
           {
             "name": "team",
@@ -1655,8 +1857,10 @@
             "required": true,
             "schema": {
               "type": "string",
-              "pattern": "^[a-z][a-z0-9-]{0,15}$"
-            }
+              "pattern": "^[a-z][a-z0-9-]{0,15}$",
+              "description": "The name of the space."
+            },
+            "description": "The name of the space."
           },
           {
             "name": "context",
@@ -1869,8 +2073,10 @@
             "required": true,
             "schema": {
               "type": "string",
-              "pattern": "^[a-z][a-z0-9-]{0,15}$"
-            }
+              "pattern": "^[a-z][a-z0-9-]{0,15}$",
+              "description": "The name of the space."
+            },
+            "description": "The name of the space."
           },
           {
             "name": "Idempotency-Key",
@@ -1950,8 +2156,10 @@
             "required": true,
             "schema": {
               "type": "string",
-              "pattern": "^[a-z][a-z0-9-]{0,15}$"
-            }
+              "pattern": "^[a-z][a-z0-9-]{0,15}$",
+              "description": "The name of the space."
+            },
+            "description": "The name of the space."
           },
           {
             "name": "state",
@@ -1965,8 +2173,10 @@
                 {
                   "type": "null"
                 }
-              ]
-            }
+              ],
+              "description": "Only branches in this state."
+            },
+            "description": "Only branches in this state."
           },
           {
             "name": "author",
@@ -1995,8 +2205,10 @@
                 "null"
               ],
               "format": "uint32",
-              "minimum": 0
-            }
+              "minimum": 0,
+              "description": "The items on one page: 100 by default, at most 1000."
+            },
+            "description": "The items on one page: 100 by default, at most 1000."
           },
           {
             "name": "page_token",
@@ -2006,8 +2218,10 @@
               "type": [
                 "string",
                 "null"
-              ]
-            }
+              ],
+              "description": "The `next_page_token` of the page before."
+            },
+            "description": "The `next_page_token` of the page before."
           }
         ],
         "responses": {
@@ -2068,8 +2282,10 @@
             "required": true,
             "schema": {
               "type": "string",
-              "pattern": "^[a-z][a-z0-9-]{0,15}$"
-            }
+              "pattern": "^[a-z][a-z0-9-]{0,15}$",
+              "description": "The name of the space."
+            },
+            "description": "The name of the space."
           },
           {
             "name": "branch",
@@ -2077,8 +2293,10 @@
             "required": true,
             "schema": {
               "type": "string",
-              "pattern": "^(main|br_[0-9A-HJKMNP-TV-Z]{26})$"
-            }
+              "pattern": "^(main|br_[0-9A-HJKMNP-TV-Z]{26})$",
+              "description": "`main`, or a branch id."
+            },
+            "description": "`main`, or a branch id."
           }
         ],
         "responses": {
@@ -2140,8 +2358,10 @@
             "required": true,
             "schema": {
               "type": "string",
-              "pattern": "^[a-z][a-z0-9-]{0,15}$"
-            }
+              "pattern": "^[a-z][a-z0-9-]{0,15}$",
+              "description": "The name of the space."
+            },
+            "description": "The name of the space."
           },
           {
             "name": "branch",
@@ -2149,8 +2369,10 @@
             "required": true,
             "schema": {
               "type": "string",
-              "pattern": "^(main|br_[0-9A-HJKMNP-TV-Z]{26})$"
-            }
+              "pattern": "^(main|br_[0-9A-HJKMNP-TV-Z]{26})$",
+              "description": "`main`, or a branch id."
+            },
+            "description": "`main`, or a branch id."
           },
           {
             "name": "page_size",
@@ -2162,8 +2384,10 @@
                 "null"
               ],
               "format": "uint32",
-              "minimum": 0
-            }
+              "minimum": 0,
+              "description": "The items on one page: 100 by default, at most 1000."
+            },
+            "description": "The items on one page: 100 by default, at most 1000."
           },
           {
             "name": "page_token",
@@ -2173,8 +2397,10 @@
               "type": [
                 "string",
                 "null"
-              ]
-            }
+              ],
+              "description": "The `next_page_token` of the page before."
+            },
+            "description": "The `next_page_token` of the page before."
           }
         ],
         "responses": {
@@ -2237,8 +2463,10 @@
             "required": true,
             "schema": {
               "type": "string",
-              "pattern": "^[a-z][a-z0-9-]{0,15}$"
-            }
+              "pattern": "^[a-z][a-z0-9-]{0,15}$",
+              "description": "The name of the space."
+            },
+            "description": "The name of the space."
           },
           {
             "name": "branch",
@@ -2246,8 +2474,10 @@
             "required": true,
             "schema": {
               "type": "string",
-              "pattern": "^(main|br_[0-9A-HJKMNP-TV-Z]{26})$"
-            }
+              "pattern": "^(main|br_[0-9A-HJKMNP-TV-Z]{26})$",
+              "description": "`main`, or a branch id."
+            },
+            "description": "`main`, or a branch id."
           },
           {
             "name": "Idempotency-Key",
@@ -2326,8 +2556,10 @@
             "required": true,
             "schema": {
               "type": "string",
-              "pattern": "^[a-z][a-z0-9-]{0,15}$"
-            }
+              "pattern": "^[a-z][a-z0-9-]{0,15}$",
+              "description": "The name of the space."
+            },
+            "description": "The name of the space."
           },
           {
             "name": "branch",
@@ -2335,8 +2567,10 @@
             "required": true,
             "schema": {
               "type": "string",
-              "pattern": "^(main|br_[0-9A-HJKMNP-TV-Z]{26})$"
-            }
+              "pattern": "^(main|br_[0-9A-HJKMNP-TV-Z]{26})$",
+              "description": "`main`, or a branch id."
+            },
+            "description": "`main`, or a branch id."
           },
           {
             "name": "page_size",
@@ -2348,8 +2582,10 @@
                 "null"
               ],
               "format": "uint32",
-              "minimum": 0
-            }
+              "minimum": 0,
+              "description": "The items on one page: 100 by default, at most 1000."
+            },
+            "description": "The items on one page: 100 by default, at most 1000."
           },
           {
             "name": "page_token",
@@ -2359,8 +2595,10 @@
               "type": [
                 "string",
                 "null"
-              ]
-            }
+              ],
+              "description": "The `next_page_token` of the page before."
+            },
+            "description": "The `next_page_token` of the page before."
           }
         ],
         "responses": {
@@ -2422,8 +2660,10 @@
             "required": true,
             "schema": {
               "type": "string",
-              "pattern": "^[a-z][a-z0-9-]{0,15}$"
-            }
+              "pattern": "^[a-z][a-z0-9-]{0,15}$",
+              "description": "The name of the space."
+            },
+            "description": "The name of the space."
           },
           {
             "name": "branch",
@@ -2431,8 +2671,10 @@
             "required": true,
             "schema": {
               "type": "string",
-              "pattern": "^(main|br_[0-9A-HJKMNP-TV-Z]{26})$"
-            }
+              "pattern": "^(main|br_[0-9A-HJKMNP-TV-Z]{26})$",
+              "description": "`main`, or a branch id."
+            },
+            "description": "`main`, or a branch id."
           }
         ],
         "responses": {
@@ -2495,8 +2737,10 @@
             "required": true,
             "schema": {
               "type": "string",
-              "pattern": "^[a-z][a-z0-9-]{0,15}$"
-            }
+              "pattern": "^[a-z][a-z0-9-]{0,15}$",
+              "description": "The name of the space."
+            },
+            "description": "The name of the space."
           },
           {
             "name": "branch",
@@ -2504,8 +2748,10 @@
             "required": true,
             "schema": {
               "type": "string",
-              "pattern": "^(main|br_[0-9A-HJKMNP-TV-Z]{26})$"
-            }
+              "pattern": "^(main|br_[0-9A-HJKMNP-TV-Z]{26})$",
+              "description": "`main`, or a branch id."
+            },
+            "description": "`main`, or a branch id."
           },
           {
             "name": "Idempotency-Key",
@@ -2588,8 +2834,10 @@
             "required": true,
             "schema": {
               "type": "string",
-              "pattern": "^[a-z][a-z0-9-]{0,15}$"
-            }
+              "pattern": "^[a-z][a-z0-9-]{0,15}$",
+              "description": "The name of the space."
+            },
+            "description": "The name of the space."
           },
           {
             "name": "branch",
@@ -2597,8 +2845,10 @@
             "required": true,
             "schema": {
               "type": "string",
-              "pattern": "^(main|br_[0-9A-HJKMNP-TV-Z]{26})$"
-            }
+              "pattern": "^(main|br_[0-9A-HJKMNP-TV-Z]{26})$",
+              "description": "`main`, or a branch id."
+            },
+            "description": "`main`, or a branch id."
           },
           {
             "name": "Idempotency-Key",
@@ -2688,8 +2938,10 @@
             "required": true,
             "schema": {
               "type": "string",
-              "pattern": "^[a-z][a-z0-9-]{0,15}$"
-            }
+              "pattern": "^[a-z][a-z0-9-]{0,15}$",
+              "description": "The name of the space."
+            },
+            "description": "The name of the space."
           },
           {
             "name": "branch",
@@ -2697,8 +2949,10 @@
             "required": true,
             "schema": {
               "type": "string",
-              "pattern": "^(main|br_[0-9A-HJKMNP-TV-Z]{26})$"
-            }
+              "pattern": "^(main|br_[0-9A-HJKMNP-TV-Z]{26})$",
+              "description": "`main`, or a branch id."
+            },
+            "description": "`main`, or a branch id."
           },
           {
             "name": "Idempotency-Key",
@@ -2772,8 +3026,10 @@
             "required": true,
             "schema": {
               "type": "string",
-              "pattern": "^[a-z][a-z0-9-]{0,15}$"
-            }
+              "pattern": "^[a-z][a-z0-9-]{0,15}$",
+              "description": "The name of the space."
+            },
+            "description": "The name of the space."
           },
           {
             "name": "branch",
@@ -2781,8 +3037,10 @@
             "required": true,
             "schema": {
               "type": "string",
-              "pattern": "^(main|br_[0-9A-HJKMNP-TV-Z]{26})$"
-            }
+              "pattern": "^(main|br_[0-9A-HJKMNP-TV-Z]{26})$",
+              "description": "`main`, or a branch id."
+            },
+            "description": "`main`, or a branch id."
           },
           {
             "name": "Idempotency-Key",
@@ -2857,8 +3115,10 @@
             "required": true,
             "schema": {
               "type": "string",
-              "pattern": "^[a-z][a-z0-9-]{0,15}$"
-            }
+              "pattern": "^[a-z][a-z0-9-]{0,15}$",
+              "description": "The name of the space."
+            },
+            "description": "The name of the space."
           },
           {
             "name": "branch",
@@ -2866,8 +3126,10 @@
             "required": true,
             "schema": {
               "type": "string",
-              "pattern": "^(main|br_[0-9A-HJKMNP-TV-Z]{26})$"
-            }
+              "pattern": "^(main|br_[0-9A-HJKMNP-TV-Z]{26})$",
+              "description": "`main`, or a branch id."
+            },
+            "description": "`main`, or a branch id."
           },
           {
             "name": "Idempotency-Key",
@@ -3019,8 +3281,10 @@
                 {
                   "type": "null"
                 }
-              ]
-            }
+              ],
+              "description": "Only change sets in this state."
+            },
+            "description": "Only change sets in this state."
           },
           {
             "name": "page_size",
@@ -3032,8 +3296,10 @@
                 "null"
               ],
               "format": "uint32",
-              "minimum": 0
-            }
+              "minimum": 0,
+              "description": "The items on one page: 100 by default, at most 1000."
+            },
+            "description": "The items on one page: 100 by default, at most 1000."
           },
           {
             "name": "page_token",
@@ -3043,8 +3309,10 @@
               "type": [
                 "string",
                 "null"
-              ]
-            }
+              ],
+              "description": "The `next_page_token` of the page before."
+            },
+            "description": "The `next_page_token` of the page before."
           }
         ],
         "responses": {
@@ -3106,8 +3374,10 @@
             "required": true,
             "schema": {
               "type": "string",
-              "pattern": "^cs_[0-9A-HJKMNP-TV-Z]{26}$"
-            }
+              "pattern": "^cs_[0-9A-HJKMNP-TV-Z]{26}$",
+              "description": "The id of the change set."
+            },
+            "description": "The id of the change set."
           }
         ],
         "responses": {
@@ -3168,8 +3438,10 @@
             "required": true,
             "schema": {
               "type": "string",
-              "pattern": "^cs_[0-9A-HJKMNP-TV-Z]{26}$"
-            }
+              "pattern": "^cs_[0-9A-HJKMNP-TV-Z]{26}$",
+              "description": "The id of the change set."
+            },
+            "description": "The id of the change set."
           },
           {
             "name": "Idempotency-Key",
@@ -3253,8 +3525,10 @@
             "required": true,
             "schema": {
               "type": "string",
-              "pattern": "^cs_[0-9A-HJKMNP-TV-Z]{26}$"
-            }
+              "pattern": "^cs_[0-9A-HJKMNP-TV-Z]{26}$",
+              "description": "The id of the change set."
+            },
+            "description": "The id of the change set."
           },
           {
             "name": "Idempotency-Key",
@@ -3343,8 +3617,10 @@
             "required": true,
             "schema": {
               "type": "string",
-              "pattern": "^[a-z][a-z0-9-]{0,15}$"
-            }
+              "pattern": "^[a-z][a-z0-9-]{0,15}$",
+              "description": "The name of the space."
+            },
+            "description": "The name of the space."
           },
           {
             "name": "Idempotency-Key",
@@ -3430,8 +3706,10 @@
             "required": true,
             "schema": {
               "type": "string",
-              "pattern": "^[a-z][a-z0-9-]{0,15}$"
-            }
+              "pattern": "^[a-z][a-z0-9-]{0,15}$",
+              "description": "The name of the space."
+            },
+            "description": "The name of the space."
           },
           {
             "name": "change_set",
@@ -3442,8 +3720,10 @@
                 "string",
                 "null"
               ],
-              "pattern": "^cs_[0-9A-HJKMNP-TV-Z]{26}$"
-            }
+              "pattern": "^cs_[0-9A-HJKMNP-TV-Z]{26}$",
+              "description": "Only the holds of this change set."
+            },
+            "description": "Only the holds of this change set."
           },
           {
             "name": "state",
@@ -3457,8 +3737,10 @@
                 {
                   "type": "null"
                 }
-              ]
-            }
+              ],
+              "description": "Only holds in this state."
+            },
+            "description": "Only holds in this state."
           },
           {
             "name": "page_size",
@@ -3470,8 +3752,10 @@
                 "null"
               ],
               "format": "uint32",
-              "minimum": 0
-            }
+              "minimum": 0,
+              "description": "The items on one page: 100 by default, at most 1000."
+            },
+            "description": "The items on one page: 100 by default, at most 1000."
           },
           {
             "name": "page_token",
@@ -3481,8 +3765,10 @@
               "type": [
                 "string",
                 "null"
-              ]
-            }
+              ],
+              "description": "The `next_page_token` of the page before."
+            },
+            "description": "The `next_page_token` of the page before."
           }
         ],
         "responses": {
@@ -3543,8 +3829,10 @@
             "required": true,
             "schema": {
               "type": "string",
-              "pattern": "^[a-z][a-z0-9-]{0,15}$"
-            }
+              "pattern": "^[a-z][a-z0-9-]{0,15}$",
+              "description": "The name of the space."
+            },
+            "description": "The name of the space."
           },
           {
             "name": "hold",
@@ -3552,8 +3840,10 @@
             "required": true,
             "schema": {
               "type": "string",
-              "pattern": "^hold_[0-9A-HJKMNP-TV-Z]{26}$"
-            }
+              "pattern": "^hold_[0-9A-HJKMNP-TV-Z]{26}$",
+              "description": "The id of the hold."
+            },
+            "description": "The id of the hold."
           },
           {
             "name": "Idempotency-Key",
@@ -3641,8 +3931,10 @@
             "required": true,
             "schema": {
               "type": "string",
-              "pattern": "^[a-z][a-z0-9-]{0,15}$"
-            }
+              "pattern": "^[a-z][a-z0-9-]{0,15}$",
+              "description": "The name of the space."
+            },
+            "description": "The name of the space."
           },
           {
             "name": "hold",
@@ -3650,8 +3942,10 @@
             "required": true,
             "schema": {
               "type": "string",
-              "pattern": "^hold_[0-9A-HJKMNP-TV-Z]{26}$"
-            }
+              "pattern": "^hold_[0-9A-HJKMNP-TV-Z]{26}$",
+              "description": "The id of the hold."
+            },
+            "description": "The id of the hold."
           },
           {
             "name": "Idempotency-Key",
@@ -3781,8 +4075,10 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
-            }
+              "type": "string",
+              "description": "The name of the screen or the query."
+            },
+            "description": "The name of the screen or the query."
           }
         ],
         "responses": {
@@ -3840,8 +4136,10 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
-            }
+              "type": "string",
+              "description": "The name of the screen or the query."
+            },
+            "description": "The name of the screen or the query."
           },
           {
             "name": "Idempotency-Key",
@@ -3927,8 +4225,10 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
-            }
+              "type": "string",
+              "description": "The name of the screen or the query."
+            },
+            "description": "The name of the screen or the query."
           }
         ],
         "responses": {
@@ -3980,8 +4280,10 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
-            }
+              "type": "string",
+              "description": "The name of the screen or the query."
+            },
+            "description": "The name of the screen or the query."
           },
           {
             "name": "Idempotency-Key",
@@ -4064,8 +4366,10 @@
                 "string",
                 "null"
               ],
-              "pattern": "^[a-z][a-z0-9-]{0,15}$"
-            }
+              "pattern": "^[a-z][a-z0-9-]{0,15}$",
+              "description": "Only queries of this space."
+            },
+            "description": "Only queries of this space."
           }
         ],
         "responses": {
@@ -4127,8 +4431,10 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
-            }
+              "type": "string",
+              "description": "The name of the screen or the query."
+            },
+            "description": "The name of the screen or the query."
           },
           {
             "name": "revision",
@@ -4141,9 +4447,9 @@
               ],
               "format": "uint32",
               "minimum": 0,
-              "description": "Default: the latest revision."
+              "description": "The revision of the query. Default: the latest revision."
             },
-            "description": "Default: the latest revision."
+            "description": "The revision of the query. Default: the latest revision."
           },
           {
             "name": "space",
@@ -4155,9 +4461,9 @@
                 "null"
               ],
               "pattern": "^[a-z][a-z0-9-]{0,15}$",
-              "description": "Default: the own query, else the team query of a readable space."
+              "description": "The space of the query. Default: the own query, else the team query\nof a readable space."
             },
-            "description": "Default: the own query, else the team query of a readable space."
+            "description": "The space of the query. Default: the own query, else the team query\nof a readable space."
           }
         ],
         "responses": {
@@ -4215,8 +4521,10 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
-            }
+              "type": "string",
+              "description": "The name of the screen or the query."
+            },
+            "description": "The name of the screen or the query."
           },
           {
             "name": "Idempotency-Key",
@@ -4302,8 +4610,10 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
-            }
+              "type": "string",
+              "description": "The name of the screen or the query."
+            },
+            "description": "The name of the screen or the query."
           },
           {
             "name": "space",
@@ -4314,8 +4624,10 @@
                 "string",
                 "null"
               ],
-              "pattern": "^[a-z][a-z0-9-]{0,15}$"
-            }
+              "pattern": "^[a-z][a-z0-9-]{0,15}$",
+              "description": "Only queries of this space."
+            },
+            "description": "Only queries of this space."
           }
         ],
         "responses": {
@@ -4367,8 +4679,10 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
-            }
+              "type": "string",
+              "description": "The name of the screen or the query."
+            },
+            "description": "The name of the screen or the query."
           }
         ],
         "requestBody": {
@@ -4516,8 +4830,10 @@
                 {
                   "type": "null"
                 }
-              ]
-            }
+              ],
+              "description": "Only requests in this state."
+            },
+            "description": "Only requests in this state."
           },
           {
             "name": "page_size",
@@ -4529,8 +4845,10 @@
                 "null"
               ],
               "format": "uint32",
-              "minimum": 0
-            }
+              "minimum": 0,
+              "description": "The items on one page: 100 by default, at most 1000."
+            },
+            "description": "The items on one page: 100 by default, at most 1000."
           },
           {
             "name": "page_token",
@@ -4540,8 +4858,10 @@
               "type": [
                 "string",
                 "null"
-              ]
-            }
+              ],
+              "description": "The `next_page_token` of the page before."
+            },
+            "description": "The `next_page_token` of the page before."
           }
         ],
         "responses": {
@@ -4601,8 +4921,10 @@
             "required": true,
             "schema": {
               "type": "string",
-              "pattern": "^req_[0-9A-HJKMNP-TV-Z]{26}$"
-            }
+              "pattern": "^req_[0-9A-HJKMNP-TV-Z]{26}$",
+              "description": "The id of the request."
+            },
+            "description": "The id of the request."
           },
           {
             "name": "Idempotency-Key",
@@ -4682,8 +5004,10 @@
             "required": true,
             "schema": {
               "type": "string",
-              "pattern": "^req_[0-9A-HJKMNP-TV-Z]{26}$"
-            }
+              "pattern": "^req_[0-9A-HJKMNP-TV-Z]{26}$",
+              "description": "The id of the request."
+            },
+            "description": "The id of the request."
           },
           {
             "name": "Idempotency-Key",
@@ -4765,8 +5089,10 @@
             "required": true,
             "schema": {
               "type": "string",
-              "pattern": "^[a-z][a-z0-9-]{0,15}$"
-            }
+              "pattern": "^[a-z][a-z0-9-]{0,15}$",
+              "description": "The name of the space."
+            },
+            "description": "The name of the space."
           }
         ],
         "requestBody": {
@@ -4838,8 +5164,10 @@
             "required": true,
             "schema": {
               "type": "string",
-              "pattern": "^[a-z][a-z0-9-]{0,15}$"
-            }
+              "pattern": "^[a-z][a-z0-9-]{0,15}$",
+              "description": "The name of the space."
+            },
+            "description": "The name of the space."
           },
           {
             "name": "thing",
@@ -4847,8 +5175,10 @@
             "required": true,
             "schema": {
               "type": "string",
-              "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
-            }
+              "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+              "description": "The ULID of the thing."
+            },
+            "description": "The ULID of the thing."
           },
           {
             "name": "field",
@@ -4859,8 +5189,10 @@
                 "string",
                 "null"
               ],
-              "pattern": "^[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}\\.[a-z][a-z0-9-]{0,47}$"
-            }
+              "pattern": "^[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}\\.[a-z][a-z0-9-]{0,47}$",
+              "description": "Only values of this field path."
+            },
+            "description": "Only values of this field path."
           },
           {
             "name": "source",
@@ -4870,8 +5202,10 @@
               "type": [
                 "string",
                 "null"
-              ]
-            }
+              ],
+              "description": "Only values of this source."
+            },
+            "description": "Only values of this source."
           },
           {
             "name": "as_of",
@@ -4947,8 +5281,10 @@
             "required": true,
             "schema": {
               "type": "string",
-              "pattern": "^[a-z][a-z0-9-]{0,15}$"
-            }
+              "pattern": "^[a-z][a-z0-9-]{0,15}$",
+              "description": "The name of the space."
+            },
+            "description": "The name of the space."
           },
           {
             "name": "kind",
@@ -4959,8 +5295,10 @@
                 "string",
                 "null"
               ],
-              "pattern": "^[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}$"
-            }
+              "pattern": "^[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}$",
+              "description": "Only records of this kind."
+            },
+            "description": "Only records of this kind."
           },
           {
             "name": "field",
@@ -4971,8 +5309,10 @@
                 "string",
                 "null"
               ],
-              "pattern": "^[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}\\.[a-z][a-z0-9-]{0,47}$"
-            }
+              "pattern": "^[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}\\.[a-z][a-z0-9-]{0,47}$",
+              "description": "Only this field path."
+            },
+            "description": "Only this field path."
           },
           {
             "name": "page_size",
@@ -4984,8 +5324,10 @@
                 "null"
               ],
               "format": "uint32",
-              "minimum": 0
-            }
+              "minimum": 0,
+              "description": "The items on one page: 100 by default, at most 1000."
+            },
+            "description": "The items on one page: 100 by default, at most 1000."
           },
           {
             "name": "page_token",
@@ -4995,8 +5337,10 @@
               "type": [
                 "string",
                 "null"
-              ]
-            }
+              ],
+              "description": "The `next_page_token` of the page before."
+            },
+            "description": "The `next_page_token` of the page before."
           }
         ],
         "responses": {
@@ -5058,8 +5402,10 @@
             "required": true,
             "schema": {
               "type": "string",
-              "pattern": "^[a-z][a-z0-9-]{0,15}$"
-            }
+              "pattern": "^[a-z][a-z0-9-]{0,15}$",
+              "description": "The name of the space."
+            },
+            "description": "The name of the space."
           },
           {
             "name": "query",
@@ -5080,8 +5426,10 @@
                 "string",
                 "null"
               ],
-              "pattern": "^(main|branch:br_[0-9A-HJKMNP-TV-Z]{26}|changeset:cs_[0-9A-HJKMNP-TV-Z]{26})$"
-            }
+              "pattern": "^(main|branch:br_[0-9A-HJKMNP-TV-Z]{26}|changeset:cs_[0-9A-HJKMNP-TV-Z]{26})$",
+              "description": "`main` (default), `branch:<id>` or `changeset:<id>`."
+            },
+            "description": "`main` (default), `branch:<id>` or `changeset:<id>`."
           },
           {
             "name": "as_of",
@@ -5092,8 +5440,10 @@
                 "string",
                 "null"
               ],
-              "format": "date-time"
-            }
+              "format": "date-time",
+              "description": "RFC 3339. Works on main only."
+            },
+            "description": "RFC 3339. Works on main only."
           }
         ],
         "responses": {
@@ -5152,16 +5502,20 @@
             "required": true,
             "schema": {
               "type": "string",
-              "pattern": "^[a-z][a-z0-9-]{0,15}$"
-            }
+              "pattern": "^[a-z][a-z0-9-]{0,15}$",
+              "description": "The name of the space."
+            },
+            "description": "The name of the space."
           },
           {
             "name": "name",
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
-            }
+              "type": "string",
+              "description": "The `fqdn` of the host."
+            },
+            "description": "The `fqdn` of the host."
           },
           {
             "name": "query",
@@ -5182,8 +5536,10 @@
                 "string",
                 "null"
               ],
-              "pattern": "^(main|branch:br_[0-9A-HJKMNP-TV-Z]{26}|changeset:cs_[0-9A-HJKMNP-TV-Z]{26})$"
-            }
+              "pattern": "^(main|branch:br_[0-9A-HJKMNP-TV-Z]{26}|changeset:cs_[0-9A-HJKMNP-TV-Z]{26})$",
+              "description": "`main` (default), `branch:<id>` or `changeset:<id>`."
+            },
+            "description": "`main` (default), `branch:<id>` or `changeset:<id>`."
           },
           {
             "name": "as_of",
@@ -5194,8 +5550,10 @@
                 "string",
                 "null"
               ],
-              "format": "date-time"
-            }
+              "format": "date-time",
+              "description": "RFC 3339. Works on main only."
+            },
+            "description": "RFC 3339. Works on main only."
           }
         ],
         "responses": {
@@ -5255,16 +5613,20 @@
             "required": true,
             "schema": {
               "type": "string",
-              "pattern": "^[a-z][a-z0-9-]{0,15}$"
-            }
+              "pattern": "^[a-z][a-z0-9-]{0,15}$",
+              "description": "The name of the space."
+            },
+            "description": "The name of the space."
           },
           {
             "name": "name",
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
-            }
+              "type": "string",
+              "description": "The `fqdn` of the host."
+            },
+            "description": "The `fqdn` of the host."
           },
           {
             "name": "context",
@@ -5275,8 +5637,10 @@
                 "string",
                 "null"
               ],
-              "pattern": "^(main|branch:br_[0-9A-HJKMNP-TV-Z]{26}|changeset:cs_[0-9A-HJKMNP-TV-Z]{26})$"
-            }
+              "pattern": "^(main|branch:br_[0-9A-HJKMNP-TV-Z]{26}|changeset:cs_[0-9A-HJKMNP-TV-Z]{26})$",
+              "description": "`main` (default), `branch:<id>` or `changeset:<id>`."
+            },
+            "description": "`main` (default), `branch:<id>` or `changeset:<id>`."
           },
           {
             "name": "secret_refs",
@@ -5403,8 +5767,10 @@
             "required": true,
             "schema": {
               "type": "string",
-              "pattern": "^[a-z][a-z0-9-]{0,15}$"
-            }
+              "pattern": "^[a-z][a-z0-9-]{0,15}$",
+              "description": "The name of the space."
+            },
+            "description": "The name of the space."
           }
         ],
         "responses": {
@@ -5466,8 +5832,10 @@
             "required": true,
             "schema": {
               "type": "string",
-              "pattern": "^[a-z][a-z0-9-]{0,15}$"
-            }
+              "pattern": "^[a-z][a-z0-9-]{0,15}$",
+              "description": "The name of the space."
+            },
+            "description": "The name of the space."
           },
           {
             "name": "target",
@@ -5475,8 +5843,10 @@
             "required": true,
             "schema": {
               "type": "string",
-              "pattern": "^[a-z][a-z0-9-]{0,47}$"
-            }
+              "pattern": "^[a-z][a-z0-9-]{0,47}$",
+              "description": "The name of the export target."
+            },
+            "description": "The name of the export target."
           },
           {
             "name": "Idempotency-Key",
@@ -5563,8 +5933,10 @@
             "required": true,
             "schema": {
               "type": "string",
-              "pattern": "^[a-z][a-z0-9-]{0,15}$"
-            }
+              "pattern": "^[a-z][a-z0-9-]{0,15}$",
+              "description": "The name of the space."
+            },
+            "description": "The name of the space."
           },
           {
             "name": "target",
@@ -5572,8 +5944,10 @@
             "required": true,
             "schema": {
               "type": "string",
-              "pattern": "^[a-z][a-z0-9-]{0,47}$"
-            }
+              "pattern": "^[a-z][a-z0-9-]{0,47}$",
+              "description": "The name of the export target."
+            },
+            "description": "The name of the export target."
           }
         ],
         "responses": {
@@ -5628,8 +6002,10 @@
             "required": true,
             "schema": {
               "type": "string",
-              "pattern": "^[a-z][a-z0-9-]{0,15}$"
-            }
+              "pattern": "^[a-z][a-z0-9-]{0,15}$",
+              "description": "The name of the space."
+            },
+            "description": "The name of the space."
           },
           {
             "name": "target",
@@ -5637,8 +6013,10 @@
             "required": true,
             "schema": {
               "type": "string",
-              "pattern": "^[a-z][a-z0-9-]{0,47}$"
-            }
+              "pattern": "^[a-z][a-z0-9-]{0,47}$",
+              "description": "The name of the export target."
+            },
+            "description": "The name of the export target."
           },
           {
             "name": "Idempotency-Key",
@@ -5709,8 +6087,10 @@
             "required": true,
             "schema": {
               "type": "string",
-              "pattern": "^[a-z][a-z0-9-]{0,15}$"
-            }
+              "pattern": "^[a-z][a-z0-9-]{0,15}$",
+              "description": "The name of the space."
+            },
+            "description": "The name of the space."
           },
           {
             "name": "target",
@@ -5718,8 +6098,10 @@
             "required": true,
             "schema": {
               "type": "string",
-              "pattern": "^[a-z][a-z0-9-]{0,47}$"
-            }
+              "pattern": "^[a-z][a-z0-9-]{0,47}$",
+              "description": "The name of the export target."
+            },
+            "description": "The name of the export target."
           },
           {
             "name": "page_size",
@@ -5731,8 +6113,10 @@
                 "null"
               ],
               "format": "uint32",
-              "minimum": 0
-            }
+              "minimum": 0,
+              "description": "The items on one page: 100 by default, at most 1000."
+            },
+            "description": "The items on one page: 100 by default, at most 1000."
           },
           {
             "name": "page_token",
@@ -5742,8 +6126,10 @@
               "type": [
                 "string",
                 "null"
-              ]
-            }
+              ],
+              "description": "The `next_page_token` of the page before."
+            },
+            "description": "The `next_page_token` of the page before."
           }
         ],
         "responses": {
@@ -5805,8 +6191,10 @@
             "required": true,
             "schema": {
               "type": "string",
-              "pattern": "^[a-z][a-z0-9-]{0,15}$"
-            }
+              "pattern": "^[a-z][a-z0-9-]{0,15}$",
+              "description": "The name of the space."
+            },
+            "description": "The name of the space."
           },
           {
             "name": "target",
@@ -5814,8 +6202,10 @@
             "required": true,
             "schema": {
               "type": "string",
-              "pattern": "^[a-z][a-z0-9-]{0,47}$"
-            }
+              "pattern": "^[a-z][a-z0-9-]{0,47}$",
+              "description": "The name of the export target."
+            },
+            "description": "The name of the export target."
           },
           {
             "name": "generation",
@@ -5910,8 +6300,10 @@
             "required": true,
             "schema": {
               "type": "string",
-              "pattern": "^[a-z][a-z0-9-]{0,15}$"
-            }
+              "pattern": "^[a-z][a-z0-9-]{0,15}$",
+              "description": "The name of the space."
+            },
+            "description": "The name of the space."
           },
           {
             "name": "target",
@@ -5919,8 +6311,10 @@
             "required": true,
             "schema": {
               "type": "string",
-              "pattern": "^[a-z][a-z0-9-]{0,47}$"
-            }
+              "pattern": "^[a-z][a-z0-9-]{0,47}$",
+              "description": "The name of the export target."
+            },
+            "description": "The name of the export target."
           },
           {
             "name": "Idempotency-Key",
@@ -5993,8 +6387,10 @@
             "required": true,
             "schema": {
               "type": "string",
-              "pattern": "^[a-z][a-z0-9-]{0,15}$"
-            }
+              "pattern": "^[a-z][a-z0-9-]{0,15}$",
+              "description": "The name of the space."
+            },
+            "description": "The name of the space."
           },
           {
             "name": "target",
@@ -6002,8 +6398,10 @@
             "required": true,
             "schema": {
               "type": "string",
-              "pattern": "^[a-z][a-z0-9-]{0,47}$"
-            }
+              "pattern": "^[a-z][a-z0-9-]{0,47}$",
+              "description": "The name of the export target."
+            },
+            "description": "The name of the export target."
           },
           {
             "name": "Idempotency-Key",
@@ -6082,8 +6480,10 @@
             "required": true,
             "schema": {
               "type": "string",
-              "pattern": "^[a-z][a-z0-9-]{0,15}$"
-            }
+              "pattern": "^[a-z][a-z0-9-]{0,15}$",
+              "description": "The name of the space."
+            },
+            "description": "The name of the space."
           },
           {
             "name": "target",
@@ -6091,8 +6491,10 @@
             "required": true,
             "schema": {
               "type": "string",
-              "pattern": "^[a-z][a-z0-9-]{0,47}$"
-            }
+              "pattern": "^[a-z][a-z0-9-]{0,47}$",
+              "description": "The name of the export target."
+            },
+            "description": "The name of the export target."
           }
         ],
         "responses": {
@@ -6154,8 +6556,10 @@
             "required": true,
             "schema": {
               "type": "string",
-              "pattern": "^[a-z][a-z0-9-]{0,15}$"
-            }
+              "pattern": "^[a-z][a-z0-9-]{0,15}$",
+              "description": "The name of the space."
+            },
+            "description": "The name of the space."
           },
           {
             "name": "Idempotency-Key",
@@ -6246,8 +6650,10 @@
             "required": true,
             "schema": {
               "type": "string",
-              "pattern": "^op_[0-9A-HJKMNP-TV-Z]{26}$"
-            }
+              "pattern": "^op_[0-9A-HJKMNP-TV-Z]{26}$",
+              "description": "The id of the operation."
+            },
+            "description": "The id of the operation."
           }
         ],
         "responses": {
@@ -6606,8 +7012,10 @@
                 "string",
                 "null"
               ],
-              "pattern": "^(person|team|service|agent|system):[0-9A-HJKMNP-TV-Z]{26}$"
-            }
+              "pattern": "^(person|team|service|agent|system):[0-9A-HJKMNP-TV-Z]{26}$",
+              "description": "Only the grants of this subject."
+            },
+            "description": "Only the grants of this subject."
           }
         ],
         "responses": {
@@ -6731,8 +7139,10 @@
             "required": true,
             "schema": {
               "type": "string",
-              "pattern": "^grant_[0-9A-HJKMNP-TV-Z]{26}$"
-            }
+              "pattern": "^grant_[0-9A-HJKMNP-TV-Z]{26}$",
+              "description": "The id of the grant."
+            },
+            "description": "The id of the grant."
           }
         ],
         "responses": {
@@ -6961,8 +7371,10 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
-            }
+              "type": "string",
+              "description": "The agent id or its bare ULID."
+            },
+            "description": "The agent id or its bare ULID."
           },
           {
             "name": "Idempotency-Key",
@@ -7168,8 +7580,10 @@
             "required": true,
             "schema": {
               "type": "string",
-              "pattern": "^[a-z][a-z0-9-]{0,15}$"
-            }
+              "pattern": "^[a-z][a-z0-9-]{0,15}$",
+              "description": "The name of the space."
+            },
+            "description": "The name of the space."
           }
         ],
         "requestBody": {
@@ -7289,8 +7703,10 @@
             "required": true,
             "schema": {
               "type": "string",
-              "pattern": "^tok_[0-9A-HJKMNP-TV-Z]{26}$"
-            }
+              "pattern": "^tok_[0-9A-HJKMNP-TV-Z]{26}$",
+              "description": "The id of the token."
+            },
+            "description": "The id of the token."
           },
           {
             "name": "Idempotency-Key",
@@ -7374,8 +7790,10 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
-            }
+              "type": "string",
+              "description": "The subject id or its bare ULID."
+            },
+            "description": "The subject id or its bare ULID."
           },
           {
             "name": "Idempotency-Key",
@@ -7473,8 +7891,10 @@
                 "string",
                 "null"
               ],
-              "pattern": "^(person|team|service|agent|system):[0-9A-HJKMNP-TV-Z]{26}$"
-            }
+              "pattern": "^(person|team|service|agent|system):[0-9A-HJKMNP-TV-Z]{26}$",
+              "description": "Only rows of this actor."
+            },
+            "description": "Only rows of this actor."
           },
           {
             "name": "operation",
@@ -7484,8 +7904,10 @@
               "type": [
                 "string",
                 "null"
-              ]
-            }
+              ],
+              "description": "Only rows of this operation, for example `grants.create`."
+            },
+            "description": "Only rows of this operation, for example `grants.create`."
           },
           {
             "name": "space",
@@ -7496,8 +7918,10 @@
                 "string",
                 "null"
               ],
-              "pattern": "^[a-z][a-z0-9-]{0,15}$"
-            }
+              "pattern": "^[a-z][a-z0-9-]{0,15}$",
+              "description": "Only rows of this space."
+            },
+            "description": "Only rows of this space."
           },
           {
             "name": "from",
@@ -7537,8 +7961,10 @@
                 "null"
               ],
               "format": "uint32",
-              "minimum": 0
-            }
+              "minimum": 0,
+              "description": "The items on one page: 100 by default, at most 1000."
+            },
+            "description": "The items on one page: 100 by default, at most 1000."
           },
           {
             "name": "page_token",
@@ -7548,8 +7974,10 @@
               "type": [
                 "string",
                 "null"
-              ]
-            }
+              ],
+              "description": "The `next_page_token` of the page before."
+            },
+            "description": "The `next_page_token` of the page before."
           }
         ],
         "responses": {
@@ -7726,8 +8154,10 @@
             "required": true,
             "schema": {
               "type": "string",
-              "pattern": "^[a-z][a-z0-9-]{0,15}$"
-            }
+              "pattern": "^[a-z][a-z0-9-]{0,15}$",
+              "description": "The name of the space."
+            },
+            "description": "The name of the space."
           }
         ],
         "responses": {
@@ -7787,8 +8217,10 @@
             "required": true,
             "schema": {
               "type": "string",
-              "pattern": "^[a-z][a-z0-9-]{0,15}$"
-            }
+              "pattern": "^[a-z][a-z0-9-]{0,15}$",
+              "description": "The name of the space."
+            },
+            "description": "The name of the space."
           },
           {
             "name": "Idempotency-Key",
@@ -7909,6 +8341,7 @@
           },
           "description": {
             "type": "string",
+            "description": "What the agent does. Default: empty.",
             "default": ""
           }
         },
@@ -7936,7 +8369,8 @@
         "type": "object",
         "properties": {
           "agent": {
-            "type": "string"
+            "type": "string",
+            "description": "The agent id or its bare ULID."
           }
         },
         "required": [
@@ -7998,7 +8432,8 @@
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "A note of the approver."
           }
         },
         "required": [
@@ -8024,20 +8459,23 @@
               "string",
               "null"
             ],
-            "pattern": "^(person|team|service|agent|system):[0-9A-HJKMNP-TV-Z]{26}$"
+            "pattern": "^(person|team|service|agent|system):[0-9A-HJKMNP-TV-Z]{26}$",
+            "description": "Only rows of this actor."
           },
           "operation": {
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "Only rows of this operation, for example `grants.create`."
           },
           "space": {
             "type": [
               "string",
               "null"
             ],
-            "pattern": "^[a-z][a-z0-9-]{0,15}$"
+            "pattern": "^[a-z][a-z0-9-]{0,15}$",
+            "description": "Only rows of this space."
           },
           "from": {
             "type": [
@@ -8061,13 +8499,15 @@
               "null"
             ],
             "format": "uint32",
-            "minimum": 0
+            "minimum": 0,
+            "description": "The items on one page: 100 by default, at most 1000."
           },
           "page_token": {
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "The `next_page_token` of the page before."
           }
         },
         "required": [
@@ -8341,11 +8781,13 @@
         "properties": {
           "space": {
             "type": "string",
-            "pattern": "^[a-z][a-z0-9-]{0,15}$"
+            "pattern": "^[a-z][a-z0-9-]{0,15}$",
+            "description": "The name of the space."
           },
           "branch": {
             "type": "string",
-            "pattern": "^(main|br_[0-9A-HJKMNP-TV-Z]{26})$"
+            "pattern": "^(main|br_[0-9A-HJKMNP-TV-Z]{26})$",
+            "description": "`main`, or a branch id."
           }
         },
         "required": [
@@ -8377,7 +8819,8 @@
               {
                 "type": "null"
               }
-            ]
+            ],
+            "description": "Only branches in this state."
           },
           "author": {
             "anyOf": [
@@ -8396,13 +8839,15 @@
               "null"
             ],
             "format": "uint32",
-            "minimum": 0
+            "minimum": 0,
+            "description": "The items on one page: 100 by default, at most 1000."
           },
           "page_token": {
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "The `next_page_token` of the page before."
           }
         },
         "description": "The query of `branches.list`."
@@ -8547,13 +8992,15 @@
               "null"
             ],
             "format": "uint32",
-            "minimum": 0
+            "minimum": 0,
+            "description": "The items on one page: 100 by default, at most 1000."
           },
           "page_token": {
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "The `next_page_token` of the page before."
           }
         },
         "description": "The query of `exports.builds`."
@@ -8650,7 +9097,8 @@
         "properties": {
           "space": {
             "type": "string",
-            "pattern": "^[a-z][a-z0-9-]{0,15}$"
+            "pattern": "^[a-z][a-z0-9-]{0,15}$",
+            "description": "The space that gets a new branch in the change set."
           }
         },
         "required": [
@@ -8663,7 +9111,8 @@
         "additionalProperties": false,
         "properties": {
           "title": {
-            "type": "string"
+            "type": "string",
+            "description": "A short title of the change set."
           },
           "external_ref": {
             "type": [
@@ -8699,7 +9148,8 @@
         "properties": {
           "cs": {
             "type": "string",
-            "pattern": "^cs_[0-9A-HJKMNP-TV-Z]{26}$"
+            "pattern": "^cs_[0-9A-HJKMNP-TV-Z]{26}$",
+            "description": "The id of the change set."
           }
         },
         "required": [
@@ -8729,7 +9179,8 @@
               {
                 "type": "null"
               }
-            ]
+            ],
+            "description": "Only change sets in this state."
           },
           "page_size": {
             "type": [
@@ -8737,13 +9188,15 @@
               "null"
             ],
             "format": "uint32",
-            "minimum": 0
+            "minimum": 0,
+            "description": "The items on one page: 100 by default, at most 1000."
           },
           "page_token": {
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "The `next_page_token` of the page before."
           }
         },
         "description": "The query of `change-sets.list`."
@@ -8767,7 +9220,8 @@
               "string",
               "null"
             ],
-            "pattern": "^(main|branch:br_[0-9A-HJKMNP-TV-Z]{26}|changeset:cs_[0-9A-HJKMNP-TV-Z]{26})$"
+            "pattern": "^(main|branch:br_[0-9A-HJKMNP-TV-Z]{26}|changeset:cs_[0-9A-HJKMNP-TV-Z]{26})$",
+            "description": "`main` (default), `branch:<id>` or `changeset:<id>`."
           },
           "secret_refs": {
             "type": "boolean",
@@ -9426,7 +9880,8 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/Command"
-            }
+            },
+            "description": "The commands: 1 to 500. `$n` refers to the thing that an earlier\ncommand with the index `n` (from 0) creates."
           },
           "dry_run": {
             "type": "boolean",
@@ -10541,14 +10996,16 @@
               "string",
               "null"
             ],
-            "pattern": "^[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}$"
+            "pattern": "^[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}$",
+            "description": "Only records of this kind."
           },
           "field": {
             "type": [
               "string",
               "null"
             ],
-            "pattern": "^[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}\\.[a-z][a-z0-9-]{0,47}$"
+            "pattern": "^[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}\\.[a-z][a-z0-9-]{0,47}$",
+            "description": "Only this field path."
           },
           "page_size": {
             "type": [
@@ -10556,13 +11013,15 @@
               "null"
             ],
             "format": "uint32",
-            "minimum": 0
+            "minimum": 0,
+            "description": "The items on one page: 100 by default, at most 1000."
           },
           "page_token": {
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "The `next_page_token` of the page before."
           }
         },
         "description": "The query of `drift.list`."
@@ -10631,7 +11090,8 @@
               {
                 "type": "null"
               }
-            ]
+            ],
+            "description": "The records of one kind. Give `records` or `query`."
           }
         },
         "description": "The body of `tokens.enroll`: `records`, or `query`."
@@ -10704,7 +11164,8 @@
               "null"
             ],
             "format": "uint32",
-            "minimum": 0
+            "minimum": 0,
+            "description": "The items on one page: 100 by default, at most 1000."
           }
         },
         "description": "The query of `events.list`."
@@ -10755,7 +11216,8 @@
         "additionalProperties": false,
         "properties": {
           "title": {
-            "type": "string"
+            "type": "string",
+            "description": "A short title of the evidence."
           },
           "media": {
             "type": "string",
@@ -11338,13 +11800,15 @@
               "null"
             ],
             "format": "uint32",
-            "minimum": 0
+            "minimum": 0,
+            "description": "The items on one page: 100 by default, at most 1000."
           },
           "page_token": {
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "The `next_page_token` of the page before."
           }
         },
         "description": "The query of `findings.list`."
@@ -11642,7 +12106,8 @@
             "description": "A person, a team or a service. A team can have the form\n`team:<handle>`."
           },
           "role": {
-            "$ref": "#/components/schemas/Role"
+            "$ref": "#/components/schemas/Role",
+            "description": "The role to grant."
           },
           "space": {
             "type": [
@@ -11668,7 +12133,8 @@
               "string",
               "null"
             ],
-            "format": "date-time"
+            "format": "date-time",
+            "description": "RFC 3339. The grant ends at this time. Default: no end."
           }
         },
         "required": [
@@ -11697,7 +12163,8 @@
         "properties": {
           "grant": {
             "type": "string",
-            "pattern": "^grant_[0-9A-HJKMNP-TV-Z]{26}$"
+            "pattern": "^grant_[0-9A-HJKMNP-TV-Z]{26}$",
+            "description": "The id of the grant."
           }
         },
         "required": [
@@ -11722,7 +12189,8 @@
               "string",
               "null"
             ],
-            "pattern": "^(person|team|service|agent|system):[0-9A-HJKMNP-TV-Z]{26}$"
+            "pattern": "^(person|team|service|agent|system):[0-9A-HJKMNP-TV-Z]{26}$",
+            "description": "Only the grants of this subject."
           }
         },
         "description": "The query of `grants.list`."
@@ -11762,13 +12230,15 @@
               "null"
             ],
             "format": "uint32",
-            "minimum": 0
+            "minimum": 0,
+            "description": "The items on one page: 100 by default, at most 1000."
           },
           "page_token": {
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "The `next_page_token` of the page before."
           }
         },
         "description": "The query of `records.history`."
@@ -11843,14 +12313,16 @@
               {
                 "type": "null"
               }
-            ]
+            ],
+            "description": "The size of the span: a count, or a pack form such as `\"/26\"`.\nGive `size` or `span`."
           },
           "span": {
             "description": "The exact span, in the form of the pool."
           },
           "change_set": {
             "type": "string",
-            "pattern": "^cs_[0-9A-HJKMNP-TV-Z]{26}$"
+            "pattern": "^cs_[0-9A-HJKMNP-TV-Z]{26}$",
+            "description": "The change set that the hold is for."
           },
           "expires_at": {
             "type": [
@@ -11887,11 +12359,13 @@
         "properties": {
           "space": {
             "type": "string",
-            "pattern": "^[a-z][a-z0-9-]{0,15}$"
+            "pattern": "^[a-z][a-z0-9-]{0,15}$",
+            "description": "The name of the space."
           },
           "hold": {
             "type": "string",
-            "pattern": "^hold_[0-9A-HJKMNP-TV-Z]{26}$"
+            "pattern": "^hold_[0-9A-HJKMNP-TV-Z]{26}$",
+            "description": "The id of the hold."
           }
         },
         "required": [
@@ -11919,7 +12393,8 @@
               "string",
               "null"
             ],
-            "pattern": "^cs_[0-9A-HJKMNP-TV-Z]{26}$"
+            "pattern": "^cs_[0-9A-HJKMNP-TV-Z]{26}$",
+            "description": "Only the holds of this change set."
           },
           "state": {
             "anyOf": [
@@ -11929,7 +12404,8 @@
               {
                 "type": "null"
               }
-            ]
+            ],
+            "description": "Only holds in this state."
           },
           "page_size": {
             "type": [
@@ -11937,13 +12413,15 @@
               "null"
             ],
             "format": "uint32",
-            "minimum": 0
+            "minimum": 0,
+            "description": "The items on one page: 100 by default, at most 1000."
           },
           "page_token": {
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "The `next_page_token` of the page before."
           }
         },
         "description": "The query of `holds.list`."
@@ -11953,10 +12431,12 @@
         "properties": {
           "space": {
             "type": "string",
-            "pattern": "^[a-z][a-z0-9-]{0,15}$"
+            "pattern": "^[a-z][a-z0-9-]{0,15}$",
+            "description": "The name of the space."
           },
           "name": {
-            "type": "string"
+            "type": "string",
+            "description": "The `fqdn` of the host."
           }
         },
         "required": [
@@ -11978,14 +12458,16 @@
               "string",
               "null"
             ],
-            "pattern": "^(main|branch:br_[0-9A-HJKMNP-TV-Z]{26}|changeset:cs_[0-9A-HJKMNP-TV-Z]{26})$"
+            "pattern": "^(main|branch:br_[0-9A-HJKMNP-TV-Z]{26}|changeset:cs_[0-9A-HJKMNP-TV-Z]{26})$",
+            "description": "`main` (default), `branch:<id>` or `changeset:<id>`."
           },
           "as_of": {
             "type": [
               "string",
               "null"
             ],
-            "format": "date-time"
+            "format": "date-time",
+            "description": "RFC 3339. Works on main only."
           }
         },
         "required": [
@@ -12450,7 +12932,8 @@
         "type": "object",
         "properties": {
           "name": {
-            "type": "string"
+            "type": "string",
+            "description": "The name of the screen or the query."
           }
         },
         "required": [
@@ -12463,7 +12946,8 @@
         "additionalProperties": false,
         "properties": {
           "title": {
-            "type": "string"
+            "type": "string",
+            "description": "A short title of the request."
           },
           "wish": {
             "type": "string",
@@ -12566,13 +13050,15 @@
         "additionalProperties": false,
         "properties": {
           "source": {
-            "type": "string"
+            "type": "string",
+            "description": "The source of the values, for example `ansible`. A service may\nreport only the `sources` of its declaration."
           },
           "items": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/ObservationItem"
-            }
+            },
+            "description": "The observed values. Each names a thing, a field, a value and its\n`as_of`."
           }
         },
         "required": [
@@ -12625,7 +13111,8 @@
               "string",
               "null"
             ],
-            "pattern": "^[a-z][a-z0-9-]{0,15}/[a-z][a-z0-9-]{0,15}:[a-z][a-z0-9-]{0,47}/[0-9A-HJKMNP-TV-Z]{26}$"
+            "pattern": "^[a-z][a-z0-9-]{0,15}/[a-z][a-z0-9-]{0,15}:[a-z][a-z0-9-]{0,47}/[0-9A-HJKMNP-TV-Z]{26}$",
+            "description": "The thing id. Give `thing` or `key`."
           },
           "key": {
             "type": [
@@ -12643,12 +13130,16 @@
           },
           "field": {
             "type": "string",
-            "pattern": "^[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}\\.[a-z][a-z0-9-]{0,47}$"
+            "pattern": "^[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}\\.[a-z][a-z0-9-]{0,47}$",
+            "description": "The field path, for example `config/host.os`."
           },
-          "value": true,
+          "value": {
+            "description": "The observed value."
+          },
           "as_of": {
             "type": "string",
-            "format": "date-time"
+            "format": "date-time",
+            "description": "RFC 3339. When the source saw the value."
           }
         },
         "required": [
@@ -12717,13 +13208,15 @@
               "string",
               "null"
             ],
-            "pattern": "^[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}\\.[a-z][a-z0-9-]{0,47}$"
+            "pattern": "^[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}\\.[a-z][a-z0-9-]{0,47}$",
+            "description": "Only values of this field path."
           },
           "source": {
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "Only values of this source."
           },
           "as_of": {
             "type": [
@@ -12790,7 +13283,8 @@
         "properties": {
           "op": {
             "type": "string",
-            "pattern": "^op_[0-9A-HJKMNP-TV-Z]{26}$"
+            "pattern": "^op_[0-9A-HJKMNP-TV-Z]{26}$",
+            "description": "The id of the operation."
           }
         },
         "required": [
@@ -13423,13 +13917,15 @@
               "null"
             ],
             "format": "uint32",
-            "minimum": 0
+            "minimum": 0,
+            "description": "The items on one page: 100 by default, at most 1000."
           },
           "page_token": {
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "The `next_page_token` of the page before."
           }
         },
         "description": "The page parameters of a list call. An unknown parameter is an error."
@@ -13588,7 +14084,8 @@
             "description": "The build whose content the target serves."
           },
           "reason": {
-            "type": "string"
+            "type": "string",
+            "description": "Why the target stays on this build."
           }
         },
         "required": [
@@ -13603,10 +14100,12 @@
         "properties": {
           "build": {
             "type": "string",
-            "pattern": "^build_[0-9A-HJKMNP-TV-Z]{26}$"
+            "pattern": "^build_[0-9A-HJKMNP-TV-Z]{26}$",
+            "description": "The build whose content the target serves."
           },
           "reason": {
-            "type": "string"
+            "type": "string",
+            "description": "Why the target stays on this build."
           }
         },
         "required": [
@@ -13765,11 +14264,13 @@
         "properties": {
           "space": {
             "type": "string",
-            "pattern": "^[a-z][a-z0-9-]{0,15}$"
+            "pattern": "^[a-z][a-z0-9-]{0,15}$",
+            "description": "The name of the space."
           },
           "thing": {
             "type": "string",
-            "pattern": "^[a-z][a-z0-9-]{0,15}/[a-z][a-z0-9-]{0,15}:[a-z][a-z0-9-]{0,47}/[0-9A-HJKMNP-TV-Z]{26}$"
+            "pattern": "^[a-z][a-z0-9-]{0,15}/[a-z][a-z0-9-]{0,15}:[a-z][a-z0-9-]{0,47}/[0-9A-HJKMNP-TV-Z]{26}$",
+            "description": "The ULID of the thing."
           },
           "profile": {
             "type": "string",
@@ -13831,6 +14332,7 @@
           },
           "reach": {
             "$ref": "#/components/schemas/Reach",
+            "description": "Who sees the query: `me` (default) or `team`.",
             "default": "me"
           },
           "team": {
@@ -13850,25 +14352,29 @@
           },
           "of": {
             "type": "string",
-            "pattern": "^([a-z][a-z0-9-]{0,15}:)?[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}(@[1-9][0-9]*)?$"
+            "pattern": "^([a-z][a-z0-9-]{0,15}:)?[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}(@[1-9][0-9]*)?$",
+            "description": "The kind: `team/name`, or a pin of a published kind of another space."
           },
           "where": {
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "A CEL filter over `self` and `params`."
           },
           "params": {
             "type": "object",
             "additionalProperties": {
               "$ref": "#/components/schemas/FieldDef"
-            }
+            },
+            "description": "The parameters of the query, by name."
           },
           "fields": {
             "type": "array",
             "items": {
               "type": "string"
-            }
+            },
+            "description": "Field paths and CEL expressions. Each gives a member of `fields`."
           },
           "vars": {
             "type": "object",
@@ -13881,7 +14387,8 @@
             "type": "array",
             "items": {
               "type": "string"
-            }
+            },
+            "description": "Field paths. A leading `-` sorts down. The id ends each sort."
           }
         },
         "required": [
@@ -13900,6 +14407,7 @@
           },
           "reach": {
             "$ref": "#/components/schemas/Reach",
+            "description": "Who sees the query: `me` (default) or `team`.",
             "default": "me"
           },
           "team": {
@@ -13919,25 +14427,29 @@
           },
           "of": {
             "type": "string",
-            "pattern": "^([a-z][a-z0-9-]{0,15}:)?[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}(@[1-9][0-9]*)?$"
+            "pattern": "^([a-z][a-z0-9-]{0,15}:)?[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}(@[1-9][0-9]*)?$",
+            "description": "The kind: `team/name`, or a pin of a published kind of another space."
           },
           "where": {
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "A CEL filter over `self` and `params`."
           },
           "params": {
             "type": "object",
             "additionalProperties": {
               "$ref": "#/components/schemas/FieldDefOutput"
-            }
+            },
+            "description": "The parameters of the query, by name."
           },
           "fields": {
             "type": "array",
             "items": {
               "type": "string"
-            }
+            },
+            "description": "Field paths and CEL expressions. Each gives a member of `fields`."
           },
           "vars": {
             "type": "object",
@@ -13950,7 +14462,8 @@
             "type": "array",
             "items": {
               "type": "string"
-            }
+            },
+            "description": "Field paths. A leading `-` sorts down. The id ends each sort."
           }
         },
         "required": [
@@ -13971,7 +14484,7 @@
             ],
             "format": "uint32",
             "minimum": 0,
-            "description": "Default: the latest revision."
+            "description": "The revision of the query. Default: the latest revision."
           },
           "space": {
             "type": [
@@ -13979,7 +14492,7 @@
               "null"
             ],
             "pattern": "^[a-z][a-z0-9-]{0,15}$",
-            "description": "Default: the own query, else the team query of a readable space."
+            "description": "The space of the query. Default: the own query, else the team query\nof a readable space."
           }
         },
         "description": "The query of `queries.get`."
@@ -13993,7 +14506,8 @@
               "string",
               "null"
             ],
-            "pattern": "^[a-z][a-z0-9-]{0,15}$"
+            "pattern": "^[a-z][a-z0-9-]{0,15}$",
+            "description": "Only queries of this space."
           }
         },
         "description": "The query of `queries.list`."
@@ -14008,14 +14522,16 @@
               "null"
             ],
             "format": "uint32",
-            "minimum": 0
+            "minimum": 0,
+            "description": "The revision of the query. Default: the latest revision."
           },
           "space": {
             "type": [
               "string",
               "null"
             ],
-            "pattern": "^[a-z][a-z0-9-]{0,15}$"
+            "pattern": "^[a-z][a-z0-9-]{0,15}$",
+            "description": "The space of the query. Default: the own query, else the team query\nof a readable space."
           },
           "context": {
             "type": [
@@ -14043,7 +14559,8 @@
           },
           "params": {
             "type": "object",
-            "additionalProperties": true
+            "additionalProperties": true,
+            "description": "The values of the parameters of the query, by name."
           },
           "count": {
             "anyOf": [
@@ -14053,7 +14570,8 @@
               {
                 "type": "null"
               }
-            ]
+            ],
+            "description": "Add a total to the answer: `estimate` or `exact`. Default: no total."
           },
           "page_size": {
             "type": [
@@ -14061,13 +14579,15 @@
               "null"
             ],
             "format": "uint32",
-            "minimum": 0
+            "minimum": 0,
+            "description": "The items on one page: 100 by default, at most 1000."
           },
           "page_token": {
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "The `next_page_token` of the page before."
           }
         },
         "description": "The body of `queries.run`."
@@ -14088,7 +14608,8 @@
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "The reason for the close, the reject or the stop."
           }
         },
         "description": "The body of `branches.close`, `branches.reject` and `change-sets.stop`."
@@ -14329,11 +14850,13 @@
         "properties": {
           "space": {
             "type": "string",
-            "pattern": "^[a-z][a-z0-9-]{0,15}$"
+            "pattern": "^[a-z][a-z0-9-]{0,15}$",
+            "description": "The name of the space."
           },
           "thing": {
             "type": "string",
-            "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
+            "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+            "description": "The ULID of the thing."
           }
         },
         "required": [
@@ -14360,7 +14883,8 @@
           },
           "params": {
             "type": "object",
-            "additionalProperties": true
+            "additionalProperties": true,
+            "description": "The values of the parameters of the filter, by name."
           },
           "fields": {
             "type": "array",
@@ -14408,7 +14932,8 @@
               {
                 "type": "null"
               }
-            ]
+            ],
+            "description": "Add a total to the answer: `estimate` or `exact`. Default: no total."
           },
           "page_size": {
             "type": [
@@ -14416,13 +14941,15 @@
               "null"
             ],
             "format": "uint32",
-            "minimum": 0
+            "minimum": 0,
+            "description": "The items on one page: 100 by default, at most 1000."
           },
           "page_token": {
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "The `next_page_token` of the page before."
           }
         },
         "required": [
@@ -14563,13 +15090,16 @@
         "properties": {
           "build": {
             "type": "string",
-            "pattern": "^build_[0-9A-HJKMNP-TV-Z]{26}$"
+            "pattern": "^build_[0-9A-HJKMNP-TV-Z]{26}$",
+            "description": "The build that the puller deployed."
           },
           "result": {
-            "$ref": "#/components/schemas/DeployResult"
+            "$ref": "#/components/schemas/DeployResult",
+            "description": "The result of the deployment."
           },
           "detail": {
             "$ref": "#/components/schemas/DeployDetail",
+            "description": "The served serials, the failed step and a message.",
             "default": {}
           }
         },
@@ -14647,7 +15177,8 @@
               {
                 "type": "null"
               }
-            ]
+            ],
+            "description": "Only requests in this state."
           },
           "page_size": {
             "type": [
@@ -14655,13 +15186,15 @@
               "null"
             ],
             "format": "uint32",
-            "minimum": 0
+            "minimum": 0,
+            "description": "The items on one page: 100 by default, at most 1000."
           },
           "page_token": {
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "The `next_page_token` of the page before."
           }
         },
         "description": "The query of `requests.list`."
@@ -14671,7 +15204,8 @@
         "properties": {
           "req": {
             "type": "string",
-            "pattern": "^req_[0-9A-HJKMNP-TV-Z]{26}$"
+            "pattern": "^req_[0-9A-HJKMNP-TV-Z]{26}$",
+            "description": "The id of the request."
           }
         },
         "required": [
@@ -14701,13 +15235,15 @@
               {
                 "type": "null"
               }
-            ]
+            ],
+            "description": "The new state."
           },
           "note": {
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "The new note. The author reads it."
           }
         },
         "description": "The body of `requests.update`. An absent member stays."
@@ -14720,7 +15256,8 @@
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "A note with the vote."
           }
         },
         "description": "The body of `requests.vote`."
@@ -14733,7 +15270,8 @@
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "A note for the reviewers."
           }
         },
         "description": "The body of `branches.request-review`."
@@ -14912,10 +15450,12 @@
             "description": "The name. It equals the name in the path."
           },
           "title": {
-            "type": "string"
+            "type": "string",
+            "description": "The title of the screen."
           },
           "reach": {
             "$ref": "#/components/schemas/Reach",
+            "description": "Who sees the screen: `me` (default) or `team`.",
             "default": "me"
           },
           "from": {
@@ -14938,7 +15478,8 @@
             "type": "object",
             "additionalProperties": {
               "$ref": "#/components/schemas/FieldDef"
-            }
+            },
+            "description": "The parameters of the screen, by name."
           },
           "layout": {
             "description": "The outer tree of splits and tabs."
@@ -14947,15 +15488,19 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/Panel"
-            }
+            },
+            "description": "The panels of the screen."
           },
           "links": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/Link"
-            }
+            },
+            "description": "The links from the selection of a panel to a parameter or a panel."
           },
-          "print": true
+          "print": {
+            "description": "The print settings: paper size, orientation and page breaks."
+          }
         },
         "required": [
           "screen",
@@ -14973,10 +15518,12 @@
             "description": "The name. It equals the name in the path."
           },
           "title": {
-            "type": "string"
+            "type": "string",
+            "description": "The title of the screen."
           },
           "reach": {
             "$ref": "#/components/schemas/Reach",
+            "description": "Who sees the screen: `me` (default) or `team`.",
             "default": "me"
           },
           "from": {
@@ -14999,7 +15546,8 @@
             "type": "object",
             "additionalProperties": {
               "$ref": "#/components/schemas/FieldDefOutput"
-            }
+            },
+            "description": "The parameters of the screen, by name."
           },
           "layout": {
             "description": "The outer tree of splits and tabs."
@@ -15008,15 +15556,19 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/Panel"
-            }
+            },
+            "description": "The panels of the screen."
           },
           "links": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/Link"
-            }
+            },
+            "description": "The links from the selection of a panel to a parameter or a panel."
           },
-          "print": true
+          "print": {
+            "description": "The print settings: paper size, orientation and page breaks."
+          }
         },
         "required": [
           "screen",
@@ -15094,13 +15646,15 @@
               "null"
             ],
             "format": "uint32",
-            "minimum": 0
+            "minimum": 0,
+            "description": "The items on one page: 100 by default, at most 1000."
           },
           "page_token": {
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "The `next_page_token` of the page before."
           }
         },
         "required": [
@@ -15160,6 +15714,7 @@
           },
           "description": {
             "type": "string",
+            "description": "What the service does. Default: empty.",
             "default": ""
           },
           "space": {
@@ -15277,10 +15832,12 @@
         "properties": {
           "name": {
             "type": "string",
-            "pattern": "^[a-z][a-z0-9-]{0,15}$"
+            "pattern": "^[a-z][a-z0-9-]{0,15}$",
+            "description": "The name of the space: `^[a-z][a-z0-9-]{0,15}$`."
           },
           "title": {
-            "type": "string"
+            "type": "string",
+            "description": "The display title of the space."
           },
           "kind": {
             "$ref": "#/components/schemas/SpaceKind",
@@ -15321,7 +15878,8 @@
         "properties": {
           "space": {
             "type": "string",
-            "pattern": "^[a-z][a-z0-9-]{0,15}$"
+            "pattern": "^[a-z][a-z0-9-]{0,15}$",
+            "description": "The name of the space."
           }
         },
         "required": [
@@ -15381,7 +15939,8 @@
         "additionalProperties": false,
         "properties": {
           "title": {
-            "type": "string"
+            "type": "string",
+            "description": "The new display title."
           },
           "settings": {
             "type": "object",
@@ -15442,7 +16001,8 @@
         "type": "object",
         "properties": {
           "subject": {
-            "type": "string"
+            "type": "string",
+            "description": "The subject id or its bare ULID."
           }
         },
         "required": [
@@ -15531,7 +16091,8 @@
             "description": "The target name. When given, it equals the name in the path."
           },
           "kind": {
-            "$ref": "#/components/schemas/TargetKind"
+            "$ref": "#/components/schemas/TargetKind",
+            "description": "The kind of the target. It sets the files of the bundle."
           },
           "trigger": {
             "$ref": "#/components/schemas/Trigger",
@@ -15627,11 +16188,13 @@
         "properties": {
           "space": {
             "type": "string",
-            "pattern": "^[a-z][a-z0-9-]{0,15}$"
+            "pattern": "^[a-z][a-z0-9-]{0,15}$",
+            "description": "The name of the space."
           },
           "target": {
             "type": "string",
-            "pattern": "^[a-z][a-z0-9-]{0,47}$"
+            "pattern": "^[a-z][a-z0-9-]{0,47}$",
+            "description": "The name of the export target."
           }
         },
         "required": [
@@ -15707,7 +16270,8 @@
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "A note on the close."
           }
         },
         "required": [
@@ -15720,11 +16284,13 @@
         "properties": {
           "space": {
             "type": "string",
-            "pattern": "^[a-z][a-z0-9-]{0,15}$"
+            "pattern": "^[a-z][a-z0-9-]{0,15}$",
+            "description": "The name of the space."
           },
           "task": {
             "type": "string",
-            "pattern": "^task_[0-9A-HJKMNP-TV-Z]{26}$"
+            "pattern": "^task_[0-9A-HJKMNP-TV-Z]{26}$",
+            "description": "The id of the task."
           }
         },
         "required": [
@@ -15770,13 +16336,15 @@
               "null"
             ],
             "format": "uint32",
-            "minimum": 0
+            "minimum": 0,
+            "description": "The items on one page: 100 by default, at most 1000."
           },
           "page_token": {
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "The `next_page_token` of the page before."
           }
         },
         "description": "The query of `tasks.list`."
@@ -15820,7 +16388,8 @@
             "description": "The group of the OIDC provider. Unique."
           },
           "title": {
-            "type": "string"
+            "type": "string",
+            "description": "The display title of the team."
           }
         },
         "required": [
@@ -15992,7 +16561,8 @@
         "properties": {
           "thing": {
             "type": "string",
-            "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
+            "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+            "description": "The ULID of the thing."
           }
         },
         "required": [
@@ -16024,7 +16594,8 @@
             "description": "The holder. Default: the actor. An agent token names the agent; a\nservice token names the service."
           },
           "kind": {
-            "$ref": "#/components/schemas/TokenKind"
+            "$ref": "#/components/schemas/TokenKind",
+            "description": "The kind of the token. It sets the prefix and the longest life."
           },
           "scopes": {
             "type": [
@@ -16065,6 +16636,7 @@
           },
           "name": {
             "type": "string",
+            "description": "A name that helps you find the token. Default: empty.",
             "default": ""
           }
         },
@@ -16177,7 +16749,8 @@
         "properties": {
           "token": {
             "type": "string",
-            "pattern": "^tok_[0-9A-HJKMNP-TV-Z]{26}$"
+            "pattern": "^tok_[0-9A-HJKMNP-TV-Z]{26}$",
+            "description": "The id of the token."
           }
         },
         "required": [
@@ -16426,7 +16999,8 @@
         "properties": {
           "space": {
             "type": "string",
-            "pattern": "^[a-z][a-z0-9-]{0,15}$"
+            "pattern": "^[a-z][a-z0-9-]{0,15}$",
+            "description": "The name of the space."
           },
           "team": {
             "type": "string",
@@ -16582,7 +17156,8 @@
               {
                 "type": "null"
               }
-            ]
+            ],
+            "description": "Only words of this type."
           },
           "state": {
             "anyOf": [
@@ -16592,13 +17167,15 @@
               {
                 "type": "null"
               }
-            ]
+            ],
+            "description": "Only words in this state."
           },
           "published": {
             "type": [
               "boolean",
               "null"
-            ]
+            ],
+            "description": "`true`: only words of the front door. `false`: only the other words."
           },
           "page_size": {
             "type": [
@@ -16606,13 +17183,15 @@
               "null"
             ],
             "format": "uint32",
-            "minimum": 0
+            "minimum": 0,
+            "description": "The items on one page: 100 by default, at most 1000."
           },
           "page_token": {
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "The `next_page_token` of the page before."
           }
         },
         "description": "The query of `words.list`."

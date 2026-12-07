@@ -12,11 +12,13 @@ expression: tools
       "properties": {
         "space": {
           "type": "string",
-          "pattern": "^[a-z][a-z0-9-]{0,15}$"
+          "pattern": "^[a-z][a-z0-9-]{0,15}$",
+          "description": "The name of the space."
         },
         "thing": {
           "type": "string",
-          "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
+          "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+          "description": "The ULID of the thing."
         },
         "context": {
           "type": [
@@ -200,7 +202,8 @@ expression: tools
       "properties": {
         "space": {
           "type": "string",
-          "pattern": "^[a-z][a-z0-9-]{0,15}$"
+          "pattern": "^[a-z][a-z0-9-]{0,15}$",
+          "description": "The name of the space."
         },
         "of": {
           "type": "string",
@@ -216,7 +219,8 @@ expression: tools
         },
         "params": {
           "type": "object",
-          "additionalProperties": true
+          "additionalProperties": true,
+          "description": "The values of the parameters of the filter, by name."
         },
         "fields": {
           "type": "array",
@@ -264,7 +268,8 @@ expression: tools
             {
               "type": "null"
             }
-          ]
+          ],
+          "description": "Add a total to the answer: `estimate` or `exact`. Default: no total."
         },
         "page_size": {
           "type": [
@@ -272,13 +277,15 @@ expression: tools
             "null"
           ],
           "format": "uint32",
-          "minimum": 0
+          "minimum": 0,
+          "description": "The items on one page: 100 by default, at most 1000."
         },
         "page_token": {
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "description": "The `next_page_token` of the page before."
         }
       },
       "required": [
@@ -472,11 +479,13 @@ expression: tools
       "properties": {
         "space": {
           "type": "string",
-          "pattern": "^[a-z][a-z0-9-]{0,15}$"
+          "pattern": "^[a-z][a-z0-9-]{0,15}$",
+          "description": "The name of the space."
         },
         "thing": {
           "type": "string",
-          "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
+          "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+          "description": "The ULID of the thing."
         },
         "branch": {
           "type": [
@@ -492,13 +501,15 @@ expression: tools
             "null"
           ],
           "format": "uint32",
-          "minimum": 0
+          "minimum": 0,
+          "description": "The items on one page: 100 by default, at most 1000."
         },
         "page_token": {
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "description": "The `next_page_token` of the page before."
         }
       },
       "required": [
@@ -653,13 +664,15 @@ expression: tools
             "null"
           ],
           "format": "uint32",
-          "minimum": 0
+          "minimum": 0,
+          "description": "The items on one page: 100 by default, at most 1000."
         },
         "page_token": {
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "description": "The `next_page_token` of the page before."
         }
       },
       "required": [
@@ -762,7 +775,8 @@ expression: tools
       "properties": {
         "space": {
           "type": "string",
-          "pattern": "^[a-z][a-z0-9-]{0,15}$"
+          "pattern": "^[a-z][a-z0-9-]{0,15}$",
+          "description": "The name of the space."
         },
         "branch": {
           "type": [
@@ -797,13 +811,15 @@ expression: tools
             "null"
           ],
           "format": "uint32",
-          "minimum": 0
+          "minimum": 0,
+          "description": "The items on one page: 100 by default, at most 1000."
         },
         "page_token": {
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "description": "The `next_page_token` of the page before."
         }
       },
       "required": [
@@ -911,11 +927,13 @@ expression: tools
       "properties": {
         "space": {
           "type": "string",
-          "pattern": "^[a-z][a-z0-9-]{0,15}$"
+          "pattern": "^[a-z][a-z0-9-]{0,15}$",
+          "description": "The name of the space."
         },
         "branch": {
           "type": "string",
-          "pattern": "^(main|br_[0-9A-HJKMNP-TV-Z]{26})$"
+          "pattern": "^(main|br_[0-9A-HJKMNP-TV-Z]{26})$",
+          "description": "`main`, or a branch id."
         },
         "idempotency_key": {
           "type": "string",
@@ -925,7 +943,8 @@ expression: tools
           "type": "array",
           "items": {
             "$ref": "#/$defs/Command"
-          }
+          },
+          "description": "The commands: 1 to 500. `$n` refers to the thing that an earlier\ncommand with the index `n` (from 0) creates."
         },
         "dry_run": {
           "type": "boolean",
@@ -2444,7 +2463,8 @@ expression: tools
       "properties": {
         "space": {
           "type": "string",
-          "pattern": "^[a-z][a-z0-9-]{0,15}$"
+          "pattern": "^[a-z][a-z0-9-]{0,15}$",
+          "description": "The name of the space."
         },
         "team": {
           "type": "string",
@@ -3345,7 +3365,8 @@ expression: tools
       "properties": {
         "space": {
           "type": "string",
-          "pattern": "^[a-z][a-z0-9-]{0,15}$"
+          "pattern": "^[a-z][a-z0-9-]{0,15}$",
+          "description": "The name of the space."
         },
         "team": {
           "type": "string",
@@ -3772,7 +3793,8 @@ expression: tools
       "properties": {
         "space": {
           "type": "string",
-          "pattern": "^[a-z][a-z0-9-]{0,15}$"
+          "pattern": "^[a-z][a-z0-9-]{0,15}$",
+          "description": "The name of the space."
         },
         "idempotency_key": {
           "type": "string",
@@ -3924,11 +3946,13 @@ expression: tools
       "properties": {
         "space": {
           "type": "string",
-          "pattern": "^[a-z][a-z0-9-]{0,15}$"
+          "pattern": "^[a-z][a-z0-9-]{0,15}$",
+          "description": "The name of the space."
         },
         "branch": {
           "type": "string",
-          "pattern": "^(main|br_[0-9A-HJKMNP-TV-Z]{26})$"
+          "pattern": "^(main|br_[0-9A-HJKMNP-TV-Z]{26})$",
+          "description": "`main`, or a branch id."
         },
         "page_size": {
           "type": [
@@ -3936,13 +3960,15 @@ expression: tools
             "null"
           ],
           "format": "uint32",
-          "minimum": 0
+          "minimum": 0,
+          "description": "The items on one page: 100 by default, at most 1000."
         },
         "page_token": {
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "description": "The `next_page_token` of the page before."
         }
       },
       "required": [
@@ -4887,11 +4913,13 @@ expression: tools
       "properties": {
         "space": {
           "type": "string",
-          "pattern": "^[a-z][a-z0-9-]{0,15}$"
+          "pattern": "^[a-z][a-z0-9-]{0,15}$",
+          "description": "The name of the space."
         },
         "branch": {
           "type": "string",
-          "pattern": "^(main|br_[0-9A-HJKMNP-TV-Z]{26})$"
+          "pattern": "^(main|br_[0-9A-HJKMNP-TV-Z]{26})$",
+          "description": "`main`, or a branch id."
         }
       },
       "required": [
@@ -6141,11 +6169,13 @@ expression: tools
       "properties": {
         "space": {
           "type": "string",
-          "pattern": "^[a-z][a-z0-9-]{0,15}$"
+          "pattern": "^[a-z][a-z0-9-]{0,15}$",
+          "description": "The name of the space."
         },
         "branch": {
           "type": "string",
-          "pattern": "^(main|br_[0-9A-HJKMNP-TV-Z]{26})$"
+          "pattern": "^(main|br_[0-9A-HJKMNP-TV-Z]{26})$",
+          "description": "`main`, or a branch id."
         },
         "idempotency_key": {
           "type": "string",
@@ -6155,7 +6185,8 @@ expression: tools
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "description": "A note for the reviewers."
         }
       },
       "required": [
@@ -6269,7 +6300,8 @@ expression: tools
       "type": "object",
       "properties": {
         "name": {
-          "type": "string"
+          "type": "string",
+          "description": "The name of the screen or the query."
         },
         "idempotency_key": {
           "type": "string",
@@ -6284,12 +6316,13 @@ expression: tools
           "description": "The name. It equals the name in the path."
         },
         "title": {
-          "type": "string"
+          "type": "string",
+          "description": "The title of the screen."
         },
         "reach": {
           "$ref": "#/$defs/Reach",
-          "default": "me",
-          "description": "Who sees a screen or a saved query."
+          "description": "Who sees the screen: `me` (default) or `team`.",
+          "default": "me"
         },
         "from": {
           "type": [
@@ -6311,7 +6344,8 @@ expression: tools
           "type": "object",
           "additionalProperties": {
             "$ref": "#/$defs/FieldDef"
-          }
+          },
+          "description": "The parameters of the screen, by name."
         },
         "layout": {
           "description": "The outer tree of splits and tabs."
@@ -6320,15 +6354,19 @@ expression: tools
           "type": "array",
           "items": {
             "$ref": "#/$defs/Panel"
-          }
+          },
+          "description": "The panels of the screen."
         },
         "links": {
           "type": "array",
           "items": {
             "$ref": "#/$defs/Link"
-          }
+          },
+          "description": "The links from the selection of a panel to a parameter or a panel."
         },
-        "print": true
+        "print": {
+          "description": "The print settings: paper size, orientation and page breaks."
+        }
       },
       "required": [
         "name",
@@ -7303,10 +7341,12 @@ expression: tools
               "description": "The name. It equals the name in the path."
             },
             "title": {
-              "type": "string"
+              "type": "string",
+              "description": "The title of the screen."
             },
             "reach": {
               "$ref": "#/$defs/Reach",
+              "description": "Who sees the screen: `me` (default) or `team`.",
               "default": "me"
             },
             "from": {
@@ -7329,7 +7369,8 @@ expression: tools
               "type": "object",
               "additionalProperties": {
                 "$ref": "#/$defs/FieldDef"
-              }
+              },
+              "description": "The parameters of the screen, by name."
             },
             "layout": {
               "description": "The outer tree of splits and tabs."
@@ -7338,15 +7379,19 @@ expression: tools
               "type": "array",
               "items": {
                 "$ref": "#/$defs/Panel"
-              }
+              },
+              "description": "The panels of the screen."
             },
             "links": {
               "type": "array",
               "items": {
                 "$ref": "#/$defs/Link"
-              }
+              },
+              "description": "The links from the selection of a panel to a parameter or a panel."
             },
-            "print": true
+            "print": {
+              "description": "The print settings: paper size, orientation and page breaks."
+            }
           },
           "required": [
             "screen",
@@ -7379,7 +7424,8 @@ expression: tools
       "type": "object",
       "properties": {
         "name": {
-          "type": "string"
+          "type": "string",
+          "description": "The name of the screen or the query."
         },
         "idempotency_key": {
           "type": "string",
@@ -7395,8 +7441,8 @@ expression: tools
         },
         "reach": {
           "$ref": "#/$defs/Reach",
-          "default": "me",
-          "description": "Who sees a screen or a saved query."
+          "description": "Who sees the query: `me` (default) or `team`.",
+          "default": "me"
         },
         "team": {
           "type": [
@@ -7415,25 +7461,29 @@ expression: tools
         },
         "of": {
           "type": "string",
-          "pattern": "^([a-z][a-z0-9-]{0,15}:)?[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}(@[1-9][0-9]*)?$"
+          "pattern": "^([a-z][a-z0-9-]{0,15}:)?[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}(@[1-9][0-9]*)?$",
+          "description": "The kind: `team/name`, or a pin of a published kind of another space."
         },
         "where": {
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "description": "A CEL filter over `self` and `params`."
         },
         "params": {
           "type": "object",
           "additionalProperties": {
             "$ref": "#/$defs/FieldDef"
-          }
+          },
+          "description": "The parameters of the query, by name."
         },
         "fields": {
           "type": "array",
           "items": {
             "type": "string"
-          }
+          },
+          "description": "Field paths and CEL expressions. Each gives a member of `fields`."
         },
         "vars": {
           "type": "object",
@@ -7446,7 +7496,8 @@ expression: tools
           "type": "array",
           "items": {
             "type": "string"
-          }
+          },
+          "description": "Field paths. A leading `-` sorts down. The id ends each sort."
         }
       },
       "required": [
@@ -8108,6 +8159,7 @@ expression: tools
             },
             "reach": {
               "$ref": "#/$defs/Reach",
+              "description": "Who sees the query: `me` (default) or `team`.",
               "default": "me"
             },
             "team": {
@@ -8127,25 +8179,29 @@ expression: tools
             },
             "of": {
               "type": "string",
-              "pattern": "^([a-z][a-z0-9-]{0,15}:)?[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}(@[1-9][0-9]*)?$"
+              "pattern": "^([a-z][a-z0-9-]{0,15}:)?[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}(@[1-9][0-9]*)?$",
+              "description": "The kind: `team/name`, or a pin of a published kind of another space."
             },
             "where": {
               "type": [
                 "string",
                 "null"
-              ]
+              ],
+              "description": "A CEL filter over `self` and `params`."
             },
             "params": {
               "type": "object",
               "additionalProperties": {
                 "$ref": "#/$defs/FieldDef"
-              }
+              },
+              "description": "The parameters of the query, by name."
             },
             "fields": {
               "type": "array",
               "items": {
                 "type": "string"
-              }
+              },
+              "description": "Field paths and CEL expressions. Each gives a member of `fields`."
             },
             "vars": {
               "type": "object",
@@ -8158,7 +8214,8 @@ expression: tools
               "type": "array",
               "items": {
                 "type": "string"
-              }
+              },
+              "description": "Field paths. A leading `-` sorts down. The id ends each sort."
             }
           },
           "required": [
@@ -8199,7 +8256,8 @@ expression: tools
       "type": "object",
       "properties": {
         "name": {
-          "type": "string"
+          "type": "string",
+          "description": "The name of the screen or the query."
         },
         "revision": {
           "type": [
@@ -8207,14 +8265,16 @@ expression: tools
             "null"
           ],
           "format": "uint32",
-          "minimum": 0
+          "minimum": 0,
+          "description": "The revision of the query. Default: the latest revision."
         },
         "space": {
           "type": [
             "string",
             "null"
           ],
-          "pattern": "^[a-z][a-z0-9-]{0,15}$"
+          "pattern": "^[a-z][a-z0-9-]{0,15}$",
+          "description": "The space of the query. Default: the own query, else the team query\nof a readable space."
         },
         "context": {
           "type": [
@@ -8242,7 +8302,8 @@ expression: tools
         },
         "params": {
           "type": "object",
-          "additionalProperties": true
+          "additionalProperties": true,
+          "description": "The values of the parameters of the query, by name."
         },
         "count": {
           "anyOf": [
@@ -8252,7 +8313,8 @@ expression: tools
             {
               "type": "null"
             }
-          ]
+          ],
+          "description": "Add a total to the answer: `estimate` or `exact`. Default: no total."
         },
         "page_size": {
           "type": [
@@ -8260,13 +8322,15 @@ expression: tools
             "null"
           ],
           "format": "uint32",
-          "minimum": 0
+          "minimum": 0,
+          "description": "The items on one page: 100 by default, at most 1000."
         },
         "page_token": {
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "description": "The `next_page_token` of the page before."
         }
       },
       "required": [
@@ -8462,7 +8526,8 @@ expression: tools
           "description": "The idempotency key: 8 to 255 characters. A retry with the same key and input gives the first answer. When it is missing, a new key is made."
         },
         "title": {
-          "type": "string"
+          "type": "string",
+          "description": "A short title of the request."
         },
         "wish": {
           "type": "string",
@@ -8563,24 +8628,28 @@ expression: tools
       "properties": {
         "space": {
           "type": "string",
-          "pattern": "^[a-z][a-z0-9-]{0,15}$"
+          "pattern": "^[a-z][a-z0-9-]{0,15}$",
+          "description": "The name of the space."
         },
         "thing": {
           "type": "string",
-          "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
+          "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+          "description": "The ULID of the thing."
         },
         "field": {
           "type": [
             "string",
             "null"
           ],
-          "pattern": "^[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}\\.[a-z][a-z0-9-]{0,47}$"
+          "pattern": "^[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}\\.[a-z][a-z0-9-]{0,47}$",
+          "description": "Only values of this field path."
         },
         "source": {
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "description": "Only values of this source."
         },
         "as_of": {
           "type": [

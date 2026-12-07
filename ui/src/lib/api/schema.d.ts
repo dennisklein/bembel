@@ -1515,7 +1515,10 @@ export interface components {
         AgentCreate: {
             /** @description `^[a-z][a-z0-9-]{0,47}$`. The handle is `agent:<person>/<name>`. */
             name: string;
-            /** @default  */
+            /**
+             * @description What the agent does. Default: empty.
+             * @default
+             */
             description?: string;
         };
         /** @description The answer of `agents.list`. */
@@ -1524,6 +1527,7 @@ export interface components {
         };
         /** @description The path of an operation of one agent. The agent id or its bare ULID. */
         AgentPath: {
+            /** @description The agent id or its bare ULID. */
             agent: string;
         };
         /** @description An approval. It binds to the forecast hash. */
@@ -1545,6 +1549,7 @@ export interface components {
              *     new warning must be in the list.
              */
             accept?: components["schemas"]["FindingKey"][];
+            /** @description A note of the approver. */
             note?: string | null;
         };
         /** @description The query of `audit.list`. */
@@ -1559,8 +1564,11 @@ export interface components {
              * @default audit
              */
             table?: components["schemas"]["AuditTable"];
+            /** @description Only rows of this actor. */
             actor?: string | null;
+            /** @description Only rows of this operation, for example `grants.create`. */
             operation?: string | null;
+            /** @description Only rows of this space. */
             space?: string | null;
             /**
              * Format: date-time
@@ -1572,8 +1580,12 @@ export interface components {
              * @description Rows before this time.
              */
             to?: string | null;
-            /** Format: uint32 */
+            /**
+             * Format: uint32
+             * @description The items on one page: 100 by default, at most 1000.
+             */
             page_size?: number | null;
+            /** @description The `next_page_token` of the page before. */
             page_token?: string | null;
         };
         /** @description One row of an audit table. */
@@ -1648,7 +1660,9 @@ export interface components {
         };
         /** @description The path of an operation of one branch. `main` names the main branch. */
         BranchPath: {
+            /** @description The name of the space. */
             space: string;
+            /** @description `main`, or a branch id. */
             branch: string;
         };
         /**
@@ -1658,11 +1672,16 @@ export interface components {
         BranchState: "open" | "review" | "approved" | "joined" | "closed";
         /** @description The query of `branches.list`. */
         BranchesQuery: {
+            /** @description Only branches in this state. */
             state?: components["schemas"]["BranchState"] | null;
             /** @description `me`: only the branches of the actor. */
             author?: components["schemas"]["AuthorFilter"] | null;
-            /** Format: uint32 */
+            /**
+             * Format: uint32
+             * @description The items on one page: 100 by default, at most 1000.
+             */
             page_size?: number | null;
+            /** @description The `next_page_token` of the page before. */
             page_token?: string | null;
         };
         /** @description A build in an answer. */
@@ -1711,8 +1730,12 @@ export interface components {
         BuildState: "built" | "failed";
         /** @description The query of `exports.builds`. */
         BuildsQuery: {
-            /** Format: uint32 */
+            /**
+             * Format: uint32
+             * @description The items on one page: 100 by default, at most 1000.
+             */
             page_size?: number | null;
+            /** @description The `next_page_token` of the page before. */
             page_token?: string | null;
         };
         /** @description The query of `exports.bundle`: what the puller serves now. */
@@ -1748,10 +1771,12 @@ export interface components {
         };
         /** @description The body of `change-sets.add-space`. */
         ChangeSetAddSpace: {
+            /** @description The space that gets a new branch in the change set. */
             space: string;
         };
         /** @description The body of `change-sets.create`. */
         ChangeSetCreate: {
+            /** @description A short title of the change set. */
             title: string;
             /** @description A link, for example to the issue that opened the change set. */
             external_ref?: string | null;
@@ -1762,6 +1787,7 @@ export interface components {
         };
         /** @description The path of a change set operation. */
         ChangeSetPath: {
+            /** @description The id of the change set. */
             cs: string;
         };
         /**
@@ -1771,9 +1797,14 @@ export interface components {
         ChangeSetState: "open" | "joining" | "joined" | "stopped";
         /** @description The query of `change-sets.list`. */
         ChangeSetsQuery: {
+            /** @description Only change sets in this state. */
             state?: components["schemas"]["ChangeSetState"] | null;
-            /** Format: uint32 */
+            /**
+             * Format: uint32
+             * @description The items on one page: 100 by default, at most 1000.
+             */
             page_size?: number | null;
+            /** @description The `next_page_token` of the page before. */
             page_token?: string | null;
         };
         /** @description The node data of `inventory.chef-node`. See `design/integrations#node-json`. */
@@ -1782,6 +1813,7 @@ export interface components {
         };
         /** @description The query of `inventory.chef-node`. */
         ChefNodeQuery: {
+            /** @description `main` (default), `branch:<id>` or `changeset:<id>`. */
             context?: string | null;
             /**
              * @description True: the answer holds `secret_refs`.
@@ -1946,6 +1978,10 @@ export interface components {
         };
         /** @description The body of `commands.submit`: an atomic batch for one branch. */
         CommandBatch: {
+            /**
+             * @description The commands: 1 to 500. `$n` refers to the thing that an earlier
+             *     command with the index `n` (from 0) creates.
+             */
             commands: components["schemas"]["Command"][];
             /**
              * @description True: run the batch and roll it back.
@@ -2280,10 +2316,16 @@ export interface components {
         };
         /** @description The query of `drift.list`. */
         DriftQuery: {
+            /** @description Only records of this kind. */
             kind?: string | null;
+            /** @description Only this field path. */
             field?: string | null;
-            /** Format: uint32 */
+            /**
+             * Format: uint32
+             * @description The items on one page: 100 by default, at most 1000.
+             */
             page_size?: number | null;
+            /** @description The `next_page_token` of the page before. */
             page_token?: string | null;
         };
         /**
@@ -2308,6 +2350,7 @@ export interface components {
         EnrollRequest: {
             /** @description Thing ids of the space, or their bare ULIDs. */
             records?: string[];
+            /** @description The records of one kind. Give `records` or `query`. */
             query?: components["schemas"]["EnrollQuery"] | null;
         };
         /** @description A record that `tokens.enroll` did not enroll. */
@@ -2336,7 +2379,10 @@ export interface components {
             branch?: string | null;
             /** @description Event types, separated by commas. `record.*` names a group. */
             types?: string | null;
-            /** Format: uint32 */
+            /**
+             * Format: uint32
+             * @description The items on one page: 100 by default, at most 1000.
+             */
             page_size?: number | null;
         };
         /** @description A file or a link on a branch. The review shows it. */
@@ -2353,6 +2399,7 @@ export interface components {
         };
         /** @description The body of `branches.evidence-add`. */
         EvidenceAdd: {
+            /** @description A short title of the evidence. */
             title: string;
             /** @description `text/plain`, `application/json` or `text/uri-list`. */
             media: string;
@@ -2543,8 +2590,12 @@ export interface components {
             level?: components["schemas"]["Level"] | null;
             /** @description Only findings of this thing. */
             thing?: string | null;
-            /** Format: uint32 */
+            /**
+             * Format: uint32
+             * @description The items on one page: 100 by default, at most 1000.
+             */
             page_size?: number | null;
+            /** @description The `next_page_token` of the page before. */
             page_token?: string | null;
         };
         /** @description The answer of `branches.forecast`. */
@@ -2647,6 +2698,7 @@ export interface components {
              *     `team:<handle>`.
              */
             subject: string;
+            /** @description The role to grant. */
             role: components["schemas"]["Role"];
             /**
              * @description `null` for the landscape: only `admin` and `viewer`.
@@ -2655,7 +2707,10 @@ export interface components {
             space?: string | null;
             /** @description For `puller`: the export targets. Required for `puller`. */
             targets?: string[] | null;
-            /** Format: date-time */
+            /**
+             * Format: date-time
+             * @description RFC 3339. The grant ends at this time. Default: no end.
+             */
             expires_at?: string | null;
         };
         /** @description The answer of `grants.list`. */
@@ -2664,12 +2719,14 @@ export interface components {
         };
         /** @description The path of `grants.delete`. */
         GrantPath: {
+            /** @description The id of the grant. */
             grant: string;
         };
         /** @description The query of `grants.list`. */
         GrantsQuery: {
             /** @description The space. Without it, the answer holds the landscape grants. */
             space?: string | null;
+            /** @description Only the grants of this subject. */
             subject?: string | null;
         };
         /** @description A record that the build leaves out. */
@@ -2685,8 +2742,12 @@ export interface components {
              *     actor can read.
              */
             branch?: string | null;
-            /** Format: uint32 */
+            /**
+             * Format: uint32
+             * @description The items on one page: 100 by default, at most 1000.
+             */
             page_size?: number | null;
+            /** @description The `next_page_token` of the page before. */
             page_token?: string | null;
         };
         /** @description A span of a pool on main that an open branch or a change set takes. */
@@ -2710,9 +2771,14 @@ export interface components {
         HoldCreate: {
             /** @description `thing#name` of the pool. The thing is a thing id. */
             pool: string;
+            /**
+             * @description The size of the span: a count, or a pack form such as `"/26"`.
+             *     Give `size` or `span`.
+             */
             size?: components["schemas"]["PoolSize"] | null;
             /** @description The exact span, in the form of the pool. */
             span?: unknown;
+            /** @description The change set that the hold is for. */
             change_set: string;
             /**
              * Format: date-time
@@ -2730,7 +2796,9 @@ export interface components {
         };
         /** @description The path of an operation of one hold. */
         HoldPath: {
+            /** @description The name of the space. */
             space: string;
+            /** @description The id of the hold. */
             hold: string;
         };
         /**
@@ -2740,10 +2808,16 @@ export interface components {
         HoldState: "active" | "converted" | "released" | "expired";
         /** @description The query of `holds.list`. */
         HoldsQuery: {
+            /** @description Only the holds of this change set. */
             change_set?: string | null;
+            /** @description Only holds in this state. */
             state?: components["schemas"]["HoldState"] | null;
-            /** Format: uint32 */
+            /**
+             * Format: uint32
+             * @description The items on one page: 100 by default, at most 1000.
+             */
             page_size?: number | null;
+            /** @description The `next_page_token` of the page before. */
             page_token?: string | null;
         };
         /**
@@ -2751,15 +2825,21 @@ export interface components {
          *     by its `fqdn` key.
          */
         HostPath: {
+            /** @description The name of the space. */
             space: string;
+            /** @description The `fqdn` of the host. */
             name: string;
         };
         /** @description The query of `inventory.ansible` and `inventory.ansible-host`. */
         InventoryQuery: {
             /** @description A pinned team query: `name@revision`. */
             query: string;
+            /** @description `main` (default), `branch:<id>` or `changeset:<id>`. */
             context?: string | null;
-            /** Format: date-time */
+            /**
+             * Format: date-time
+             * @description RFC 3339. Works on main only.
+             */
             as_of?: string | null;
         };
         /**
@@ -2927,10 +3007,12 @@ export interface components {
         Mode: "intended" | "observed" | "both";
         /** @description The path of a screen or a saved query. */
         NamePath: {
+            /** @description The name of the screen or the query. */
             name: string;
         };
         /** @description The body of `requests.create`. */
         NewRequest: {
+            /** @description A short title of the request. */
             title: string;
             /** @description What the author wants. */
             wish: string;
@@ -2959,7 +3041,15 @@ export interface components {
         };
         /** @description The body of `observations.post`. */
         ObservationBatch: {
+            /**
+             * @description The source of the values, for example `ansible`. A service may
+             *     report only the `sources` of its declaration.
+             */
             source: string;
+            /**
+             * @description The observed values. Each names a thing, a field, a value and its
+             *     `as_of`.
+             */
             items: components["schemas"]["ObservationItem"][];
         };
         /** @description One observed value of one field from one source. */
@@ -2979,6 +3069,7 @@ export interface components {
         };
         /** @description One item of `observations.post`. It names the thing by id or by a key. */
         ObservationItem: {
+            /** @description The thing id. Give `thing` or `key`. */
             thing?: string | null;
             /** @description `<name>:<value>` of a landscape key. */
             key?: string | null;
@@ -2988,9 +3079,14 @@ export interface components {
              *     example `config/interface.mac` by the interface name.
              */
             interface?: string | null;
+            /** @description The field path, for example `config/host.os`. */
             field: string;
+            /** @description The observed value. */
             value: unknown;
-            /** Format: date-time */
+            /**
+             * Format: date-time
+             * @description RFC 3339. When the source saw the value.
+             */
             as_of: string;
         };
         /** @description The answer of `observations.list`. */
@@ -3009,7 +3105,9 @@ export interface components {
         };
         /** @description The query of `observations.list`. */
         ObservationsQuery: {
+            /** @description Only values of this field path. */
             field?: string | null;
+            /** @description Only values of this source. */
             source?: string | null;
             /**
              * Format: date-time
@@ -3037,6 +3135,7 @@ export interface components {
         };
         /** @description The path of `operations.get`. */
         OperationPath: {
+            /** @description The id of the operation. */
             op: string;
         };
         /**
@@ -3242,8 +3341,12 @@ export interface components {
         };
         /** @description The page parameters of a list call. An unknown parameter is an error. */
         PageParams: {
-            /** Format: uint32 */
+            /**
+             * Format: uint32
+             * @description The items on one page: 100 by default, at most 1000.
+             */
             page_size?: number | null;
+            /** @description The `next_page_token` of the page before. */
             page_token?: string | null;
         };
         /**
@@ -3296,11 +3399,14 @@ export interface components {
         Pin: {
             /** @description The build whose content the target serves. */
             build: string;
+            /** @description Why the target stays on this build. */
             reason: string;
         };
         /** @description The body of `exports.pin`. */
         PinBody: {
+            /** @description The build whose content the target serves. */
             build: string;
+            /** @description Why the target stays on this build. */
             reason: string;
         };
         /**
@@ -3349,7 +3455,9 @@ export interface components {
         };
         /** @description The path of `records.profile-gap`. */
         ProfileGapPath: {
+            /** @description The name of the space. */
             space: string;
+            /** @description The ULID of the thing. */
             thing: string;
             /** @description `team/name` of the profile. */
             profile: string;
@@ -3371,64 +3479,91 @@ export interface components {
         QueryDecl: {
             /** @description The name. It equals the name in the path. */
             query: string;
-            /** @default me */
+            /**
+             * @description Who sees the query: `me` (default) or `team`.
+             * @default me
+             */
             reach?: components["schemas"]["Reach"];
             /** @description The handle of the owner team, for `reach: team`. */
             team?: string | null;
             /** @description The space of the query. Default: the space of a pinned `of`. */
             space?: string | null;
+            /** @description The kind: `team/name`, or a pin of a published kind of another space. */
             of: string;
+            /** @description A CEL filter over `self` and `params`. */
             where?: string | null;
+            /** @description The parameters of the query, by name. */
             params?: {
                 [key: string]: components["schemas"]["FieldDef"];
             };
+            /** @description Field paths and CEL expressions. Each gives a member of `fields`. */
             fields?: string[];
             /** @description `bembel_<name>` to a field path or a CEL expression. */
             vars?: {
                 [key: string]: string;
             };
+            /** @description Field paths. A leading `-` sorts down. The id ends each sort. */
             sort?: string[];
         };
         /** @description A saved query declaration. See `design/screens#saved-queries`. */
         QueryDeclOutput: {
             /** @description The name. It equals the name in the path. */
             query: string;
-            /** @default me */
+            /**
+             * @description Who sees the query: `me` (default) or `team`.
+             * @default me
+             */
             reach: components["schemas"]["Reach"];
             /** @description The handle of the owner team, for `reach: team`. */
             team?: string | null;
             /** @description The space of the query. Default: the space of a pinned `of`. */
             space?: string | null;
+            /** @description The kind: `team/name`, or a pin of a published kind of another space. */
             of: string;
+            /** @description A CEL filter over `self` and `params`. */
             where?: string | null;
+            /** @description The parameters of the query, by name. */
             params?: {
                 [key: string]: components["schemas"]["FieldDefOutput"];
             };
+            /** @description Field paths and CEL expressions. Each gives a member of `fields`. */
             fields?: string[];
             /** @description `bembel_<name>` to a field path or a CEL expression. */
             vars?: {
                 [key: string]: string;
             };
+            /** @description Field paths. A leading `-` sorts down. The id ends each sort. */
             sort?: string[];
         };
         /** @description The query of `queries.get`. */
         QueryGetQuery: {
             /**
              * Format: uint32
-             * @description Default: the latest revision.
+             * @description The revision of the query. Default: the latest revision.
              */
             revision?: number | null;
-            /** @description Default: the own query, else the team query of a readable space. */
+            /**
+             * @description The space of the query. Default: the own query, else the team query
+             *     of a readable space.
+             */
             space?: string | null;
         };
         /** @description The query of `queries.list`. */
         QueryListQuery: {
+            /** @description Only queries of this space. */
             space?: string | null;
         };
         /** @description The body of `queries.run`. */
         QueryRun: {
-            /** Format: uint32 */
+            /**
+             * Format: uint32
+             * @description The revision of the query. Default: the latest revision.
+             */
             revision?: number | null;
+            /**
+             * @description The space of the query. Default: the own query, else the team query
+             *     of a readable space.
+             */
             space?: string | null;
             /** @description `main` (default), `branch:<id>` or `changeset:<id>`. */
             context?: string | null;
@@ -3442,12 +3577,18 @@ export interface components {
              * @description The `seq` of an earlier answer. It repeats that read exactly.
              */
             as_of_seq?: number | null;
+            /** @description The values of the parameters of the query, by name. */
             params?: {
                 [key: string]: unknown;
             };
+            /** @description Add a total to the answer: `estimate` or `exact`. Default: no total. */
             count?: components["schemas"]["CountMode"] | null;
-            /** Format: uint32 */
+            /**
+             * Format: uint32
+             * @description The items on one page: 100 by default, at most 1000.
+             */
             page_size?: number | null;
+            /** @description The `next_page_token` of the page before. */
             page_token?: string | null;
         };
         /**
@@ -3457,6 +3598,7 @@ export interface components {
         Reach: "me" | "team";
         /** @description The body of `branches.close`, `branches.reject` and `change-sets.stop`. */
         Reason: {
+            /** @description The reason for the close, the reject or the stop. */
             reason?: string | null;
         };
         /** @description A record in an answer. See `design/contract#operations`. */
@@ -3545,7 +3687,9 @@ export interface components {
         };
         /** @description The path of an operation on one record. */
         RecordPath: {
+            /** @description The name of the space. */
             space: string;
+            /** @description The ULID of the thing. */
             thing: string;
         };
         /** @description The body of `records.query`. See `design/contract#pagination`. */
@@ -3554,6 +3698,7 @@ export interface components {
             of: string;
             /** @description A CEL filter over `self` and `params`. */
             where?: string | null;
+            /** @description The values of the parameters of the filter, by name. */
             params?: {
                 [key: string]: unknown;
             };
@@ -3573,9 +3718,14 @@ export interface components {
              * @description The `seq` of an earlier answer. It repeats that read exactly.
              */
             as_of_seq?: number | null;
+            /** @description Add a total to the answer: `estimate` or `exact`. Default: no total. */
             count?: components["schemas"]["CountMode"] | null;
-            /** Format: uint32 */
+            /**
+             * Format: uint32
+             * @description The items on one page: 100 by default, at most 1000.
+             */
             page_size?: number | null;
+            /** @description The `next_page_token` of the page before. */
             page_token?: string | null;
         };
         /** @description A record with the `seq` of each space that an `as_of` read used. */
@@ -3631,9 +3781,14 @@ export interface components {
         };
         /** @description The body of `exports.report`. */
         ReportBody: {
+            /** @description The build that the puller deployed. */
             build: string;
+            /** @description The result of the deployment. */
             result: components["schemas"]["DeployResult"];
-            /** @default {} */
+            /**
+             * @description The served serials, the failed step and a message.
+             * @default {}
+             */
             detail?: components["schemas"]["DeployDetail"];
         };
         /** @description A request to the engineers: the fifth change door. */
@@ -3654,13 +3809,19 @@ export interface components {
         };
         /** @description The query of `requests.list`. */
         RequestListQuery: {
+            /** @description Only requests in this state. */
             state?: components["schemas"]["RequestState"] | null;
-            /** Format: uint32 */
+            /**
+             * Format: uint32
+             * @description The items on one page: 100 by default, at most 1000.
+             */
             page_size?: number | null;
+            /** @description The `next_page_token` of the page before. */
             page_token?: string | null;
         };
         /** @description The path of `requests.vote` and `requests.update`. */
         RequestPath: {
+            /** @description The id of the request. */
             req: string;
         };
         /**
@@ -3670,15 +3831,19 @@ export interface components {
         RequestState: "open" | "accepted" | "done" | "declined";
         /** @description The body of `requests.update`. An absent member stays. */
         RequestUpdate: {
+            /** @description The new state. */
             state?: components["schemas"]["RequestState"] | null;
+            /** @description The new note. The author reads it. */
             note?: string | null;
         };
         /** @description The body of `requests.vote`. */
         RequestVote: {
+            /** @description A note with the vote. */
             note?: string | null;
         };
         /** @description The body of `branches.request-review`. */
         ReviewRequest: {
+            /** @description A note for the reviewers. */
             note?: string | null;
         };
         /**
@@ -3734,40 +3899,56 @@ export interface components {
         ScreenDecl: {
             /** @description The name. It equals the name in the path. */
             screen: string;
+            /** @description The title of the screen. */
             title: string;
-            /** @default me */
+            /**
+             * @description Who sees the screen: `me` (default) or `team`.
+             * @default me
+             */
             reach?: components["schemas"]["Reach"];
             /** @description The screen that this one copies. */
             from?: string | null;
             /** @description The default context. */
             context?: string | null;
+            /** @description The parameters of the screen, by name. */
             params?: {
                 [key: string]: components["schemas"]["FieldDef"];
             };
             /** @description The outer tree of splits and tabs. */
             layout?: unknown;
+            /** @description The panels of the screen. */
             panels: components["schemas"]["Panel"][];
+            /** @description The links from the selection of a panel to a parameter or a panel. */
             links?: components["schemas"]["Link"][];
+            /** @description The print settings: paper size, orientation and page breaks. */
             print?: unknown;
         };
         /** @description A screen declaration. See `design/screens#screen-declaration`. */
         ScreenDeclOutput: {
             /** @description The name. It equals the name in the path. */
             screen: string;
+            /** @description The title of the screen. */
             title: string;
-            /** @default me */
+            /**
+             * @description Who sees the screen: `me` (default) or `team`.
+             * @default me
+             */
             reach: components["schemas"]["Reach"];
             /** @description The screen that this one copies. */
             from?: string | null;
             /** @description The default context. */
             context?: string | null;
+            /** @description The parameters of the screen, by name. */
             params?: {
                 [key: string]: components["schemas"]["FieldDefOutput"];
             };
             /** @description The outer tree of splits and tabs. */
             layout?: unknown;
+            /** @description The panels of the screen. */
             panels: components["schemas"]["Panel"][];
+            /** @description The links from the selection of a panel to a parameter or a panel. */
             links?: components["schemas"]["Link"][];
+            /** @description The print settings: paper size, orientation and page breaks. */
             print?: unknown;
         };
         /** @description One record of main that matches the search text. */
@@ -3789,8 +3970,12 @@ export interface components {
             q: string;
             /** @description Space names, separated by commas. Default: all readable spaces. */
             spaces?: string | null;
-            /** Format: uint32 */
+            /**
+             * Format: uint32
+             * @description The items on one page: 100 by default, at most 1000.
+             */
             page_size?: number | null;
+            /** @description The `next_page_token` of the page before. */
             page_token?: string | null;
         };
         /** @description A service subject. */
@@ -3808,7 +3993,10 @@ export interface components {
         ServiceCreate: {
             /** @description `^[a-z][a-z0-9-]{0,47}$`. The handle is `service:<name>`. */
             name: string;
-            /** @default  */
+            /**
+             * @description What the service does. Default: empty.
+             * @default
+             */
             description?: string;
             /** @description The space of the service. */
             space: string;
@@ -3864,7 +4052,9 @@ export interface components {
         };
         /** @description The body of `spaces.create`. */
         SpaceCreate: {
+            /** @description The name of the space: `^[a-z][a-z0-9-]{0,15}$`. */
             name: string;
+            /** @description The display title of the space. */
             title: string;
             /**
              * @description `native` or `foreign`. Default `native`.
@@ -3886,6 +4076,7 @@ export interface components {
         SpaceKind: "native" | "foreign" | "system";
         /** @description The path of an operation of one space. */
         SpacePath: {
+            /** @description The name of the space. */
             space: string;
         };
         /** @description The settings of a space. Only `space.admin` changes them. */
@@ -3911,6 +4102,7 @@ export interface components {
         };
         /** @description The body of `spaces.update`. An absent member stays as it is. */
         SpaceUpdate: {
+            /** @description The new display title. */
             title?: string;
             /**
              * @description Members of the settings to replace: `join_policy`, `direct_main`,
@@ -3943,6 +4135,7 @@ export interface components {
         SubjectKind: "person" | "team" | "service" | "agent" | "system";
         /** @description The path of `subjects.forget`. The subject id or its bare ULID. */
         SubjectPath: {
+            /** @description The subject id or its bare ULID. */
             subject: string;
         };
         /**
@@ -3975,6 +4168,7 @@ export interface components {
         TargetDeclaration: {
             /** @description The target name. When given, it equals the name in the path. */
             export?: string | null;
+            /** @description The kind of the target. It sets the files of the bundle. */
             kind: components["schemas"]["TargetKind"];
             /**
              * @description `join`: a join in a space that the target reads starts a build.
@@ -4024,7 +4218,9 @@ export interface components {
         TargetKind: "bind" | "kea-dhcp4" | "kea-dhcp6" | "git";
         /** @description The path of an operation of one export target. */
         TargetPath: {
+            /** @description The name of the space. */
             space: string;
+            /** @description The name of the export target. */
             target: string;
         };
         /** @description A finding that persists. A team works on it. */
@@ -4047,11 +4243,14 @@ export interface components {
         TaskClose: {
             /** @description `done` or `dismissed`. */
             state: components["schemas"]["TaskState"];
+            /** @description A note on the close. */
             note?: string | null;
         };
         /** @description The path of `tasks.close`. */
         TaskPath: {
+            /** @description The name of the space. */
             space: string;
+            /** @description The id of the task. */
             task: string;
         };
         /**
@@ -4065,8 +4264,12 @@ export interface components {
             state?: components["schemas"]["TaskState"] | null;
             /** @description Only tasks of the team with this handle. */
             team?: string | null;
-            /** Format: uint32 */
+            /**
+             * Format: uint32
+             * @description The items on one page: 100 by default, at most 1000.
+             */
             page_size?: number | null;
+            /** @description The `next_page_token` of the page before. */
             page_token?: string | null;
         };
         /** @description A team: a group of people with a handle. It maps to one OIDC group. */
@@ -4083,6 +4286,7 @@ export interface components {
             handle: string;
             /** @description The group of the OIDC provider. Unique. */
             oidc_group: string;
+            /** @description The display title of the team. */
             title: string;
         };
         /** @description The answer of `teams.list`. */
@@ -4144,6 +4348,7 @@ export interface components {
         };
         /** @description The path of `things.get`. */
         ThingPath: {
+            /** @description The ULID of the thing. */
             thing: string;
         };
         /**
@@ -4158,6 +4363,7 @@ export interface components {
              *     service token names the service.
              */
             subject?: string | null;
+            /** @description The kind of the token. It sets the prefix and the longest life. */
             kind: components["schemas"]["TokenKind"];
             /** @description Default: `read`. */
             scopes?: components["schemas"]["Scope"][] | null;
@@ -4170,7 +4376,10 @@ export interface components {
              * @description Default and upper limit: the longest life of the kind.
              */
             expires_at?: string | null;
-            /** @default  */
+            /**
+             * @description A name that helps you find the token. Default: empty.
+             * @default
+             */
             name?: string;
         };
         /** @description A token without its secret. */
@@ -4202,6 +4411,7 @@ export interface components {
         };
         /** @description The path of `tokens.revoke`. */
         TokenPath: {
+            /** @description The id of the token. */
             token: string;
         };
         /** @description The query of `tokens.list`. */
@@ -4298,6 +4508,7 @@ export interface components {
         };
         /** @description The path of `words.get` and `words.use`. */
         WordPath: {
+            /** @description The name of the space. */
             space: string;
             /** @description The team part of the word name. */
             team: string;
@@ -4363,11 +4574,18 @@ export interface components {
         WordsQuery: {
             /** @description Default `main`. */
             context?: string | null;
+            /** @description Only words of this type. */
             type?: components["schemas"]["WordType"] | null;
+            /** @description Only words in this state. */
             state?: components["schemas"]["WordState"] | null;
+            /** @description `true`: only words of the front door. `false`: only the other words. */
             published?: boolean | null;
-            /** Format: uint32 */
+            /**
+             * Format: uint32
+             * @description The items on one page: 100 by default, at most 1000.
+             */
             page_size?: number | null;
+            /** @description The `next_page_token` of the page before. */
             page_token?: string | null;
         };
     };
@@ -4403,7 +4621,9 @@ export interface operations {
             };
             header?: never;
             path: {
+                /** @description The name of the space. */
                 space: string;
+                /** @description The ULID of the thing. */
                 thing: string;
             };
             cookie?: never;
@@ -4427,6 +4647,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The name of the space. */
                 space: string;
             };
             cookie?: never;
@@ -4457,12 +4678,16 @@ export interface operations {
                  *     actor can read.
                  */
                 branch?: string | null;
+                /** @description The items on one page: 100 by default, at most 1000. */
                 page_size?: number | null;
+                /** @description The `next_page_token` of the page before. */
                 page_token?: string | null;
             };
             header?: never;
             path: {
+                /** @description The name of the space. */
                 space: string;
+                /** @description The ULID of the thing. */
                 thing: string;
             };
             cookie?: never;
@@ -4484,12 +4709,16 @@ export interface operations {
     "records.backlinks": {
         parameters: {
             query?: {
+                /** @description The items on one page: 100 by default, at most 1000. */
                 page_size?: number | null;
+                /** @description The `next_page_token` of the page before. */
                 page_token?: string | null;
             };
             header?: never;
             path: {
+                /** @description The name of the space. */
                 space: string;
+                /** @description The ULID of the thing. */
                 thing: string;
             };
             cookie?: never;
@@ -4513,6 +4742,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The ULID of the thing. */
                 thing: string;
             };
             cookie?: never;
@@ -4562,7 +4792,9 @@ export interface operations {
                 q: string;
                 /** @description Space names, separated by commas. Default: all readable spaces. */
                 spaces?: string | null;
+                /** @description The items on one page: 100 by default, at most 1000. */
                 page_size?: number | null;
+                /** @description The `next_page_token` of the page before. */
                 page_token?: string | null;
             };
             header?: never;
@@ -4591,7 +4823,9 @@ export interface operations {
             };
             header?: never;
             path: {
+                /** @description The name of the space. */
                 space: string;
+                /** @description The ULID of the thing. */
                 thing: string;
                 /** @description `team/name` of the profile. */
                 profile: string;
@@ -4624,11 +4858,14 @@ export interface operations {
                 level?: components["schemas"]["Level"] | null;
                 /** @description Only findings of this thing. */
                 thing?: string | null;
+                /** @description The items on one page: 100 by default, at most 1000. */
                 page_size?: number | null;
+                /** @description The `next_page_token` of the page before. */
                 page_token?: string | null;
             };
             header?: never;
             path: {
+                /** @description The name of the space. */
                 space: string;
             };
             cookie?: never;
@@ -4654,11 +4891,14 @@ export interface operations {
                 state?: components["schemas"]["TaskState"] | null;
                 /** @description Only tasks of the team with this handle. */
                 team?: string | null;
+                /** @description The items on one page: 100 by default, at most 1000. */
                 page_size?: number | null;
+                /** @description The `next_page_token` of the page before. */
                 page_token?: string | null;
             };
             header?: never;
             path: {
+                /** @description The name of the space. */
                 space: string;
             };
             cookie?: never;
@@ -4684,7 +4924,9 @@ export interface operations {
                 "Idempotency-Key": string;
             };
             path: {
+                /** @description The name of the space. */
                 space: string;
+                /** @description The id of the task. */
                 task: string;
             };
             cookie?: never;
@@ -4714,7 +4956,9 @@ export interface operations {
                 "Idempotency-Key": string;
             };
             path: {
+                /** @description The name of the space. */
                 space: string;
+                /** @description `main`, or a branch id. */
                 branch: string;
             };
             cookie?: never;
@@ -4746,10 +4990,12 @@ export interface operations {
                 branch?: string | null;
                 /** @description Event types, separated by commas. `record.*` names a group. */
                 types?: string | null;
+                /** @description The items on one page: 100 by default, at most 1000. */
                 page_size?: number | null;
             };
             header?: never;
             path: {
+                /** @description The name of the space. */
                 space: string;
             };
             cookie?: never;
@@ -4773,14 +5019,20 @@ export interface operations {
             query?: {
                 /** @description Default `main`. */
                 context?: string | null;
+                /** @description Only words of this type. */
                 type?: components["schemas"]["WordType"] | null;
+                /** @description Only words in this state. */
                 state?: components["schemas"]["WordState"] | null;
+                /** @description `true`: only words of the front door. `false`: only the other words. */
                 published?: boolean | null;
+                /** @description The items on one page: 100 by default, at most 1000. */
                 page_size?: number | null;
+                /** @description The `next_page_token` of the page before. */
                 page_token?: string | null;
             };
             header?: never;
             path: {
+                /** @description The name of the space. */
                 space: string;
             };
             cookie?: never;
@@ -4809,6 +5061,7 @@ export interface operations {
             };
             header?: never;
             path: {
+                /** @description The name of the space. */
                 space: string;
                 /** @description The team part of the word name. */
                 team: string;
@@ -4836,6 +5089,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The name of the space. */
                 space: string;
                 /** @description The team part of the word name. */
                 team: string;
@@ -4868,6 +5122,7 @@ export interface operations {
                 "If-None-Match"?: string;
             };
             path: {
+                /** @description The name of the space. */
                 space: string;
             };
             cookie?: never;
@@ -4946,14 +5201,18 @@ export interface operations {
     "branches.list": {
         parameters: {
             query?: {
+                /** @description Only branches in this state. */
                 state?: components["schemas"]["BranchState"] | null;
                 /** @description `me`: only the branches of the actor. */
                 author?: components["schemas"]["AuthorFilter"] | null;
+                /** @description The items on one page: 100 by default, at most 1000. */
                 page_size?: number | null;
+                /** @description The `next_page_token` of the page before. */
                 page_token?: string | null;
             };
             header?: never;
             path: {
+                /** @description The name of the space. */
                 space: string;
             };
             cookie?: never;
@@ -4979,6 +5238,7 @@ export interface operations {
                 "Idempotency-Key": string;
             };
             path: {
+                /** @description The name of the space. */
                 space: string;
             };
             cookie?: never;
@@ -5006,7 +5266,9 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The name of the space. */
                 space: string;
+                /** @description `main`, or a branch id. */
                 branch: string;
             };
             cookie?: never;
@@ -5028,12 +5290,16 @@ export interface operations {
     "branches.diff": {
         parameters: {
             query?: {
+                /** @description The items on one page: 100 by default, at most 1000. */
                 page_size?: number | null;
+                /** @description The `next_page_token` of the page before. */
                 page_token?: string | null;
             };
             header?: never;
             path: {
+                /** @description The name of the space. */
                 space: string;
+                /** @description `main`, or a branch id. */
                 branch: string;
             };
             cookie?: never;
@@ -5055,12 +5321,16 @@ export interface operations {
     "branches.evidence-list": {
         parameters: {
             query?: {
+                /** @description The items on one page: 100 by default, at most 1000. */
                 page_size?: number | null;
+                /** @description The `next_page_token` of the page before. */
                 page_token?: string | null;
             };
             header?: never;
             path: {
+                /** @description The name of the space. */
                 space: string;
+                /** @description `main`, or a branch id. */
                 branch: string;
             };
             cookie?: never;
@@ -5086,7 +5356,9 @@ export interface operations {
                 "Idempotency-Key": string;
             };
             path: {
+                /** @description The name of the space. */
                 space: string;
+                /** @description `main`, or a branch id. */
                 branch: string;
             };
             cookie?: never;
@@ -5114,7 +5386,9 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The name of the space. */
                 space: string;
+                /** @description `main`, or a branch id. */
                 branch: string;
             };
             cookie?: never;
@@ -5140,7 +5414,9 @@ export interface operations {
                 "Idempotency-Key": string;
             };
             path: {
+                /** @description The name of the space. */
                 space: string;
+                /** @description `main`, or a branch id. */
                 branch: string;
             };
             cookie?: never;
@@ -5170,7 +5446,9 @@ export interface operations {
                 "Idempotency-Key": string;
             };
             path: {
+                /** @description The name of the space. */
                 space: string;
+                /** @description `main`, or a branch id. */
                 branch: string;
             };
             cookie?: never;
@@ -5200,7 +5478,9 @@ export interface operations {
                 "Idempotency-Key": string;
             };
             path: {
+                /** @description The name of the space. */
                 space: string;
+                /** @description `main`, or a branch id. */
                 branch: string;
             };
             cookie?: never;
@@ -5230,7 +5510,9 @@ export interface operations {
                 "Idempotency-Key": string;
             };
             path: {
+                /** @description The name of the space. */
                 space: string;
+                /** @description `main`, or a branch id. */
                 branch: string;
             };
             cookie?: never;
@@ -5260,7 +5542,9 @@ export interface operations {
                 "Idempotency-Key": string;
             };
             path: {
+                /** @description The name of the space. */
                 space: string;
+                /** @description `main`, or a branch id. */
                 branch: string;
             };
             cookie?: never;
@@ -5286,8 +5570,11 @@ export interface operations {
     "change-sets.list": {
         parameters: {
             query?: {
+                /** @description Only change sets in this state. */
                 state?: components["schemas"]["ChangeSetState"] | null;
+                /** @description The items on one page: 100 by default, at most 1000. */
                 page_size?: number | null;
+                /** @description The `next_page_token` of the page before. */
                 page_token?: string | null;
             };
             header?: never;
@@ -5340,6 +5627,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The id of the change set. */
                 cs: string;
             };
             cookie?: never;
@@ -5365,6 +5653,7 @@ export interface operations {
                 "Idempotency-Key": string;
             };
             path: {
+                /** @description The id of the change set. */
                 cs: string;
             };
             cookie?: never;
@@ -5394,6 +5683,7 @@ export interface operations {
                 "Idempotency-Key": string;
             };
             path: {
+                /** @description The id of the change set. */
                 cs: string;
             };
             cookie?: never;
@@ -5419,13 +5709,18 @@ export interface operations {
     "holds.list": {
         parameters: {
             query?: {
+                /** @description Only the holds of this change set. */
                 change_set?: string | null;
+                /** @description Only holds in this state. */
                 state?: components["schemas"]["HoldState"] | null;
+                /** @description The items on one page: 100 by default, at most 1000. */
                 page_size?: number | null;
+                /** @description The `next_page_token` of the page before. */
                 page_token?: string | null;
             };
             header?: never;
             path: {
+                /** @description The name of the space. */
                 space: string;
             };
             cookie?: never;
@@ -5451,6 +5746,7 @@ export interface operations {
                 "Idempotency-Key": string;
             };
             path: {
+                /** @description The name of the space. */
                 space: string;
             };
             cookie?: never;
@@ -5480,7 +5776,9 @@ export interface operations {
                 "Idempotency-Key": string;
             };
             path: {
+                /** @description The name of the space. */
                 space: string;
+                /** @description The id of the hold. */
                 hold: string;
             };
             cookie?: never;
@@ -5510,7 +5808,9 @@ export interface operations {
                 "Idempotency-Key": string;
             };
             path: {
+                /** @description The name of the space. */
                 space: string;
+                /** @description The id of the hold. */
                 hold: string;
             };
             cookie?: never;
@@ -5555,6 +5855,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The name of the screen or the query. */
                 name: string;
             };
             cookie?: never;
@@ -5581,6 +5882,7 @@ export interface operations {
                 "If-Match"?: string;
             };
             path: {
+                /** @description The name of the screen or the query. */
                 name: string;
             };
             cookie?: never;
@@ -5608,6 +5910,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The name of the screen or the query. */
                 name: string;
             };
             cookie?: never;
@@ -5631,6 +5934,7 @@ export interface operations {
                 "Idempotency-Key": string;
             };
             path: {
+                /** @description The name of the screen or the query. */
                 name: string;
             };
             cookie?: never;
@@ -5656,6 +5960,7 @@ export interface operations {
     "queries.list": {
         parameters: {
             query?: {
+                /** @description Only queries of this space. */
                 space?: string | null;
             };
             header?: never;
@@ -5679,13 +5984,17 @@ export interface operations {
     "queries.get": {
         parameters: {
             query?: {
-                /** @description Default: the latest revision. */
+                /** @description The revision of the query. Default: the latest revision. */
                 revision?: number | null;
-                /** @description Default: the own query, else the team query of a readable space. */
+                /**
+                 * @description The space of the query. Default: the own query, else the team query
+                 *     of a readable space.
+                 */
                 space?: string | null;
             };
             header?: never;
             path: {
+                /** @description The name of the screen or the query. */
                 name: string;
             };
             cookie?: never;
@@ -5712,6 +6021,7 @@ export interface operations {
                 "If-Match"?: string;
             };
             path: {
+                /** @description The name of the screen or the query. */
                 name: string;
             };
             cookie?: never;
@@ -5737,10 +6047,12 @@ export interface operations {
     "queries.delete": {
         parameters: {
             query?: {
+                /** @description Only queries of this space. */
                 space?: string | null;
             };
             header?: never;
             path: {
+                /** @description The name of the screen or the query. */
                 name: string;
             };
             cookie?: never;
@@ -5762,6 +6074,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The name of the screen or the query. */
                 name: string;
             };
             cookie?: never;
@@ -5787,8 +6100,11 @@ export interface operations {
     "requests.list": {
         parameters: {
             query?: {
+                /** @description Only requests in this state. */
                 state?: components["schemas"]["RequestState"] | null;
+                /** @description The items on one page: 100 by default, at most 1000. */
                 page_size?: number | null;
+                /** @description The `next_page_token` of the page before. */
                 page_token?: string | null;
             };
             header?: never;
@@ -5843,6 +6159,7 @@ export interface operations {
                 "Idempotency-Key": string;
             };
             path: {
+                /** @description The id of the request. */
                 req: string;
             };
             cookie?: never;
@@ -5872,6 +6189,7 @@ export interface operations {
                 "Idempotency-Key"?: string;
             };
             path: {
+                /** @description The id of the request. */
                 req: string;
             };
             cookie?: never;
@@ -5899,6 +6217,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The name of the space. */
                 space: string;
             };
             cookie?: never;
@@ -5924,14 +6243,18 @@ export interface operations {
     "observations.list": {
         parameters: {
             query?: {
+                /** @description Only values of this field path. */
                 field?: string | null;
+                /** @description Only values of this source. */
                 source?: string | null;
                 /** @description RFC 3339. The values as they were at this time. */
                 as_of?: string | null;
             };
             header?: never;
             path: {
+                /** @description The name of the space. */
                 space: string;
+                /** @description The ULID of the thing. */
                 thing: string;
             };
             cookie?: never;
@@ -5953,13 +6276,18 @@ export interface operations {
     "drift.list": {
         parameters: {
             query?: {
+                /** @description Only records of this kind. */
                 kind?: string | null;
+                /** @description Only this field path. */
                 field?: string | null;
+                /** @description The items on one page: 100 by default, at most 1000. */
                 page_size?: number | null;
+                /** @description The `next_page_token` of the page before. */
                 page_token?: string | null;
             };
             header?: never;
             path: {
+                /** @description The name of the space. */
                 space: string;
             };
             cookie?: never;
@@ -5983,11 +6311,14 @@ export interface operations {
             query: {
                 /** @description A pinned team query: `name@revision`. */
                 query: string;
+                /** @description `main` (default), `branch:<id>` or `changeset:<id>`. */
                 context?: string | null;
+                /** @description RFC 3339. Works on main only. */
                 as_of?: string | null;
             };
             header?: never;
             path: {
+                /** @description The name of the space. */
                 space: string;
             };
             cookie?: never;
@@ -6011,12 +6342,16 @@ export interface operations {
             query: {
                 /** @description A pinned team query: `name@revision`. */
                 query: string;
+                /** @description `main` (default), `branch:<id>` or `changeset:<id>`. */
                 context?: string | null;
+                /** @description RFC 3339. Works on main only. */
                 as_of?: string | null;
             };
             header?: never;
             path: {
+                /** @description The name of the space. */
                 space: string;
+                /** @description The `fqdn` of the host. */
                 name: string;
             };
             cookie?: never;
@@ -6038,13 +6373,16 @@ export interface operations {
     "inventory.chef-node": {
         parameters: {
             query?: {
+                /** @description `main` (default), `branch:<id>` or `changeset:<id>`. */
                 context?: string | null;
                 /** @description True: the answer holds `secret_refs`. */
                 secret_refs?: boolean;
             };
             header?: never;
             path: {
+                /** @description The name of the space. */
                 space: string;
+                /** @description The `fqdn` of the host. */
                 name: string;
             };
             cookie?: never;
@@ -6091,6 +6429,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The name of the space. */
                 space: string;
             };
             cookie?: never;
@@ -6117,7 +6456,9 @@ export interface operations {
                 "If-Match"?: string;
             };
             path: {
+                /** @description The name of the space. */
                 space: string;
+                /** @description The name of the export target. */
                 target: string;
             };
             cookie?: never;
@@ -6145,7 +6486,9 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The name of the space. */
                 space: string;
+                /** @description The name of the export target. */
                 target: string;
             };
             cookie?: never;
@@ -6169,7 +6512,9 @@ export interface operations {
                 "Idempotency-Key": string;
             };
             path: {
+                /** @description The name of the space. */
                 space: string;
+                /** @description The name of the export target. */
                 target: string;
             };
             cookie?: never;
@@ -6191,12 +6536,16 @@ export interface operations {
     "exports.builds": {
         parameters: {
             query?: {
+                /** @description The items on one page: 100 by default, at most 1000. */
                 page_size?: number | null;
+                /** @description The `next_page_token` of the page before. */
                 page_token?: string | null;
             };
             header?: never;
             path: {
+                /** @description The name of the space. */
                 space: string;
+                /** @description The name of the export target. */
                 target: string;
             };
             cookie?: never;
@@ -6230,7 +6579,9 @@ export interface operations {
                 "If-None-Match"?: string;
             };
             path: {
+                /** @description The name of the space. */
                 space: string;
+                /** @description The name of the export target. */
                 target: string;
             };
             cookie?: never;
@@ -6263,7 +6614,9 @@ export interface operations {
                 "Idempotency-Key": string;
             };
             path: {
+                /** @description The name of the space. */
                 space: string;
+                /** @description The name of the export target. */
                 target: string;
             };
             cookie?: never;
@@ -6291,7 +6644,9 @@ export interface operations {
                 "Idempotency-Key": string;
             };
             path: {
+                /** @description The name of the space. */
                 space: string;
+                /** @description The name of the export target. */
                 target: string;
             };
             cookie?: never;
@@ -6319,7 +6674,9 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The name of the space. */
                 space: string;
+                /** @description The name of the export target. */
                 target: string;
             };
             cookie?: never;
@@ -6345,6 +6702,7 @@ export interface operations {
                 "Idempotency-Key": string;
             };
             path: {
+                /** @description The name of the space. */
                 space: string;
             };
             cookie?: never;
@@ -6374,6 +6732,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The id of the operation. */
                 op: string;
             };
             cookie?: never;
@@ -6513,6 +6872,7 @@ export interface operations {
             query?: {
                 /** @description The space. Without it, the answer holds the landscape grants. */
                 space?: string | null;
+                /** @description Only the grants of this subject. */
                 subject?: string | null;
             };
             header?: never;
@@ -6565,6 +6925,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The id of the grant. */
                 grant: string;
             };
             cookie?: never;
@@ -6663,6 +7024,7 @@ export interface operations {
                 "Idempotency-Key": string;
             };
             path: {
+                /** @description The agent id or its bare ULID. */
                 agent: string;
             };
             cookie?: never;
@@ -6738,6 +7100,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The name of the space. */
                 space: string;
             };
             cookie?: never;
@@ -6788,6 +7151,7 @@ export interface operations {
                 "Idempotency-Key": string;
             };
             path: {
+                /** @description The id of the token. */
                 token: string;
             };
             cookie?: never;
@@ -6813,6 +7177,7 @@ export interface operations {
                 "Idempotency-Key": string;
             };
             path: {
+                /** @description The subject id or its bare ULID. */
                 subject: string;
             };
             cookie?: never;
@@ -6845,14 +7210,19 @@ export interface operations {
                 reason: string;
                 /** @description Default: `audit`. */
                 table?: components["schemas"]["AuditTable"];
+                /** @description Only rows of this actor. */
                 actor?: string | null;
+                /** @description Only rows of this operation, for example `grants.create`. */
                 operation?: string | null;
+                /** @description Only rows of this space. */
                 space?: string | null;
                 /** @description Rows at or after this time. */
                 from?: string | null;
                 /** @description Rows before this time. */
                 to?: string | null;
+                /** @description The items on one page: 100 by default, at most 1000. */
                 page_size?: number | null;
+                /** @description The `next_page_token` of the page before. */
                 page_token?: string | null;
             };
             header?: never;
@@ -6926,6 +7296,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The name of the space. */
                 space: string;
             };
             cookie?: never;
@@ -6951,6 +7322,7 @@ export interface operations {
                 "Idempotency-Key"?: string;
             };
             path: {
+                /** @description The name of the space. */
                 space: string;
             };
             cookie?: never;

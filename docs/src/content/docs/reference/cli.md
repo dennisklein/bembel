@@ -23,37 +23,37 @@ The binary `bembel` holds the server, the migrations, the helpers of the operato
 | [`bembel admin`](#bembel-admin) | Jobs of the operator: bootstrap, check, restore-finish. |
 | [`bembel lint`](#bembel-lint) | Check files of other tools against Bembel rules. |
 | [`bembel import`](#bembel-import) | Import data of another tool as commands on a branch. |
-| [`bembel records`](#bembel-records) | Call the records operations. |
-| [`bembel things`](#bembel-things) | Call the things operations. |
-| [`bembel search`](#bembel-search) | Call the search operations. |
-| [`bembel findings`](#bembel-findings) | Call the findings operations. |
-| [`bembel tasks`](#bembel-tasks) | Call the tasks operations. |
-| [`bembel commands`](#bembel-commands) | Call the commands operations. |
-| [`bembel events`](#bembel-events) | Call the events operations. |
-| [`bembel words`](#bembel-words) | Call the words operations. |
-| [`bembel declarations`](#bembel-declarations) | Call the declarations operations. |
-| [`bembel branches`](#bembel-branches) | Call the branches operations. |
-| [`bembel change-sets`](#bembel-change-sets) | Call the change-sets operations. |
-| [`bembel holds`](#bembel-holds) | Call the holds operations. |
-| [`bembel screens`](#bembel-screens) | Call the screens operations. |
-| [`bembel queries`](#bembel-queries) | Call the queries operations. |
-| [`bembel requests`](#bembel-requests) | Call the requests operations. |
-| [`bembel observations`](#bembel-observations) | Call the observations operations. |
-| [`bembel drift`](#bembel-drift) | Call the drift operations. |
-| [`bembel inventory`](#bembel-inventory) | Call the inventory operations. |
-| [`bembel exports`](#bembel-exports) | Work with export targets from the command line. |
-| [`bembel imports`](#bembel-imports) | Call the imports operations. |
-| [`bembel operations`](#bembel-operations) | Call the operations operations. |
-| [`bembel openapi`](#bembel-openapi) | Call the openapi operations. |
-| [`bembel me`](#bembel-me) | Call the me operations. |
-| [`bembel teams`](#bembel-teams) | Call the teams operations. |
-| [`bembel grants`](#bembel-grants) | Call the grants operations. |
-| [`bembel services`](#bembel-services) | Call the services operations. |
-| [`bembel agents`](#bembel-agents) | Call the agents operations. |
-| [`bembel tokens`](#bembel-tokens) | Call the tokens operations. |
-| [`bembel subjects`](#bembel-subjects) | Call the subjects operations. |
-| [`bembel audit`](#bembel-audit) | Call the audit operations. |
-| [`bembel spaces`](#bembel-spaces) | Call the spaces operations. |
+| [`bembel records`](#bembel-records) | Read and query the records of a space. |
+| [`bembel things`](#bembel-things) | Find things in the registry of the landscape. |
+| [`bembel search`](#bembel-search) | Search the records of the readable spaces. |
+| [`bembel findings`](#bembel-findings) | List the rule findings of a space or a branch. |
+| [`bembel tasks`](#bembel-tasks) | List and close the tasks of a space. |
+| [`bembel commands`](#bembel-commands) | Run batches of commands on a branch. |
+| [`bembel events`](#bembel-events) | Read the change feed of a space. |
+| [`bembel words`](#bembel-words) | Read and find the words of a space. |
+| [`bembel declarations`](#bembel-declarations) | Check word declarations before you record them. |
+| [`bembel branches`](#bembel-branches) | Open, review and join branches. |
+| [`bembel change-sets`](#bembel-change-sets) | Open and stop change sets that span spaces. |
+| [`bembel holds`](#bembel-holds) | Hold spans of a pool for a change set. |
+| [`bembel screens`](#bembel-screens) | Save, read and share screens. |
+| [`bembel queries`](#bembel-queries) | Save and run team queries. |
+| [`bembel requests`](#bembel-requests) | Send requests to the engineers and track them. |
+| [`bembel observations`](#bembel-observations) | Report and read observed values. |
+| [`bembel drift`](#bembel-drift) | List the fields whose observed value differs from the intended value. |
+| [`bembel inventory`](#bembel-inventory) | Read inventory data for Ansible and for Chef or Cinc. |
+| [`bembel exports`](#bembel-exports) | Manage export targets and sync a git export into a work tree. |
+| [`bembel imports`](#bembel-imports) | Import command files into new branches. |
+| [`bembel operations`](#bembel-operations) | Read the state of long-running operations. |
+| [`bembel openapi`](#bembel-openapi) | Read the OpenAPI document of the contract. |
+| [`bembel me`](#bembel-me) | Read the actor of the call and its permissions. |
+| [`bembel teams`](#bembel-teams) | List and create teams. |
+| [`bembel grants`](#bembel-grants) | Give roles to subjects and take them back. |
+| [`bembel services`](#bembel-services) | Create service subjects for adapters, plugins and pipelines. |
+| [`bembel agents`](#bembel-agents) | Create, list and disable agents that act for a person. |
+| [`bembel tokens`](#bembel-tokens) | Create, rotate and revoke tokens. |
+| [`bembel subjects`](#bembel-subjects) | Pseudonymise persons. |
+| [`bembel audit`](#bembel-audit) | Read the audit log. |
+| [`bembel spaces`](#bembel-spaces) | List, create and change spaces. |
 
 ## Exit codes
 
@@ -262,12 +262,12 @@ bembel import ona [OPTIONS] --map <MAP>
 | `--map <MAP>` | The map file: VRFs, blocks, zones, owner team, attributes. Required. |
 | `--tables <TABLES>` | A directory with one `<table>.tsv` of `mysql --batch` for each table. |
 | `--dsn <DSN>` | The URL of the database with a read-only account. |
-| `--cfg-space <CFG_SPACE>` | Default: `cfg`. |
-| `--net-space <NET_SPACE>` | Default: `net`. |
+| `--cfg-space <CFG_SPACE>` | The space of the hosts. Default: `cfg`. |
+| `--net-space <NET_SPACE>` | The space of the network records: VRFs, VLANs, prefixes and DNS zones. Default: `net`. |
 | `--branch <BRANCH>` | The name of the import branches. Default: `import/ona-<date>`. |
 | `--out <OUT>` | Write `<space>.json` into this directory and upload nothing. |
-| `--url <URL>` | The base URL of the server. Environment: `BEMBEL_URL`. |
-| `--token <TOKEN>` | A token with `branch.write` in the spaces of the import. Environment: `BEMBEL_TOKEN`. |
+| `--url <URL>` | The base URL of the server, for example https://bembel.example.org. Environment: `BEMBEL_URL`. |
+| `--token <TOKEN>` | A `bmb_*` token with `branch.write` in the spaces of the import. Environment: `BEMBEL_TOKEN`. |
 
 ### bembel import csv
 
@@ -279,17 +279,17 @@ bembel import csv [OPTIONS] --map <MAP> <FILES>...
 
 | Flag | Meaning |
 |---|---|
-| `--map <MAP>` | Required. |
-| `--space <SPACE>` | Default: `phy`. |
+| `--map <MAP>` | The map file: one entry for each CSV file, with the kind and the columns. Required. |
+| `--space <SPACE>` | The space of the records. Default: `phy`. |
 | `--branch <BRANCH>` | The name of the import branch. Default: `import/csv-<date>`. |
 | `--out <OUT>` | Write the command file here and upload nothing. |
-| `--url <URL>` | The base URL of the server. Environment: `BEMBEL_URL`. |
-| `--token <TOKEN>` | A token with `branch.write` in the spaces of the import. Environment: `BEMBEL_TOKEN`. |
+| `--url <URL>` | The base URL of the server, for example https://bembel.example.org. Environment: `BEMBEL_URL`. |
+| `--token <TOKEN>` | A `bmb_*` token with `branch.write` in the spaces of the import. Environment: `BEMBEL_TOKEN`. |
 | `<FILES>...` | The CSV files. The file name selects the map entry. Required. |
 
 ## bembel records
 
-Call the records operations.
+Read and query the records of a space.
 
 ### bembel records get
 
@@ -305,8 +305,8 @@ Operation `records.get`: `GET /v1/spaces/{space}/records/{thing}`.
 
 | Flag | Meaning |
 |---|---|
-| `--space <SPACE>` | The space in the path. Required. |
-| `--thing <THING>` | The thing in the path. Required. |
+| `--space <SPACE>` | The name of the space. Required. |
+| `--thing <THING>` | The ULID of the thing. Required. |
 | `--context <CONTEXT>` | `main` (default), `branch:<id>` or `changeset:<id>`. |
 | `--as-of <AS_OF>` | RFC 3339. Works on main only. |
 | `--as-of-seq <NUMBER>` | The `seq` of an earlier answer. It repeats that read exactly. |
@@ -328,16 +328,16 @@ Operation `records.query`: `POST /v1/spaces/{space}/records/query`.
 
 | Flag | Meaning |
 |---|---|
-| `--space <SPACE>` | The space in the path. Required. |
+| `--space <SPACE>` | The name of the space. Required. |
 | `--of <OF>` | The kind: `team/name`, or a pin of a published kind of another space. |
 | `--where <WHERE>` | A CEL filter over `self` and `params`. |
-| `--params <JSON>` | A JSON value. |
+| `--params <JSON>` | The values of the parameters of the filter, by name. A JSON value. |
 | `--fields <VALUE>...` | Field paths and CEL expressions. Each gives a member of `fields`. Repeat the flag for each value. |
 | `--sort <VALUE>...` | Field paths. A leading `-` sorts down. The id ends each sort. Repeat the flag for each value. |
 | `--context <CONTEXT>` | `main` (default), `branch:<id>` or `changeset:<id>`. |
 | `--as-of <AS_OF>` | RFC 3339. Works on main only. |
 | `--as-of-seq <NUMBER>` | The `seq` of an earlier answer. It repeats that read exactly. |
-| `--count <VALUE>` | Values: `estimate`, `exact`. |
+| `--count <VALUE>` | Add a total to the answer: `estimate` or `exact`. Default: no total. Values: `estimate`, `exact`. |
 | `--page-size <NUMBER>` | The items on one page: 100 by default, at most 1000. |
 | `--page-token <PAGE_TOKEN>` | The `next_page_token` of the page before. |
 
@@ -355,8 +355,8 @@ Operation `records.history`: `GET /v1/spaces/{space}/records/{thing}/history`.
 
 | Flag | Meaning |
 |---|---|
-| `--space <SPACE>` | The space in the path. Required. |
-| `--thing <THING>` | The thing in the path. Required. |
+| `--space <SPACE>` | The name of the space. Required. |
+| `--thing <THING>` | The ULID of the thing. Required. |
 | `--branch <BRANCH>` | `main`, or a branch id. Default: main and the branches that the actor can read. |
 | `--page-size <NUMBER>` | The items on one page: 100 by default, at most 1000. |
 | `--page-token <PAGE_TOKEN>` | The `next_page_token` of the page before. |
@@ -377,8 +377,8 @@ Operation `records.backlinks`: `GET /v1/spaces/{space}/records/{thing}/backlinks
 
 | Flag | Meaning |
 |---|---|
-| `--space <SPACE>` | The space in the path. Required. |
-| `--thing <THING>` | The thing in the path. Required. |
+| `--space <SPACE>` | The name of the space. Required. |
+| `--thing <THING>` | The ULID of the thing. Required. |
 | `--page-size <NUMBER>` | The items on one page: 100 by default, at most 1000. |
 | `--page-token <PAGE_TOKEN>` | The `next_page_token` of the page before. |
 
@@ -398,8 +398,8 @@ Operation `records.profile-gap`: `GET /v1/spaces/{space}/records/{thing}/profile
 
 | Flag | Meaning |
 |---|---|
-| `--space <SPACE>` | The space in the path. Required. |
-| `--thing <THING>` | The thing in the path. Required. |
+| `--space <SPACE>` | The name of the space. Required. |
+| `--thing <THING>` | The ULID of the thing. Required. |
 | `--profile <PROFILE>` | `team/name` of the profile. Required. |
 | `--context <CONTEXT>` | `main` (default), `branch:<id>` or `changeset:<id>`. |
 
@@ -407,7 +407,7 @@ Operation `records.profile-gap`: `GET /v1/spaces/{space}/records/{thing}/profile
 
 ## bembel things
 
-Call the things operations.
+Find things in the registry of the landscape.
 
 ### bembel things get
 
@@ -423,7 +423,7 @@ Operation `things.get`: `GET /v1/things/{thing}`.
 
 | Flag | Meaning |
 |---|---|
-| `--thing <THING>` | The thing in the path. Required. |
+| `--thing <THING>` | The ULID of the thing. Required. |
 
 [Common flags](#common-flags): `--output`, `--url`, `--token`.
 
@@ -447,7 +447,7 @@ Operation `things.lookup`: `GET /v1/things`.
 
 ## bembel search
 
-Call the search operations.
+Search the records of the readable spaces.
 
 ### bembel search run
 
@@ -472,7 +472,7 @@ Operation `search.run`: `GET /v1/search`.
 
 ## bembel findings
 
-Call the findings operations.
+List the rule findings of a space or a branch.
 
 ### bembel findings list
 
@@ -488,7 +488,7 @@ Operation `findings.list`: `GET /v1/spaces/{space}/findings`.
 
 | Flag | Meaning |
 |---|---|
-| `--space <SPACE>` | The space in the path. Required. |
+| `--space <SPACE>` | The name of the space. Required. |
 | `--branch <BRANCH>` | `main`, or a branch id. Default `main`. A branch sees its own findings for the records that it checked, else those of main. |
 | `--level <VALUE>` | Only findings at this level. Values: `info`, `warning`, `stop`. |
 | `--thing <THING>` | Only findings of this thing. |
@@ -499,7 +499,7 @@ Operation `findings.list`: `GET /v1/spaces/{space}/findings`.
 
 ## bembel tasks
 
-Call the tasks operations.
+List and close the tasks of a space.
 
 ### bembel tasks list
 
@@ -513,7 +513,7 @@ Operation `tasks.list`: `GET /v1/spaces/{space}/tasks`.
 
 | Flag | Meaning |
 |---|---|
-| `--space <SPACE>` | The space in the path. Required. |
+| `--space <SPACE>` | The name of the space. Required. |
 | `--state <VALUE>` | Only tasks in this state. Values: `open`, `done`, `dismissed`. |
 | `--team <TEAM>` | Only tasks of the team with this handle. |
 | `--page-size <NUMBER>` | The items on one page: 100 by default, at most 1000. |
@@ -533,17 +533,17 @@ Operation `tasks.close`: `POST /v1/spaces/{space}/tasks/{task}/close`.
 
 | Flag | Meaning |
 |---|---|
-| `--space <SPACE>` | The space in the path. Required. |
-| `--task <TASK>` | The task in the path. Required. |
+| `--space <SPACE>` | The name of the space. Required. |
+| `--task <TASK>` | The id of the task. Required. |
 | `--idempotency-key <IDEMPOTENCY_KEY>` | The idempotency key: 8 to 255 characters. A retry with the same key and input gives the first answer. When it is missing, a new key is made. |
 | `--state <VALUE>` | `done` or `dismissed`. Values: `open`, `done`, `dismissed`. |
-| `--note <NOTE>` | — |
+| `--note <NOTE>` | A note on the close. |
 
 [Common flags](#common-flags): `--json`, `--file`, `--output`, `--url`, `--token`.
 
 ## bembel commands
 
-Call the commands operations.
+Run batches of commands on a branch.
 
 ### bembel commands submit
 
@@ -559,17 +559,17 @@ Operation `commands.submit`: `POST /v1/spaces/{space}/branches/{branch}/commands
 
 | Flag | Meaning |
 |---|---|
-| `--space <SPACE>` | The space in the path. Required. |
-| `--branch <BRANCH>` | The branch in the path. Required. |
+| `--space <SPACE>` | The name of the space. Required. |
+| `--branch <BRANCH>` | `main`, or a branch id. Required. |
 | `--idempotency-key <IDEMPOTENCY_KEY>` | The idempotency key: 8 to 255 characters. A retry with the same key and input gives the first answer. When it is missing, a new key is made. |
-| `--commands <VALUE>...` | One JSON value for each flag. |
+| `--commands <VALUE>...` | The commands: 1 to 500. `$n` refers to the thing that an earlier command with the index `n` (from 0) creates. One JSON value for each flag. |
 | `--dry-run [<BOOL>]` | True: run the batch and roll it back. Values: `true`, `false`. |
 
 [Common flags](#common-flags): `--json`, `--file`, `--output`, `--url`, `--token`.
 
 ## bembel events
 
-Call the events operations.
+Read the change feed of a space.
 
 ### bembel events list
 
@@ -583,7 +583,7 @@ Operation `events.list`: `GET /v1/spaces/{space}/events`.
 
 | Flag | Meaning |
 |---|---|
-| `--space <SPACE>` | The space in the path. Required. |
+| `--space <SPACE>` | The name of the space. Required. |
 | `--after <NUMBER>` | The `seq` of the last event that the client has. Default 0. |
 | `--branch <BRANCH>` | `main`, or a branch id. Default: all branches. |
 | `--types <TYPES>` | Event types, separated by commas. `record.*` names a group. |
@@ -593,7 +593,7 @@ Operation `events.list`: `GET /v1/spaces/{space}/events`.
 
 ## bembel words
 
-Call the words operations.
+Read and find the words of a space.
 
 ### bembel words list
 
@@ -609,11 +609,11 @@ Operation `words.list`: `GET /v1/spaces/{space}/words`.
 
 | Flag | Meaning |
 |---|---|
-| `--space <SPACE>` | The space in the path. Required. |
+| `--space <SPACE>` | The name of the space. Required. |
 | `--context <CONTEXT>` | Default `main`. |
-| `--type <VALUE>` | Values: `kind`, `aspect`, `list`, `rule`, `profile`, `template`. |
-| `--state <VALUE>` | Values: `draft`, `active`, `deprecated`, `retired`. |
-| `--published [<BOOL>]` | Values: `true`, `false`. |
+| `--type <VALUE>` | Only words of this type. Values: `kind`, `aspect`, `list`, `rule`, `profile`, `template`. |
+| `--state <VALUE>` | Only words in this state. Values: `draft`, `active`, `deprecated`, `retired`. |
+| `--published [<BOOL>]` | `true`: only words of the front door. `false`: only the other words. Values: `true`, `false`. |
 | `--page-size <NUMBER>` | The items on one page: 100 by default, at most 1000. |
 | `--page-token <PAGE_TOKEN>` | The `next_page_token` of the page before. |
 
@@ -633,7 +633,7 @@ Operation `words.get`: `GET /v1/spaces/{space}/words/{team}/{name}`.
 
 | Flag | Meaning |
 |---|---|
-| `--space <SPACE>` | The space in the path. Required. |
+| `--space <SPACE>` | The name of the space. Required. |
 | `--team <TEAM>` | The team part of the word name. Required. |
 | `--name <NAME>` | The name part of the word name. Required. |
 | `--release <NUMBER>` | A joined release of main. Default: the release of the context. |
@@ -655,7 +655,7 @@ Operation `words.use`: `GET /v1/spaces/{space}/words/{team}/{name}/use`.
 
 | Flag | Meaning |
 |---|---|
-| `--space <SPACE>` | The space in the path. Required. |
+| `--space <SPACE>` | The name of the space. Required. |
 | `--team <TEAM>` | The team part of the word name. Required. |
 | `--name <NAME>` | The name part of the word name. Required. |
 
@@ -675,7 +675,7 @@ Operation `words.schema`: `GET /v1/spaces/{space}/schema`.
 
 | Flag | Meaning |
 |---|---|
-| `--space <SPACE>` | The space in the path. Required. |
+| `--space <SPACE>` | The name of the space. Required. |
 | `--context <CONTEXT>` | Default `main`. |
 | `--if-none-match <IF_NONE_MATCH>` | The ETag that the client has. |
 
@@ -704,7 +704,7 @@ Operation `words.search`: `POST /v1/words/search`.
 
 ## bembel declarations
 
-Call the declarations operations.
+Check word declarations before you record them.
 
 ### bembel declarations check
 
@@ -721,14 +721,14 @@ Operation `declarations.check`: `POST /v1/declarations/check`.
 | Flag | Meaning |
 |---|---|
 | `--space <SPACE>` | The space whose words the declaration sees. |
-| `--declaration <JSON>` | A word declaration. (JSON). |
+| `--declaration <JSON>` | A word declaration. A JSON value. |
 | `--context <CONTEXT>` | Default `main`. |
 
 [Common flags](#common-flags): `--json`, `--file`, `--output`, `--url`, `--token`.
 
 ## bembel branches
 
-Call the branches operations.
+Open, review and join branches.
 
 ### bembel branches create
 
@@ -744,7 +744,7 @@ Operation `branches.create`: `POST /v1/spaces/{space}/branches`.
 
 | Flag | Meaning |
 |---|---|
-| `--space <SPACE>` | The space in the path. Required. |
+| `--space <SPACE>` | The name of the space. Required. |
 | `--idempotency-key <IDEMPOTENCY_KEY>` | The idempotency key: 8 to 255 characters. A retry with the same key and input gives the first answer. When it is missing, a new key is made. |
 | `--name <NAME>` | `^[a-z0-9][a-z0-9._/-]{0,63}$`, unique in the space. |
 | `--visibility <VALUE>` | Default `space`. Values: `space`, `private`. |
@@ -764,8 +764,8 @@ Operation `branches.list`: `GET /v1/spaces/{space}/branches`.
 
 | Flag | Meaning |
 |---|---|
-| `--space <SPACE>` | The space in the path. Required. |
-| `--state <VALUE>` | Values: `open`, `review`, `approved`, `joined`, `closed`. |
+| `--space <SPACE>` | The name of the space. Required. |
+| `--state <VALUE>` | Only branches in this state. Values: `open`, `review`, `approved`, `joined`, `closed`. |
 | `--author <VALUE>` | `me`: only the branches of the actor. Values: `me`. |
 | `--page-size <NUMBER>` | The items on one page: 100 by default, at most 1000. |
 | `--page-token <PAGE_TOKEN>` | The `next_page_token` of the page before. |
@@ -784,8 +784,8 @@ Operation `branches.get`: `GET /v1/spaces/{space}/branches/{branch}`.
 
 | Flag | Meaning |
 |---|---|
-| `--space <SPACE>` | The space in the path. Required. |
-| `--branch <BRANCH>` | The branch in the path. Required. |
+| `--space <SPACE>` | The name of the space. Required. |
+| `--branch <BRANCH>` | `main`, or a branch id. Required. |
 
 [Common flags](#common-flags): `--output`, `--url`, `--token`.
 
@@ -803,8 +803,8 @@ Operation `branches.diff`: `GET /v1/spaces/{space}/branches/{branch}/diff`.
 
 | Flag | Meaning |
 |---|---|
-| `--space <SPACE>` | The space in the path. Required. |
-| `--branch <BRANCH>` | The branch in the path. Required. |
+| `--space <SPACE>` | The name of the space. Required. |
+| `--branch <BRANCH>` | `main`, or a branch id. Required. |
 | `--page-size <NUMBER>` | The items on one page: 100 by default, at most 1000. |
 | `--page-token <PAGE_TOKEN>` | The `next_page_token` of the page before. |
 
@@ -824,8 +824,8 @@ Operation `branches.evidence-add`: `POST /v1/spaces/{space}/branches/{branch}/ev
 
 | Flag | Meaning |
 |---|---|
-| `--space <SPACE>` | The space in the path. Required. |
-| `--branch <BRANCH>` | The branch in the path. Required. |
+| `--space <SPACE>` | The name of the space. Required. |
+| `--branch <BRANCH>` | `main`, or a branch id. Required. |
 | `--idempotency-key <IDEMPOTENCY_KEY>` | The idempotency key: 8 to 255 characters. A retry with the same key and input gives the first answer. When it is missing, a new key is made. |
 
 [Common flags](#common-flags): `--json`, `--file`, `--output`, `--url`, `--token`.
@@ -842,8 +842,8 @@ Operation `branches.evidence-list`: `GET /v1/spaces/{space}/branches/{branch}/ev
 
 | Flag | Meaning |
 |---|---|
-| `--space <SPACE>` | The space in the path. Required. |
-| `--branch <BRANCH>` | The branch in the path. Required. |
+| `--space <SPACE>` | The name of the space. Required. |
+| `--branch <BRANCH>` | `main`, or a branch id. Required. |
 | `--page-size <NUMBER>` | The items on one page: 100 by default, at most 1000. |
 | `--page-token <PAGE_TOKEN>` | The `next_page_token` of the page before. |
 
@@ -863,8 +863,8 @@ Operation `branches.forecast`: `POST /v1/spaces/{space}/branches/{branch}/foreca
 
 | Flag | Meaning |
 |---|---|
-| `--space <SPACE>` | The space in the path. Required. |
-| `--branch <BRANCH>` | The branch in the path. Required. |
+| `--space <SPACE>` | The name of the space. Required. |
+| `--branch <BRANCH>` | `main`, or a branch id. Required. |
 
 [Common flags](#common-flags): `--output`, `--url`, `--token`.
 
@@ -882,10 +882,10 @@ Operation `branches.request-review`: `POST /v1/spaces/{space}/branches/{branch}/
 
 | Flag | Meaning |
 |---|---|
-| `--space <SPACE>` | The space in the path. Required. |
-| `--branch <BRANCH>` | The branch in the path. Required. |
+| `--space <SPACE>` | The name of the space. Required. |
+| `--branch <BRANCH>` | `main`, or a branch id. Required. |
 | `--idempotency-key <IDEMPOTENCY_KEY>` | The idempotency key: 8 to 255 characters. A retry with the same key and input gives the first answer. When it is missing, a new key is made. |
-| `--note <NOTE>` | — |
+| `--note <NOTE>` | A note for the reviewers. |
 
 [Common flags](#common-flags): `--json`, `--file`, `--output`, `--url`, `--token`.
 
@@ -903,10 +903,10 @@ Operation `branches.close`: `POST /v1/spaces/{space}/branches/{branch}/close`.
 
 | Flag | Meaning |
 |---|---|
-| `--space <SPACE>` | The space in the path. Required. |
-| `--branch <BRANCH>` | The branch in the path. Required. |
+| `--space <SPACE>` | The name of the space. Required. |
+| `--branch <BRANCH>` | `main`, or a branch id. Required. |
 | `--idempotency-key <IDEMPOTENCY_KEY>` | The idempotency key: 8 to 255 characters. A retry with the same key and input gives the first answer. When it is missing, a new key is made. |
-| `--reason <REASON>` | — |
+| `--reason <REASON>` | The reason for the close, the reject or the stop. |
 
 [Common flags](#common-flags): `--json`, `--file`, `--output`, `--url`, `--token`.
 
@@ -924,12 +924,12 @@ Operation `branches.approve`: `POST /v1/spaces/{space}/branches/{branch}/approve
 
 | Flag | Meaning |
 |---|---|
-| `--space <SPACE>` | The space in the path. Required. |
-| `--branch <BRANCH>` | The branch in the path. Required. |
+| `--space <SPACE>` | The name of the space. Required. |
+| `--branch <BRANCH>` | `main`, or a branch id. Required. |
 | `--idempotency-key <IDEMPOTENCY_KEY>` | The idempotency key: 8 to 255 characters. A retry with the same key and input gives the first answer. When it is missing, a new key is made. |
 | `--forecast-hash <FORECAST_HASH>` | The hash of the forecast that the approval binds to. |
 | `--accept <VALUE>...` | The new warnings of the forecast that the approver accepts. Each new warning must be in the list. One JSON value for each flag. |
-| `--note <NOTE>` | — |
+| `--note <NOTE>` | A note of the approver. |
 
 [Common flags](#common-flags): `--json`, `--file`, `--output`, `--url`, `--token`.
 
@@ -945,10 +945,10 @@ Operation `branches.reject`: `POST /v1/spaces/{space}/branches/{branch}/reject`.
 
 | Flag | Meaning |
 |---|---|
-| `--space <SPACE>` | The space in the path. Required. |
-| `--branch <BRANCH>` | The branch in the path. Required. |
+| `--space <SPACE>` | The name of the space. Required. |
+| `--branch <BRANCH>` | `main`, or a branch id. Required. |
 | `--idempotency-key <IDEMPOTENCY_KEY>` | The idempotency key: 8 to 255 characters. A retry with the same key and input gives the first answer. When it is missing, a new key is made. |
-| `--reason <REASON>` | — |
+| `--reason <REASON>` | The reason for the close, the reject or the stop. |
 
 [Common flags](#common-flags): `--json`, `--file`, `--output`, `--url`, `--token`.
 
@@ -966,8 +966,8 @@ Operation `branches.join`: `POST /v1/spaces/{space}/branches/{branch}/join`.
 
 | Flag | Meaning |
 |---|---|
-| `--space <SPACE>` | The space in the path. Required. |
-| `--branch <BRANCH>` | The branch in the path. Required. |
+| `--space <SPACE>` | The name of the space. Required. |
+| `--branch <BRANCH>` | `main`, or a branch id. Required. |
 | `--idempotency-key <IDEMPOTENCY_KEY>` | The idempotency key: 8 to 255 characters. A retry with the same key and input gives the first answer. When it is missing, a new key is made. |
 | `--forecast-hash <FORECAST_HASH>` | The approved hash. Under the policy `owner` on a branch without an approval: the hash of the forecast to approve and join. |
 
@@ -975,7 +975,7 @@ Operation `branches.join`: `POST /v1/spaces/{space}/branches/{branch}/join`.
 
 ## bembel change-sets
 
-Call the change-sets operations.
+Open and stop change sets that span spaces.
 
 ### bembel change-sets create
 
@@ -992,7 +992,7 @@ Operation `change-sets.create`: `POST /v1/change-sets`.
 | Flag | Meaning |
 |---|---|
 | `--idempotency-key <IDEMPOTENCY_KEY>` | The idempotency key: 8 to 255 characters. A retry with the same key and input gives the first answer. When it is missing, a new key is made. |
-| `--title <TITLE>` | — |
+| `--title <TITLE>` | A short title of the change set. |
 | `--external-ref <EXTERNAL_REF>` | A link, for example to the issue that opened the change set. |
 | `--spaces <VALUE>...` | The spaces that get a new branch. Repeat the flag for each value. |
 | `--branches <VALUE>...` | Open branches that join the set. At most one branch per space. Repeat the flag for each value. |
@@ -1011,7 +1011,7 @@ Operation `change-sets.list`: `GET /v1/change-sets`.
 
 | Flag | Meaning |
 |---|---|
-| `--state <VALUE>` | Values: `open`, `joining`, `joined`, `stopped`. |
+| `--state <VALUE>` | Only change sets in this state. Values: `open`, `joining`, `joined`, `stopped`. |
 | `--page-size <NUMBER>` | The items on one page: 100 by default, at most 1000. |
 | `--page-token <PAGE_TOKEN>` | The `next_page_token` of the page before. |
 
@@ -1031,7 +1031,7 @@ Operation `change-sets.get`: `GET /v1/change-sets/{cs}`.
 
 | Flag | Meaning |
 |---|---|
-| `--cs <CS>` | The cs in the path. Required. |
+| `--cs <CS>` | The id of the change set. Required. |
 
 [Common flags](#common-flags): `--output`, `--url`, `--token`.
 
@@ -1047,9 +1047,9 @@ Operation `change-sets.add-space`: `POST /v1/change-sets/{cs}/branches`.
 
 | Flag | Meaning |
 |---|---|
-| `--cs <CS>` | The cs in the path. Required. |
+| `--cs <CS>` | The id of the change set. Required. |
 | `--idempotency-key <IDEMPOTENCY_KEY>` | The idempotency key: 8 to 255 characters. A retry with the same key and input gives the first answer. When it is missing, a new key is made. |
-| `--space <SPACE>` | — |
+| `--space <SPACE>` | The space that gets a new branch in the change set. |
 
 [Common flags](#common-flags): `--json`, `--file`, `--output`, `--url`, `--token`.
 
@@ -1067,15 +1067,15 @@ Operation `change-sets.stop`: `POST /v1/change-sets/{cs}/stop`.
 
 | Flag | Meaning |
 |---|---|
-| `--cs <CS>` | The cs in the path. Required. |
+| `--cs <CS>` | The id of the change set. Required. |
 | `--idempotency-key <IDEMPOTENCY_KEY>` | The idempotency key: 8 to 255 characters. A retry with the same key and input gives the first answer. When it is missing, a new key is made. |
-| `--reason <REASON>` | — |
+| `--reason <REASON>` | The reason for the close, the reject or the stop. |
 
 [Common flags](#common-flags): `--json`, `--file`, `--output`, `--url`, `--token`.
 
 ## bembel holds
 
-Call the holds operations.
+Hold spans of a pool for a change set.
 
 ### bembel holds create
 
@@ -1091,12 +1091,12 @@ Operation `holds.create`: `POST /v1/spaces/{space}/holds`.
 
 | Flag | Meaning |
 |---|---|
-| `--space <SPACE>` | The space in the path. Required. |
+| `--space <SPACE>` | The name of the space. Required. |
 | `--idempotency-key <IDEMPOTENCY_KEY>` | The idempotency key: 8 to 255 characters. A retry with the same key and input gives the first answer. When it is missing, a new key is made. |
 | `--pool <POOL>` | `thing#name` of the pool. The thing is a thing id. |
-| `--size <JSON>` | A JSON value. |
-| `--span <JSON>` | The exact span, in the form of the pool. (JSON). |
-| `--change-set <CHANGE_SET>` | — |
+| `--size <JSON>` | The size of the span: a count, or a pack form such as `"/26"`. Give `size` or `span`. A JSON value. |
+| `--span <JSON>` | The exact span, in the form of the pool. A JSON value. |
+| `--change-set <CHANGE_SET>` | The change set that the hold is for. |
 | `--expires-at <EXPIRES_AT>` | Default: now plus 14 days. At most now plus 90 days. |
 
 [Common flags](#common-flags): `--json`, `--file`, `--output`, `--url`, `--token`.
@@ -1113,9 +1113,9 @@ Operation `holds.list`: `GET /v1/spaces/{space}/holds`.
 
 | Flag | Meaning |
 |---|---|
-| `--space <SPACE>` | The space in the path. Required. |
-| `--change-set <CHANGE_SET>` | — |
-| `--state <VALUE>` | Values: `active`, `converted`, `released`, `expired`. |
+| `--space <SPACE>` | The name of the space. Required. |
+| `--change-set <CHANGE_SET>` | Only the holds of this change set. |
+| `--state <VALUE>` | Only holds in this state. Values: `active`, `converted`, `released`, `expired`. |
 | `--page-size <NUMBER>` | The items on one page: 100 by default, at most 1000. |
 | `--page-token <PAGE_TOKEN>` | The `next_page_token` of the page before. |
 
@@ -1133,8 +1133,8 @@ Operation `holds.extend`: `POST /v1/spaces/{space}/holds/{hold}/extend`.
 
 | Flag | Meaning |
 |---|---|
-| `--space <SPACE>` | The space in the path. Required. |
-| `--hold <HOLD>` | The hold in the path. Required. |
+| `--space <SPACE>` | The name of the space. Required. |
+| `--hold <HOLD>` | The id of the hold. Required. |
 | `--idempotency-key <IDEMPOTENCY_KEY>` | The idempotency key: 8 to 255 characters. A retry with the same key and input gives the first answer. When it is missing, a new key is made. |
 | `--expires-at <EXPIRES_AT>` | At most now plus 90 days. |
 
@@ -1152,15 +1152,15 @@ Operation `holds.release`: `POST /v1/spaces/{space}/holds/{hold}/release`.
 
 | Flag | Meaning |
 |---|---|
-| `--space <SPACE>` | The space in the path. Required. |
-| `--hold <HOLD>` | The hold in the path. Required. |
+| `--space <SPACE>` | The name of the space. Required. |
+| `--hold <HOLD>` | The id of the hold. Required. |
 | `--idempotency-key <IDEMPOTENCY_KEY>` | The idempotency key: 8 to 255 characters. A retry with the same key and input gives the first answer. When it is missing, a new key is made. |
 
 [Common flags](#common-flags): `--output`, `--url`, `--token`.
 
 ## bembel screens
 
-Call the screens operations.
+Save, read and share screens.
 
 ### bembel screens list
 
@@ -1186,7 +1186,7 @@ Operation `screens.get`: `GET /v1/screens/{name}`.
 
 | Flag | Meaning |
 |---|---|
-| `--name <NAME>` | The name in the path. Required. |
+| `--name <NAME>` | The name of the screen or the query. Required. |
 
 [Common flags](#common-flags): `--output`, `--url`, `--token`.
 
@@ -1204,19 +1204,19 @@ Operation `screens.put`: `PUT /v1/screens/{name}`.
 
 | Flag | Meaning |
 |---|---|
-| `--name <NAME>` | The name in the path. Required. |
+| `--name <NAME>` | The name of the screen or the query. Required. |
 | `--idempotency-key <IDEMPOTENCY_KEY>` | The idempotency key: 8 to 255 characters. A retry with the same key and input gives the first answer. When it is missing, a new key is made. |
 | `--if-match <IF_MATCH>` | The ETag that the declaration must have. |
 | `--screen <SCREEN>` | The name. It equals the name in the path. |
-| `--title <TITLE>` | — |
-| `--reach <VALUE>` | Who sees a screen or a saved query. Values: `me`, `team`. |
+| `--title <TITLE>` | The title of the screen. |
+| `--reach <VALUE>` | Who sees the screen: `me` (default) or `team`. Values: `me`, `team`. |
 | `--from <FROM>` | The screen that this one copies. |
 | `--context <CONTEXT>` | The default context. |
-| `--params <JSON>` | A JSON value. |
-| `--layout <JSON>` | The outer tree of splits and tabs. (JSON). |
-| `--panels <VALUE>...` | One JSON value for each flag. |
-| `--links <VALUE>...` | One JSON value for each flag. |
-| `--print <JSON>` | A JSON value. |
+| `--params <JSON>` | The parameters of the screen, by name. A JSON value. |
+| `--layout <JSON>` | The outer tree of splits and tabs. A JSON value. |
+| `--panels <VALUE>...` | The panels of the screen. One JSON value for each flag. |
+| `--links <VALUE>...` | The links from the selection of a panel to a parameter or a panel. One JSON value for each flag. |
+| `--print <JSON>` | The print settings: paper size, orientation and page breaks. A JSON value. |
 
 [Common flags](#common-flags): `--json`, `--file`, `--output`, `--url`, `--token`.
 
@@ -1232,7 +1232,7 @@ Operation `screens.delete`: `DELETE /v1/screens/{name}`.
 
 | Flag | Meaning |
 |---|---|
-| `--name <NAME>` | The name in the path. Required. |
+| `--name <NAME>` | The name of the screen or the query. Required. |
 
 [Common flags](#common-flags): `--output`, `--url`, `--token`.
 
@@ -1248,7 +1248,7 @@ Operation `screens.share`: `POST /v1/screens/{name}/share`.
 
 | Flag | Meaning |
 |---|---|
-| `--name <NAME>` | The name in the path. Required. |
+| `--name <NAME>` | The name of the screen or the query. Required. |
 | `--idempotency-key <IDEMPOTENCY_KEY>` | The idempotency key: 8 to 255 characters. A retry with the same key and input gives the first answer. When it is missing, a new key is made. |
 | `--team <TEAM>` | The handle of the team. |
 
@@ -1256,7 +1256,7 @@ Operation `screens.share`: `POST /v1/screens/{name}/share`.
 
 ## bembel queries
 
-Call the queries operations.
+Save and run team queries.
 
 ### bembel queries list
 
@@ -1270,7 +1270,7 @@ Operation `queries.list`: `GET /v1/queries`.
 
 | Flag | Meaning |
 |---|---|
-| `--space <SPACE>` | — |
+| `--space <SPACE>` | Only queries of this space. |
 
 [Common flags](#common-flags): `--output`, `--url`, `--token`.
 
@@ -1286,9 +1286,9 @@ Operation `queries.get`: `GET /v1/queries/{name}`.
 
 | Flag | Meaning |
 |---|---|
-| `--name <NAME>` | The name in the path. Required. |
-| `--revision <NUMBER>` | Default: the latest revision. |
-| `--space <SPACE>` | Default: the own query, else the team query of a readable space. |
+| `--name <NAME>` | The name of the screen or the query. Required. |
+| `--revision <NUMBER>` | The revision of the query. Default: the latest revision. |
+| `--space <SPACE>` | The space of the query. Default: the own query, else the team query of a readable space. |
 
 [Common flags](#common-flags): `--output`, `--url`, `--token`.
 
@@ -1306,19 +1306,19 @@ Operation `queries.put`: `PUT /v1/queries/{name}`.
 
 | Flag | Meaning |
 |---|---|
-| `--name <NAME>` | The name in the path. Required. |
+| `--name <NAME>` | The name of the screen or the query. Required. |
 | `--idempotency-key <IDEMPOTENCY_KEY>` | The idempotency key: 8 to 255 characters. A retry with the same key and input gives the first answer. When it is missing, a new key is made. |
 | `--if-match <IF_MATCH>` | The ETag that the declaration must have. |
 | `--query <QUERY>` | The name. It equals the name in the path. |
-| `--reach <VALUE>` | Who sees a screen or a saved query. Values: `me`, `team`. |
+| `--reach <VALUE>` | Who sees the query: `me` (default) or `team`. Values: `me`, `team`. |
 | `--team <TEAM>` | The handle of the owner team, for `reach: team`. |
 | `--space <SPACE>` | The space of the query. Default: the space of a pinned `of`. |
-| `--of <OF>` | — |
-| `--where <WHERE>` | — |
-| `--params <JSON>` | A JSON value. |
-| `--fields <VALUE>...` | Repeat the flag for each value. |
-| `--vars <JSON>` | `bembel_<name>` to a field path or a CEL expression. (JSON). |
-| `--sort <VALUE>...` | Repeat the flag for each value. |
+| `--of <OF>` | The kind: `team/name`, or a pin of a published kind of another space. |
+| `--where <WHERE>` | A CEL filter over `self` and `params`. |
+| `--params <JSON>` | The parameters of the query, by name. A JSON value. |
+| `--fields <VALUE>...` | Field paths and CEL expressions. Each gives a member of `fields`. Repeat the flag for each value. |
+| `--vars <JSON>` | `bembel_<name>` to a field path or a CEL expression. A JSON value. |
+| `--sort <VALUE>...` | Field paths. A leading `-` sorts down. The id ends each sort. Repeat the flag for each value. |
 
 [Common flags](#common-flags): `--json`, `--file`, `--output`, `--url`, `--token`.
 
@@ -1334,8 +1334,8 @@ Operation `queries.delete`: `DELETE /v1/queries/{name}`.
 
 | Flag | Meaning |
 |---|---|
-| `--name <NAME>` | The name in the path. Required. |
-| `--space <SPACE>` | — |
+| `--name <NAME>` | The name of the screen or the query. Required. |
+| `--space <SPACE>` | Only queries of this space. |
 
 [Common flags](#common-flags): `--output`, `--url`, `--token`.
 
@@ -1351,14 +1351,14 @@ Operation `queries.run`: `POST /v1/queries/{name}/run`.
 
 | Flag | Meaning |
 |---|---|
-| `--name <NAME>` | The name in the path. Required. |
-| `--revision <NUMBER>` | — |
-| `--space <SPACE>` | — |
+| `--name <NAME>` | The name of the screen or the query. Required. |
+| `--revision <NUMBER>` | The revision of the query. Default: the latest revision. |
+| `--space <SPACE>` | The space of the query. Default: the own query, else the team query of a readable space. |
 | `--context <CONTEXT>` | `main` (default), `branch:<id>` or `changeset:<id>`. |
 | `--as-of <AS_OF>` | RFC 3339. Works on main only. |
 | `--as-of-seq <NUMBER>` | The `seq` of an earlier answer. It repeats that read exactly. |
-| `--params <JSON>` | A JSON value. |
-| `--count <VALUE>` | Values: `estimate`, `exact`. |
+| `--params <JSON>` | The values of the parameters of the query, by name. A JSON value. |
+| `--count <VALUE>` | Add a total to the answer: `estimate` or `exact`. Default: no total. Values: `estimate`, `exact`. |
 | `--page-size <NUMBER>` | The items on one page: 100 by default, at most 1000. |
 | `--page-token <PAGE_TOKEN>` | The `next_page_token` of the page before. |
 
@@ -1366,7 +1366,7 @@ Operation `queries.run`: `POST /v1/queries/{name}/run`.
 
 ## bembel requests
 
-Call the requests operations.
+Send requests to the engineers and track them.
 
 ### bembel requests create
 
@@ -1381,7 +1381,7 @@ Operation `requests.create`: `POST /v1/requests`.
 | Flag | Meaning |
 |---|---|
 | `--idempotency-key <IDEMPOTENCY_KEY>` | The idempotency key: 8 to 255 characters. A retry with the same key and input gives the first answer. When it is missing, a new key is made. |
-| `--title <TITLE>` | — |
+| `--title <TITLE>` | A short title of the request. |
 | `--wish <WISH>` | What the author wants. |
 | `--case <CASE>` | Why: the case for the change. |
 
@@ -1399,7 +1399,7 @@ Operation `requests.list`: `GET /v1/requests`.
 
 | Flag | Meaning |
 |---|---|
-| `--state <VALUE>` | Values: `open`, `accepted`, `done`, `declined`. |
+| `--state <VALUE>` | Only requests in this state. Values: `open`, `accepted`, `done`, `declined`. |
 | `--page-size <NUMBER>` | The items on one page: 100 by default, at most 1000. |
 | `--page-token <PAGE_TOKEN>` | The `next_page_token` of the page before. |
 
@@ -1417,9 +1417,9 @@ Operation `requests.vote`: `POST /v1/requests/{req}/vote`.
 
 | Flag | Meaning |
 |---|---|
-| `--req <REQ>` | The req in the path. Required. |
+| `--req <REQ>` | The id of the request. Required. |
 | `--idempotency-key <IDEMPOTENCY_KEY>` | The idempotency key: 8 to 255 characters. A retry with the same key and input gives the first answer. When it is missing, a new key is made. |
-| `--note <NOTE>` | — |
+| `--note <NOTE>` | A note with the vote. |
 
 [Common flags](#common-flags): `--json`, `--file`, `--output`, `--url`, `--token`.
 
@@ -1435,16 +1435,16 @@ Operation `requests.update`: `PATCH /v1/requests/{req}`.
 
 | Flag | Meaning |
 |---|---|
-| `--req <REQ>` | The req in the path. Required. |
+| `--req <REQ>` | The id of the request. Required. |
 | `--idempotency-key <IDEMPOTENCY_KEY>` | The idempotency key: 8 to 255 characters. A retry with the same key and input gives the first answer. When it is missing, a new key is made. |
-| `--state <VALUE>` | Values: `open`, `accepted`, `done`, `declined`. |
-| `--note <NOTE>` | — |
+| `--state <VALUE>` | The new state. Values: `open`, `accepted`, `done`, `declined`. |
+| `--note <NOTE>` | The new note. The author reads it. |
 
 [Common flags](#common-flags): `--json`, `--file`, `--output`, `--url`, `--token`.
 
 ## bembel observations
 
-Call the observations operations.
+Report and read observed values.
 
 ### bembel observations post
 
@@ -1460,9 +1460,9 @@ Operation `observations.post`: `POST /v1/spaces/{space}/observations`.
 
 | Flag | Meaning |
 |---|---|
-| `--space <SPACE>` | The space in the path. Required. |
-| `--source <SOURCE>` | — |
-| `--items <VALUE>...` | One JSON value for each flag. |
+| `--space <SPACE>` | The name of the space. Required. |
+| `--source <SOURCE>` | The source of the values, for example `ansible`. A service may report only the `sources` of its declaration. |
+| `--items <VALUE>...` | The observed values. Each names a thing, a field, a value and its `as_of`. One JSON value for each flag. |
 
 [Common flags](#common-flags): `--json`, `--file`, `--output`, `--url`, `--token`.
 
@@ -1480,17 +1480,17 @@ Operation `observations.list`: `GET /v1/spaces/{space}/records/{thing}/observati
 
 | Flag | Meaning |
 |---|---|
-| `--space <SPACE>` | The space in the path. Required. |
-| `--thing <THING>` | The thing in the path. Required. |
-| `--field <FIELD>` | — |
-| `--source <SOURCE>` | — |
+| `--space <SPACE>` | The name of the space. Required. |
+| `--thing <THING>` | The ULID of the thing. Required. |
+| `--field <FIELD>` | Only values of this field path. |
+| `--source <SOURCE>` | Only values of this source. |
 | `--as-of <AS_OF>` | RFC 3339. The values as they were at this time. |
 
 [Common flags](#common-flags): `--output`, `--url`, `--token`.
 
 ## bembel drift
 
-Call the drift operations.
+List the fields whose observed value differs from the intended value.
 
 ### bembel drift list
 
@@ -1504,9 +1504,9 @@ Operation `drift.list`: `GET /v1/spaces/{space}/drift`.
 
 | Flag | Meaning |
 |---|---|
-| `--space <SPACE>` | The space in the path. Required. |
-| `--kind <KIND>` | — |
-| `--field <FIELD>` | — |
+| `--space <SPACE>` | The name of the space. Required. |
+| `--kind <KIND>` | Only records of this kind. |
+| `--field <FIELD>` | Only this field path. |
 | `--page-size <NUMBER>` | The items on one page: 100 by default, at most 1000. |
 | `--page-token <PAGE_TOKEN>` | The `next_page_token` of the page before. |
 
@@ -1514,7 +1514,7 @@ Operation `drift.list`: `GET /v1/spaces/{space}/drift`.
 
 ## bembel inventory
 
-Call the inventory operations.
+Read inventory data for Ansible and for Chef or Cinc.
 
 ### bembel inventory ansible
 
@@ -1530,10 +1530,10 @@ Operation `inventory.ansible`: `GET /v1/spaces/{space}/inventory/ansible`.
 
 | Flag | Meaning |
 |---|---|
-| `--space <SPACE>` | The space in the path. Required. |
+| `--space <SPACE>` | The name of the space. Required. |
 | `--query <QUERY>` | A pinned team query: `name@revision`. Required. |
-| `--context <CONTEXT>` | — |
-| `--as-of <AS_OF>` | — |
+| `--context <CONTEXT>` | `main` (default), `branch:<id>` or `changeset:<id>`. |
+| `--as-of <AS_OF>` | RFC 3339. Works on main only. |
 
 [Common flags](#common-flags): `--output`, `--url`, `--token`.
 
@@ -1549,11 +1549,11 @@ Operation `inventory.ansible-host`: `GET /v1/spaces/{space}/inventory/ansible/ho
 
 | Flag | Meaning |
 |---|---|
-| `--space <SPACE>` | The space in the path. Required. |
-| `--name <NAME>` | The name in the path. Required. |
+| `--space <SPACE>` | The name of the space. Required. |
+| `--name <NAME>` | The `fqdn` of the host. Required. |
 | `--query <QUERY>` | A pinned team query: `name@revision`. Required. |
-| `--context <CONTEXT>` | — |
-| `--as-of <AS_OF>` | — |
+| `--context <CONTEXT>` | `main` (default), `branch:<id>` or `changeset:<id>`. |
+| `--as-of <AS_OF>` | RFC 3339. Works on main only. |
 
 [Common flags](#common-flags): `--output`, `--url`, `--token`.
 
@@ -1571,16 +1571,16 @@ Operation `inventory.chef-node`: `GET /v1/spaces/{space}/inventory/chef/nodes/{n
 
 | Flag | Meaning |
 |---|---|
-| `--space <SPACE>` | The space in the path. Required. |
-| `--name <NAME>` | The name in the path. Required. |
-| `--context <CONTEXT>` | — |
+| `--space <SPACE>` | The name of the space. Required. |
+| `--name <NAME>` | The `fqdn` of the host. Required. |
+| `--context <CONTEXT>` | `main` (default), `branch:<id>` or `changeset:<id>`. |
 | `--secret-refs [<BOOL>]` | True: the answer holds `secret_refs`. Values: `true`, `false`. |
 
 [Common flags](#common-flags): `--output`, `--url`, `--token`.
 
 ## bembel exports
 
-Work with export targets from the command line.
+Manage export targets and sync a git export into a work tree.
 
 ### bembel exports sync
 
@@ -1592,13 +1592,13 @@ bembel exports sync [OPTIONS] --space <SPACE> --into <INTO> --trusted-key <TRUST
 
 | Flag | Meaning |
 |---|---|
-| `<TARGET>` | The export target. Required. |
-| `--space <SPACE>` | Required. |
+| `<TARGET>` | The name of the export target. Its kind must be `git`. Required. |
+| `--space <SPACE>` | The space of the export target. Required. |
 | `--into <INTO>` | The work tree. The files go below the root of the target. Required. |
-| `--trusted-key <TRUSTED_KEYS>...` | A trusted key `<key id>=<public key>`: base64 of the 32 bytes, or a PEM file. At most two during a key rotation. Required. Environment: `BEMBEL_EXPORT_KEYS`. |
+| `--trusted-key <TRUSTED_KEYS>...` | A trusted key `<key id>=<public key>`. The key is base64 of the 32 bytes, a PEM text or the path of a PEM file. Repeat the flag or separate the keys with commas: at most two, for a key rotation. Required. Environment: `BEMBEL_EXPORT_KEYS`. |
 | `--state <STATE>` | The file of the last synced build. Default: `<into>/.bembel-export-<target>.json`. |
-| `--url <URL>` | The base URL of the server. Environment: `BEMBEL_URL`. |
-| `--token <TOKEN>` | A token with `branch.write` in the spaces of the import. Environment: `BEMBEL_TOKEN`. |
+| `--url <URL>` | The base URL of the server, for example https://bembel.example.org. Environment: `BEMBEL_URL`. |
+| `--token <TOKEN>` | A `bmb_*` token with `export.pull` on the target, for example a service token with the role `puller`. Environment: `BEMBEL_TOKEN`. |
 
 ### bembel exports list
 
@@ -1612,7 +1612,7 @@ Operation `exports.list`: `GET /v1/spaces/{space}/exports`.
 
 | Flag | Meaning |
 |---|---|
-| `--space <SPACE>` | The space in the path. Required. |
+| `--space <SPACE>` | The name of the space. Required. |
 
 [Common flags](#common-flags): `--output`, `--url`, `--token`.
 
@@ -1630,12 +1630,12 @@ Operation `exports.put`: `PUT /v1/spaces/{space}/exports/{target}`.
 
 | Flag | Meaning |
 |---|---|
-| `--space <SPACE>` | The space in the path. Required. |
-| `--target <TARGET>` | The target in the path. Required. |
+| `--space <SPACE>` | The name of the space. Required. |
+| `--target <TARGET>` | The name of the export target. Required. |
 | `--idempotency-key <IDEMPOTENCY_KEY>` | The idempotency key: 8 to 255 characters. A retry with the same key and input gives the first answer. When it is missing, a new key is made. |
 | `--if-match <IF_MATCH>` | The ETag that the declaration must have. |
 | `--export <EXPORT>` | The target name. When given, it equals the name in the path. |
-| `--kind <VALUE>` | The kind of an export target. Values: `bind`, `kea-dhcp4`, `kea-dhcp6`, `git`. |
+| `--kind <VALUE>` | The kind of the target. It sets the files of the bundle. Values: `bind`, `kea-dhcp4`, `kea-dhcp6`, `git`. |
 | `--trigger <VALUE>` | `join`: a join in a space that the target reads starts a build. `manual`: only `exports.build` starts one. Values: `join`, `manual`. |
 | `--gate <GATE>` | The export gate: a profile. A record that fails it stays out of the bundle; the build report lists it. |
 | `--reads <VALUE>...` | More spaces that the target reads. A join in one of them starts a build, and the snapshot holds their `seq`. Repeat the flag for each value. |
@@ -1645,7 +1645,7 @@ Operation `exports.put`: `PUT /v1/spaces/{space}/exports/{target}`.
 | `--path <PATH>` | `git`: the path of a file below `root`, with field names in braces, for example `{host.fqdn}.yaml`. |
 | `--max-deletes <NUMBER>` | `git`: the most files that one build deletes. Default 5. |
 | `--credential <CREDENTIAL>` | The name of a credential of the configuration. |
-| `--settings <JSON>` | Settings that the export source and the renderer read, for example `base_dir` of a BIND target. (JSON). |
+| `--settings <JSON>` | Settings that the export source and the renderer read, for example `base_dir` of a BIND target. A JSON value. |
 
 [Common flags](#common-flags): `--json`, `--file`, `--output`, `--url`, `--token`.
 
@@ -1661,8 +1661,8 @@ Operation `exports.delete`: `DELETE /v1/spaces/{space}/exports/{target}`.
 
 | Flag | Meaning |
 |---|---|
-| `--space <SPACE>` | The space in the path. Required. |
-| `--target <TARGET>` | The target in the path. Required. |
+| `--space <SPACE>` | The name of the space. Required. |
+| `--target <TARGET>` | The name of the export target. Required. |
 
 [Common flags](#common-flags): `--output`, `--url`, `--token`.
 
@@ -1680,8 +1680,8 @@ Operation `exports.build`: `POST /v1/spaces/{space}/exports/{target}/build`.
 
 | Flag | Meaning |
 |---|---|
-| `--space <SPACE>` | The space in the path. Required. |
-| `--target <TARGET>` | The target in the path. Required. |
+| `--space <SPACE>` | The name of the space. Required. |
+| `--target <TARGET>` | The name of the export target. Required. |
 | `--idempotency-key <IDEMPOTENCY_KEY>` | The idempotency key: 8 to 255 characters. A retry with the same key and input gives the first answer. When it is missing, a new key is made. |
 
 [Common flags](#common-flags): `--output`, `--url`, `--token`.
@@ -1698,8 +1698,8 @@ Operation `exports.builds`: `GET /v1/spaces/{space}/exports/{target}/builds`.
 
 | Flag | Meaning |
 |---|---|
-| `--space <SPACE>` | The space in the path. Required. |
-| `--target <TARGET>` | The target in the path. Required. |
+| `--space <SPACE>` | The name of the space. Required. |
+| `--target <TARGET>` | The name of the export target. Required. |
 | `--page-size <NUMBER>` | The items on one page: 100 by default, at most 1000. |
 | `--page-token <PAGE_TOKEN>` | The `next_page_token` of the page before. |
 
@@ -1719,8 +1719,8 @@ Operation `exports.bundle`: `GET /v1/spaces/{space}/exports/{target}/bundle`.
 
 | Flag | Meaning |
 |---|---|
-| `--space <SPACE>` | The space in the path. Required. |
-| `--target <TARGET>` | The target in the path. Required. |
+| `--space <SPACE>` | The name of the space. Required. |
+| `--target <TARGET>` | The name of the export target. Required. |
 | `--generation <NUMBER>` | The generation of the installed bundle. |
 | `--serials <SERIALS>` | BIND: the served serials, `<view>/<zone>:<serial>` separated by commas. |
 | `--if-none-match <IF_NONE_MATCH>` | The ETag that the client has. |
@@ -1739,12 +1739,12 @@ Operation `exports.report`: `POST /v1/spaces/{space}/exports/{target}/reports`.
 
 | Flag | Meaning |
 |---|---|
-| `--space <SPACE>` | The space in the path. Required. |
-| `--target <TARGET>` | The target in the path. Required. |
+| `--space <SPACE>` | The name of the space. Required. |
+| `--target <TARGET>` | The name of the export target. Required. |
 | `--idempotency-key <IDEMPOTENCY_KEY>` | The idempotency key: 8 to 255 characters. A retry with the same key and input gives the first answer. When it is missing, a new key is made. |
-| `--build <BUILD>` | — |
-| `--result <VALUE>` | The result of a deployment. Values: `ok`, `failed`. |
-| `--detail <JSON>` | What a puller reports beside the result. (JSON). |
+| `--build <BUILD>` | The build that the puller deployed. |
+| `--result <VALUE>` | The result of the deployment. Values: `ok`, `failed`. |
+| `--detail <JSON>` | The served serials, the failed step and a message. A JSON value. |
 
 [Common flags](#common-flags): `--json`, `--file`, `--output`, `--url`, `--token`.
 
@@ -1762,11 +1762,11 @@ Operation `exports.pin`: `PUT /v1/spaces/{space}/exports/{target}/pin`.
 
 | Flag | Meaning |
 |---|---|
-| `--space <SPACE>` | The space in the path. Required. |
-| `--target <TARGET>` | The target in the path. Required. |
+| `--space <SPACE>` | The name of the space. Required. |
+| `--target <TARGET>` | The name of the export target. Required. |
 | `--idempotency-key <IDEMPOTENCY_KEY>` | The idempotency key: 8 to 255 characters. A retry with the same key and input gives the first answer. When it is missing, a new key is made. |
-| `--build <BUILD>` | — |
-| `--reason <REASON>` | — |
+| `--build <BUILD>` | The build whose content the target serves. |
+| `--reason <REASON>` | Why the target stays on this build. |
 
 [Common flags](#common-flags): `--json`, `--file`, `--output`, `--url`, `--token`.
 
@@ -1782,14 +1782,14 @@ Operation `exports.unpin`: `DELETE /v1/spaces/{space}/exports/{target}/pin`.
 
 | Flag | Meaning |
 |---|---|
-| `--space <SPACE>` | The space in the path. Required. |
-| `--target <TARGET>` | The target in the path. Required. |
+| `--space <SPACE>` | The name of the space. Required. |
+| `--target <TARGET>` | The name of the export target. Required. |
 
 [Common flags](#common-flags): `--output`, `--url`, `--token`.
 
 ## bembel imports
 
-Call the imports operations.
+Import command files into new branches.
 
 ### bembel imports create
 
@@ -1805,7 +1805,7 @@ Operation `imports.create`: `POST /v1/spaces/{space}/imports`.
 
 | Flag | Meaning |
 |---|---|
-| `--space <SPACE>` | The space in the path. Required. |
+| `--space <SPACE>` | The name of the space. Required. |
 | `--idempotency-key <IDEMPOTENCY_KEY>` | The idempotency key: 8 to 255 characters. A retry with the same key and input gives the first answer. When it is missing, a new key is made. |
 | `--file <PATH>` | The command file to upload. Required. |
 
@@ -1813,7 +1813,7 @@ Operation `imports.create`: `POST /v1/spaces/{space}/imports`.
 
 ## bembel operations
 
-Call the operations operations.
+Read the state of long-running operations.
 
 ### bembel operations get
 
@@ -1829,13 +1829,13 @@ Operation `operations.get`: `GET /v1/operations/{op}`.
 
 | Flag | Meaning |
 |---|---|
-| `--op <OP>` | The op in the path. Required. |
+| `--op <OP>` | The id of the operation. Required. |
 
 [Common flags](#common-flags): `--output`, `--url`, `--token`.
 
 ## bembel openapi
 
-Call the openapi operations.
+Read the OpenAPI document of the contract.
 
 ### bembel openapi get
 
@@ -1853,7 +1853,7 @@ Operation `openapi.get`: `GET /v1/openapi.json`.
 
 ## bembel me
 
-Call the me operations.
+Read the actor of the call and its permissions.
 
 ### bembel me get
 
@@ -1887,7 +1887,7 @@ Operation `me.permissions`: `GET /v1/me/permissions`.
 
 ## bembel teams
 
-Call the teams operations.
+List and create teams.
 
 ### bembel teams list
 
@@ -1916,13 +1916,13 @@ Operation `teams.create`: `POST /v1/teams`.
 | `--idempotency-key <IDEMPOTENCY_KEY>` | The idempotency key: 8 to 255 characters. A retry with the same key and input gives the first answer. When it is missing, a new key is made. |
 | `--handle <HANDLE>` | `^[a-z][a-z0-9-]{1,31}$`. |
 | `--oidc-group <OIDC_GROUP>` | The group of the OIDC provider. Unique. |
-| `--title <TITLE>` | — |
+| `--title <TITLE>` | The display title of the team. |
 
 [Common flags](#common-flags): `--json`, `--file`, `--output`, `--url`, `--token`.
 
 ## bembel grants
 
-Call the grants operations.
+Give roles to subjects and take them back.
 
 ### bembel grants list
 
@@ -1937,7 +1937,7 @@ Operation `grants.list`: `GET /v1/grants`.
 | Flag | Meaning |
 |---|---|
 | `--space <SPACE>` | The space. Without it, the answer holds the landscape grants. |
-| `--subject <SUBJECT>` | — |
+| `--subject <SUBJECT>` | Only the grants of this subject. |
 
 [Common flags](#common-flags): `--output`, `--url`, `--token`.
 
@@ -1957,10 +1957,10 @@ Operation `grants.create`: `POST /v1/grants`.
 |---|---|
 | `--idempotency-key <IDEMPOTENCY_KEY>` | The idempotency key: 8 to 255 characters. A retry with the same key and input gives the first answer. When it is missing, a new key is made. |
 | `--subject <SUBJECT>` | A person, a team or a service. A team can have the form `team:<handle>`. |
-| `--role <VALUE>` | A role of a grant. Values: `viewer`, `editor`, `owner`, `admin`, `observer`, `writer`, `puller`, `enroller`. |
+| `--role <VALUE>` | The role to grant. Values: `viewer`, `editor`, `owner`, `admin`, `observer`, `writer`, `puller`, `enroller`. |
 | `--space <SPACE>` | `null` for the landscape: only `admin` and `viewer`. |
 | `--targets <VALUE>...` | For `puller`: the export targets. Required for `puller`. Repeat the flag for each value. |
-| `--expires-at <EXPIRES_AT>` | — |
+| `--expires-at <EXPIRES_AT>` | RFC 3339. The grant ends at this time. Default: no end. |
 
 [Common flags](#common-flags): `--json`, `--file`, `--output`, `--url`, `--token`.
 
@@ -1978,13 +1978,13 @@ Operation `grants.delete`: `DELETE /v1/grants/{grant}`.
 
 | Flag | Meaning |
 |---|---|
-| `--grant <GRANT>` | The grant in the path. Required. |
+| `--grant <GRANT>` | The id of the grant. Required. |
 
 [Common flags](#common-flags): `--output`, `--url`, `--token`.
 
 ## bembel services
 
-Call the services operations.
+Create service subjects for adapters, plugins and pipelines.
 
 ### bembel services create
 
@@ -2000,7 +2000,7 @@ Operation `services.create`: `POST /v1/services`.
 |---|---|
 | `--idempotency-key <IDEMPOTENCY_KEY>` | The idempotency key: 8 to 255 characters. A retry with the same key and input gives the first answer. When it is missing, a new key is made. |
 | `--name <NAME>` | `^[a-z][a-z0-9-]{0,47}$`. The handle is `service:<name>`. |
-| `--description <DESCRIPTION>` | — |
+| `--description <DESCRIPTION>` | What the service does. Default: empty. |
 | `--space <SPACE>` | The space of the service. |
 | `--sources <VALUE>...` | The sources that the service may report in `observations.post`. Repeat the flag for each value. |
 
@@ -2008,7 +2008,7 @@ Operation `services.create`: `POST /v1/services`.
 
 ## bembel agents
 
-Call the agents operations.
+Create, list and disable agents that act for a person.
 
 ### bembel agents create
 
@@ -2024,7 +2024,7 @@ Operation `agents.create`: `POST /v1/agents`.
 |---|---|
 | `--idempotency-key <IDEMPOTENCY_KEY>` | The idempotency key: 8 to 255 characters. A retry with the same key and input gives the first answer. When it is missing, a new key is made. |
 | `--name <NAME>` | `^[a-z][a-z0-9-]{0,47}$`. The handle is `agent:<person>/<name>`. |
-| `--description <DESCRIPTION>` | — |
+| `--description <DESCRIPTION>` | What the agent does. Default: empty. |
 
 [Common flags](#common-flags): `--json`, `--file`, `--output`, `--url`, `--token`.
 
@@ -2052,14 +2052,14 @@ Operation `agents.disable`: `POST /v1/agents/{agent}/disable`.
 
 | Flag | Meaning |
 |---|---|
-| `--agent <AGENT>` | The agent in the path. Required. |
+| `--agent <AGENT>` | The agent id or its bare ULID. Required. |
 | `--idempotency-key <IDEMPOTENCY_KEY>` | The idempotency key: 8 to 255 characters. A retry with the same key and input gives the first answer. When it is missing, a new key is made. |
 
 [Common flags](#common-flags): `--output`, `--url`, `--token`.
 
 ## bembel tokens
 
-Call the tokens operations.
+Create, rotate and revoke tokens.
 
 ### bembel tokens create
 
@@ -2076,12 +2076,12 @@ Operation `tokens.create`: `POST /v1/tokens`.
 | Flag | Meaning |
 |---|---|
 | `--subject <SUBJECT>` | The holder. Default: the actor. An agent token names the agent; a service token names the service. |
-| `--kind <VALUE>` | The kind of a token. Values: `personal`, `service`, `agent`. |
+| `--kind <VALUE>` | The kind of the token. It sets the prefix and the longest life. Values: `personal`, `service`, `agent`. |
 | `--scopes <VALUE>...` | Default: `read`. Separate values with commas. |
 | `--spaces <VALUE>...` | The token works only in these spaces. Repeat the flag for each value. |
 | `--record <RECORD>` | A record-bound service token: one host record. |
 | `--expires-at <EXPIRES_AT>` | Default and upper limit: the longest life of the kind. |
-| `--name <NAME>` | — |
+| `--name <NAME>` | A name that helps you find the token. Default: empty. |
 
 [Common flags](#common-flags): `--json`, `--file`, `--output`, `--url`, `--token`.
 
@@ -2099,9 +2099,9 @@ Operation `tokens.enroll`: `POST /v1/spaces/{space}/tokens/enroll`.
 
 | Flag | Meaning |
 |---|---|
-| `--space <SPACE>` | The space in the path. Required. |
+| `--space <SPACE>` | The name of the space. Required. |
 | `--records <VALUE>...` | Thing ids of the space, or their bare ULIDs. Repeat the flag for each value. |
-| `--query <JSON>` | A JSON value. |
+| `--query <JSON>` | The records of one kind. Give `records` or `query`. A JSON value. |
 
 [Common flags](#common-flags): `--json`, `--file`, `--output`, `--url`, `--token`.
 
@@ -2145,14 +2145,14 @@ Operation `tokens.revoke`: `POST /v1/tokens/{token}/revoke`.
 
 | Flag | Meaning |
 |---|---|
-| `--token-id <TOKEN_ID>` | The token in the path. Required. |
+| `--token-id <TOKEN_ID>` | The id of the token. Required. |
 | `--idempotency-key <IDEMPOTENCY_KEY>` | The idempotency key: 8 to 255 characters. A retry with the same key and input gives the first answer. When it is missing, a new key is made. |
 
 [Common flags](#common-flags): `--output`, `--url`, `--token`.
 
 ## bembel subjects
 
-Call the subjects operations.
+Pseudonymise persons.
 
 ### bembel subjects forget
 
@@ -2168,7 +2168,7 @@ Operation `subjects.forget`: `POST /v1/subjects/{subject}/forget`.
 
 | Flag | Meaning |
 |---|---|
-| `--subject <SUBJECT>` | The subject in the path. Required. |
+| `--subject <SUBJECT>` | The subject id or its bare ULID. Required. |
 | `--idempotency-key <IDEMPOTENCY_KEY>` | The idempotency key: 8 to 255 characters. A retry with the same key and input gives the first answer. When it is missing, a new key is made. |
 | `--reason <REASON>` | Why the subject is forgotten. The audit row keeps it. |
 
@@ -2176,7 +2176,7 @@ Operation `subjects.forget`: `POST /v1/subjects/{subject}/forget`.
 
 ## bembel audit
 
-Call the audit operations.
+Read the audit log.
 
 ### bembel audit list
 
@@ -2191,10 +2191,10 @@ Operation `audit.list`: `GET /v1/audit`.
 | Flag | Meaning |
 |---|---|
 | `--reason <REASON>` | Why the actor reads the log. Required. The `audit_access` row of the call keeps it. Required. |
-| `--table <JSON>` | Default: `audit`. (JSON). |
-| `--actor <ACTOR>` | — |
-| `--operation <OPERATION>` | — |
-| `--space <SPACE>` | — |
+| `--table <JSON>` | Default: `audit`. A JSON value. |
+| `--actor <ACTOR>` | Only rows of this actor. |
+| `--operation <OPERATION>` | Only rows of this operation, for example `grants.create`. |
+| `--space <SPACE>` | Only rows of this space. |
 | `--from <FROM>` | Rows at or after this time. |
 | `--to <TO>` | Rows before this time. |
 | `--page-size <NUMBER>` | The items on one page: 100 by default, at most 1000. |
@@ -2204,7 +2204,7 @@ Operation `audit.list`: `GET /v1/audit`.
 
 ## bembel spaces
 
-Call the spaces operations.
+List, create and change spaces.
 
 ### bembel spaces list
 
@@ -2230,7 +2230,7 @@ Operation `spaces.get`: `GET /v1/spaces/{space}`.
 
 | Flag | Meaning |
 |---|---|
-| `--space <SPACE>` | The space in the path. Required. |
+| `--space <SPACE>` | The name of the space. Required. |
 
 [Common flags](#common-flags): `--output`, `--url`, `--token`.
 
@@ -2249,8 +2249,8 @@ Operation `spaces.create`: `POST /v1/spaces`.
 | Flag | Meaning |
 |---|---|
 | `--idempotency-key <IDEMPOTENCY_KEY>` | The idempotency key: 8 to 255 characters. A retry with the same key and input gives the first answer. When it is missing, a new key is made. |
-| `--name <NAME>` | — |
-| `--title <TITLE>` | — |
+| `--name <NAME>` | The name of the space: `^[a-z][a-z0-9-]{0,15}$`. |
+| `--title <TITLE>` | The display title of the space. |
 | `--kind <VALUE>` | `native` or `foreign`. Default `native`. Values: `native`, `foreign`, `system`. |
 | `--owner-team <OWNER_TEAM>` | The handle of the team that owns the space. |
 | `--packs <VALUE>...` | Packs whose words the space gets, for example `network`. Repeat the flag for each value. |
@@ -2271,10 +2271,10 @@ Operation `spaces.update`: `PATCH /v1/spaces/{space}`.
 
 | Flag | Meaning |
 |---|---|
-| `--space <SPACE>` | The space in the path. Required. |
+| `--space <SPACE>` | The name of the space. Required. |
 | `--idempotency-key <IDEMPOTENCY_KEY>` | The idempotency key: 8 to 255 characters. A retry with the same key and input gives the first answer. When it is missing, a new key is made. |
-| `--title <TITLE>` | — |
-| `--settings <JSON>` | Members of the settings to replace: `join_policy`, `direct_main`, `profile_gates`, `languages`. Other members stay. (JSON). |
+| `--title <TITLE>` | The new display title. |
+| `--settings <JSON>` | Members of the settings to replace: `join_policy`, `direct_main`, `profile_gates`, `languages`. Other members stay. A JSON value. |
 
 [Common flags](#common-flags): `--json`, `--file`, `--output`, `--url`, `--token`.
 
