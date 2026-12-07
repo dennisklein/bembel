@@ -1,0 +1,143 @@
+# The words of the Network pack. `spaces.create` loads them, published.
+# See design/primitives#network-pack.
+
+- word: list
+  name: network/prefix-role
+  description: The role of a prefix. A subnet has no child prefix; a container has no address.
+  published: true
+  values: [container, subnet]
+
+- word: list
+  name: network/prefix-status
+  description: The status of a prefix.
+  published: true
+  values: [planned, active, reserved, deprecated]
+
+- word: list
+  name: network/address-status
+  description: The status of an address. A free address has no record.
+  published: true
+  values: [allocated, reserved, deprecated]
+
+- word: list
+  name: network/range-purpose
+  description: The purpose of a range in a subnet. A pool never gives an address of a dhcp-pool range.
+  published: true
+  values: [dhcp-pool, reserved, infrastructure]
+
+- word: list
+  name: network/dns-type
+  description: The types of manual DNS records. A PTR record is never manual.
+  published: true
+  values: [A, AAAA, CNAME, MX, NS, SRV, TXT]
+
+- word: kind
+  name: network/vrf
+  description: A routing domain. Addresses and prefixes are unique in their VRF.
+  published: true
+  fields:
+    name: {type: string, required: true, unique: space, pattern: '^[A-Za-z0-9][A-Za-z0-9._-]*$'}
+    rd: {type: string, pattern: '^[0-9.]+:[0-9]+$', description: The route distinguisher.}
+    views: {type: set, description: 'The DNS views of the VRF. Default: the view "default".'}
+
+- word: kind
+  name: network/prefix
+  description: A CIDR in a VRF. The parent is the smallest prefix of the VRF that contains it; the pack computes it.
+  published: true
+  fields:
+    vrf: {type: ref, target: network/vrf, required: true}
+    cidr: {type: cidr, required: true}
+    role: {type: enum, list: network/prefix-role, required: true}
+    status: {type: enum, list: network/prefix-status, default: active}
+    is-pool: {type: boolean, description: A container that gives child prefixes of a requested length.}
+    vlan: {type: ref, target: network/vlan}
+    gateway: {type: ip}
+    site: {type: ref, target: 'phy:physical/site@1'}
+    views: {type: set, description: Narrows the DNS views of the addresses in the prefix.}
+
+- word: kind
+  name: network/range
+  description: A marker of addresses in a subnet, for example a DHCP pool. Ranges of one subnet do not overlap.
+  published: true
+  fields:
+    subnet: {type: ref, target: network/prefix, required: true, parent: true}
+    first: {type: ip, required: true}
+    last: {type: ip, required: true}
+    purpose: {type: enum, list: network/range-purpose, required: true}
+
+- word: kind
+  name: network/address
+  description: A host address. It is a one-address span in its subnet.
+  published: true
+  fields:
+    vrf: {type: ref, target: network/vrf, required: true}
+    ip: {type: ip}
+    status: {type: enum, list: network/address-status, default: allocated}
+    fqdn: {type: string, pattern: '^([a-z0-9_]([a-z0-9_-]{0,61}[a-z0-9_])?\.)*[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$'}
+    interface: {type: ref, target: 'cfg:config/interface@1'}
+    port: {type: ref, target: 'phy:physical/port@1'}
+
+- word: kind
+  name: network/vlan-domain
+  description: A set of VLANs with one VID space. Its pool holds the VIDs 1 to 4094 without the reserved VIDs.
+  published: true
+  fields:
+    name: {type: string, required: true, unique: space}
+    reserved: {type: string, pattern: '^[0-9]+(-[0-9]+)?(,[0-9]+(-[0-9]+)?)*$', description: 'VIDs that the pool never gives, for example "1,1002-1005".'}
+  pools:
+    '': {min: 1, max: 4094}
+
+- word: kind
+  name: network/vlan
+  description: A VLAN in a VLAN domain.
+  published: true
+  fields:
+    domain: {type: ref, target: network/vlan-domain, required: true, parent: true}
+    vid: {type: integer, min: 1, max: 4094, pool: domain}
+    name: {type: string}
+
+- word: kind
+  name: network/zone
+  description: A DNS zone. A reverse zone names its CIDR in reverse-of; the pack gives its name.
+  published: true
+  fields:
+    name: {type: string, pattern: '^([a-z0-9_]([a-z0-9_-]{0,61}[a-z0-9_])?\.)*[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$'}
+    views: {type: set, description: 'The views of the zone. Default: the view "default".'}
+    soa:
+      type: json
+      schema:
+        type: object
+        additionalProperties: false
+        properties:
+          primary: {type: string}
+          mailbox: {type: string}
+          refresh: {type: integer, minimum: 0, maximum: 2147483647}
+          retry: {type: integer, minimum: 0, maximum: 2147483647}
+          expire: {type: integer, minimum: 0, maximum: 2147483647}
+          minimum: {type: integer, minimum: 0, maximum: 2147483647}
+          ttl: {type: integer, minimum: 0, maximum: 2147483647}
+    ns: {type: set, description: The name servers of the zone.}
+    targets: {type: set, description: The export targets that serve the zone as primary.}
+    reverse-of: {type: cidr}
+
+- word: kind
+  name: network/dns-record
+  description: A manual DNS record. Address records give their A, AAAA and PTR records themselves.
+  published: true
+  fields:
+    zone: {type: ref, target: network/zone, required: true, parent: true}
+    name: {type: string, required: true, description: The owner name relative to the zone; "@" is the apex.}
+    type: {type: enum, list: network/dns-type, required: true}
+    ttl: {type: integer, min: 0, max: 2147483647}
+    data: {type: string, required: true, description: The RDATA in zone file form.}
+    view: {type: string, description: 'One view of the zone. Default: all views of the zone.'}
+
+- word: kind
+  name: network/dhcp-scope
+  description: The DHCP settings of a subnet. The pack sets kea-id at creation.
+  published: true
+  fields:
+    subnet: {type: ref, target: network/prefix, required: true}
+    servers: {type: set, description: The export targets that serve the scope.}
+    options: {type: json, description: 'Option name to value, as Kea option-data.'}
+    kea-id: {type: integer, min: 1, max: 4294967294, description: The subnet id in Kea. Unique in the landscape and never reused.}
