@@ -247,6 +247,11 @@ impl Scope {
     }
 }
 
+/// The life-cycle states in which a record can hold record-bound tokens.
+/// `tokens.enroll` accepts only these states. A record of main that leaves
+/// them loses its tokens. See `design/access#node-tokens`.
+pub const NODE_TOKEN_STATES: &[&str] = &["provisioning", "active"];
+
 text_enum! {
     /// The kind of a token.
     TokenKind, "token kind" {

@@ -68,7 +68,8 @@ Every client passes one access check in the engine: the web UI, the CLI, MCP, th
 - A record-bound token calls only `inventory.chef-node`, `chef.data-collector` and `tokens.rotate`, each for its own record. Every other operation answers `403 permission.denied`.
 - The server builds the node JSON with the read grants of the service of the token. That service needs `viewer` in `cfg`, `net` and `phy`.
 - `tokens.rotate` gives a new token. The old token stays valid for 7 days. The Ohai plugin rotates when less than 30 days remain.
-- The join that retires a host revokes its record-bound tokens. Rate limits count for each record-bound token.
+- A record-bound token works while its record on main is in state `provisioning` or `active`. A command on main or a join that moves the record to another state revokes its tokens in the same transaction. The end of the thing (`retired`, `discarded`, `merged`) revokes them too.
+- Rate limits count for each record-bound token.
 - Each service has a `sources` list. `observations.post` refuses other sources with `403 observe.source`.
 
 ## Agents that act for a person

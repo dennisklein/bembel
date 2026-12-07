@@ -39,8 +39,33 @@ pub async fn put_record(
     guard(cx, change, row.is_home, &fields).await?;
     state::put_record(cx.conn, row).await.db()?;
     project(cx, change, row.is_home, &fields).await?;
+    if leaves_token_states(cx, change, row) {
+        state::revoke_record_tokens(cx.conn, change.id.uuid())
+            .await
+            .db()?;
+    }
     cx.touched.insert(change.id.ulid);
     Ok(())
+}
+
+/// True when a home record of main with a life cycle is not in a state of
+/// [`NODE_TOKEN_STATES`] after the change, and the change can have moved
+/// it there. Its record-bound tokens then stop in the same transaction.
+/// See `design/access#node-tokens`.
+///
+/// [`NODE_TOKEN_STATES`]: bembel_core::access::NODE_TOKEN_STATES
+fn leaves_token_states(cx: &WriteCx<'_>, change: &RecordChange<'_>, row: &RecordRow) -> bool {
+    let has_life_cycle = matches!(
+        &change.kind.declaration,
+        Declaration::Kind(kind) if kind.life_cycle.is_some()
+    );
+    let usable = |state: Option<&str>| {
+        state.is_some_and(|s| bembel_core::access::NODE_TOKEN_STATES.contains(&s))
+    };
+    let moved = change
+        .before
+        .is_none_or(|before| before.state != row.lc_state);
+    cx.on_main() && row.is_home && has_life_cycle && moved && !usable(row.lc_state.as_deref())
 }
 
 /// Removes a record from the branch of the transaction at `seq`.

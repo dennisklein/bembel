@@ -159,6 +159,90 @@ async fn an_update_to_the_same_state_writes_nothing(pool: PgPool) {
 }
 
 #[sqlx::test(migrator = "bembel_store::MIGRATOR")]
+async fn a_record_that_leaves_the_token_states_loses_its_tokens(pool: PgPool) {
+    let w = world(pool).await;
+    let service = w.service("chef", &["lab/device"]).await;
+    let space = lab();
+    let submit = |commands| w.submit(&service, &space, &BranchSel::Main, commands);
+    let made = submit(json!([
+        {"op": "record.create", "kind": "lab/device", "set": {"lab/device.name": "cn-1"}},
+        {"op": "record.create", "kind": "lab/device", "set": {"lab/device.name": "cn-2"}}
+    ]))
+    .await
+    .unwrap();
+    let (direct, joined) = (things(&made)[0].clone(), things(&made)[1].clone());
+    for device in [&direct, &joined] {
+        let id = device.to_string();
+        submit(json!([{"op": "record.set-state", "thing": id, "state": "active"}]))
+            .await
+            .unwrap();
+        sqlx::query(
+            "INSERT INTO token (id, subject, kind, hash, scopes, record, expires_at) \
+             VALUES ($1, $2, 'service', $3, '{read,observe}', $4, now() + interval '1 day')",
+        )
+        .bind(uuid::Uuid::new_v4())
+        .bind(service.subject.uuid())
+        .bind(id.as_bytes())
+        .bind(&id)
+        .execute(&w.pool)
+        .await
+        .unwrap();
+    }
+    let revoked = |device: &ThingId| {
+        let id = device.to_string();
+        let pool = w.pool.clone();
+        async move {
+            sqlx::query_scalar::<_, bool>(
+                "SELECT revoked_at IS NOT NULL FROM token WHERE record = $1",
+            )
+            .bind(id)
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+        }
+    };
+
+    // A change in a usable state keeps the token.
+    submit(json!([{"op": "record.update", "thing": direct.to_string(),
+                   "set": {"lab/device.cores": 8}}]))
+    .await
+    .unwrap();
+    assert!(!revoked(&direct).await);
+    // The state leaves `provisioning` and `active` on main: the token stops.
+    // The thing itself stays.
+    submit(json!([{"op": "record.set-state", "thing": direct.to_string(), "state": "retired"}]))
+        .await
+        .unwrap();
+    assert!(revoked(&direct).await);
+    assert_eq!(w.thing_state(&direct).await, "active");
+
+    // A branch that moves the state does not touch main; its join does.
+    let branch = w.branch(&w.lab, &w.person).await;
+    w.lab_ok(
+        &branch,
+        json!([{"op": "record.set-state", "thing": joined.to_string(), "state": "retired"}]),
+    )
+    .await;
+    assert!(!revoked(&joined).await);
+    sqlx::query(
+        "UPDATE space SET settings = settings || '{\"join_policy\": \"owner\"}' WHERE id = $1",
+    )
+    .bind(w.lab.id)
+    .execute(&w.pool)
+    .await
+    .unwrap();
+    let forecast = w.engine.forecast(&w.person, &lab(), &branch).await.unwrap();
+    let request = bembel_core::dto::branches::JoinRequest {
+        forecast_hash: forecast.hash,
+    };
+    w.engine
+        .join(&w.person, &lab(), &branch, request)
+        .await
+        .unwrap();
+    assert!(revoked(&joined).await);
+}
+
+#[sqlx::test(migrator = "bembel_store::MIGRATOR")]
 async fn sketches_and_estimates(pool: PgPool) {
     let w = world(pool).await;
     let branch = w.branch(&w.lab, &w.person).await;

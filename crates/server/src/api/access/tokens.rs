@@ -26,7 +26,7 @@ use crate::state::AppState;
 /// An old token stays valid this long after `tokens.rotate`.
 pub const ROTATE_GRACE: TimeDelta = TimeDelta::days(7);
 /// The life states of a host that `tokens.enroll` accepts.
-pub const ENROLL_STATES: &[&str] = &["provisioning", "active"];
+pub const ENROLL_STATES: &[&str] = bembel_core::access::NODE_TOKEN_STATES;
 
 #[derive(Debug, Clone, FromRow)]
 struct TokenRow {

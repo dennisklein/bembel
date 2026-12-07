@@ -100,7 +100,7 @@ A provisioning pipeline makes one record-bound token for each new host. Cinc cli
 
 4. Copy the token to the host: `install -m 0600 node-token /etc/bembel/node-token`.
 
-A node token calls only `inventory.chef-node`, `chef.data-collector` and `tokens.rotate`, for its own host. The join that retires the host revokes it.
+A node token calls only `inventory.chef-node`, `chef.data-collector` and `tokens.rotate`, for its own host. It stops when the host on main leaves the states `provisioning` and `active`, for example at the join that retires the host. Enrol the host again when it comes back.
 
 ## Rotate and revoke
 
