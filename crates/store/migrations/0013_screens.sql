@@ -25,6 +25,7 @@ CREATE TABLE saved_query (
   PRIMARY KEY (space, owner, name, revision)
 );
 CREATE INDEX saved_query_id ON saved_query (id, revision);
+CREATE INDEX saved_query_name ON saved_query (name, space);
 
 -- Requests to the engineers: the fifth change door.
 CREATE TABLE request (
@@ -46,3 +47,4 @@ CREATE TABLE request_vote (
   at       timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (request, subject)
 );
+CREATE INDEX request_state ON request (state, id);
