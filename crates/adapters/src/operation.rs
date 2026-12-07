@@ -61,10 +61,11 @@ pub async fn create(
     })
 }
 
-/// Sets the state `running` and the progress.
+/// Sets the state `running` and the progress of an open operation.
 pub async fn progress(pool: &Pool, id: OperationId, progress: &Value) -> Result<()> {
     sqlx::query(
-        "UPDATE operation SET state = 'running', progress = $2, updated_at = now() WHERE id = $1",
+        "UPDATE operation SET state = 'running', progress = $2, updated_at = now() \
+         WHERE id = $1 AND state IN ('pending', 'running')",
     )
     .bind(id.uuid())
     .bind(progress)
