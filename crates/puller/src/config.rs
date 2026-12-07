@@ -105,6 +105,12 @@ pub struct Config {
     /// The Kea control socket of the default apply.
     #[serde(default)]
     pub kea_socket: Option<PathBuf>,
+    /// True when BIND has the views of the bundle. The default apply then
+    /// names the view: `rndc reload {zone} in {view}`. Without views BIND
+    /// has only its implicit view `_default`, so the default apply runs
+    /// `rndc reload {zone}`.
+    #[serde(default)]
+    pub bind_views: bool,
     #[serde(default)]
     pub check: Option<Vec<Step>>,
     #[serde(default)]
@@ -215,13 +221,17 @@ impl Config {
             }]
         };
         match self.kind {
-            TargetKind::Bind => vec![
-                step(&["rndc", "reconfig"], Each::Once),
-                step(
-                    &["rndc", "reload", "{zone}", "in", "{view}"],
-                    Each::ChangedZone,
-                ),
-            ],
+            TargetKind::Bind => {
+                let reload: &[&str] = if self.bind_views {
+                    &["rndc", "reload", "{zone}", "in", "{view}"]
+                } else {
+                    &["rndc", "reload", "{zone}"]
+                };
+                vec![
+                    step(&["rndc", "reconfig"], Each::Once),
+                    step(reload, Each::ChangedZone),
+                ]
+            }
             TargetKind::KeaDhcp4 => reload(socket("/run/kea/kea4-ctrl-socket")),
             TargetKind::KeaDhcp6 => reload(socket("/run/kea/kea6-ctrl-socket")),
             TargetKind::Git => Vec::new(),
@@ -252,6 +262,30 @@ mod tests {
         assert_eq!(config.dir(), PathBuf::from("/var/lib/bembel/bind"));
         assert_eq!(config.check_steps().len(), 2);
         assert_eq!(config.apply_steps()[1].each, Each::ChangedZone);
+    }
+
+    fn words(steps: &[Step]) -> Vec<String> {
+        steps.iter().map(|s| s.run.join(" ")).collect()
+    }
+
+    #[test]
+    fn the_bind_apply_names_the_view_only_for_a_server_with_views() {
+        let key = key();
+        let base = format!(
+            "url: https://bembel.example.org\ntoken: t\nspace: net\ntarget: dns-primary\n\
+             kind: bind\ntrusted_keys: [{{id: export-1, public_key: \"{key}\"}}]\n"
+        );
+        // Without views BIND has only the view `_default`: no view name.
+        let flat = Config::parse(&base).unwrap();
+        assert_eq!(
+            words(&flat.apply_steps()),
+            ["rndc reconfig", "rndc reload {zone}"]
+        );
+        let views = Config::parse(&format!("{base}bind_views: true\n")).unwrap();
+        assert_eq!(
+            words(&views.apply_steps()),
+            ["rndc reconfig", "rndc reload {zone} in {view}"]
+        );
     }
 
     #[test]

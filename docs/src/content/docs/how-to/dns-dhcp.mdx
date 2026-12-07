@@ -52,7 +52,13 @@ trusted_keys:
       -----END PUBLIC KEY-----
 ```
 
-Include the zone statements of each view in `named.conf`:
+Include the zone statements in `named.conf`. On a server without views, put the `include` at top level:
+
+```text
+include "/var/lib/bembel/bind/current/zones/default.conf";
+```
+
+On a server with views, include the file of each view in the `view` block of the same name. Then set `bind_views: true` in `puller.yaml`, so that the apply names the view:
 
 ```text
 view "default" {
@@ -60,7 +66,7 @@ view "default" {
 };
 ```
 
-Without views, put the `include` at top level. Exported zones are static: no `allow-update`.
+Exported zones are static: no `allow-update`.
 
 The zone statements name each zone file by its full path below `/var/lib/bembel/bind/current`. With another `dir`, also set the base of these paths on the target: `bembel exports put … --settings '{"base_dir": "/srv/bind/current"}'`.
 
@@ -89,11 +95,11 @@ Include the fragment in the Kea main file. Kea also needs the control socket of 
 </TabItem>
 </Tabs>
 
-More keys: `interval` (default `60` s), `jitter` (`15` s), `keep` (`5` releases), `dir`, and `check` and `apply` to replace the default steps:
+More keys: `interval` (default `60` s), `jitter` (`15` s), `keep` (`5` releases), `dir`, `bind_views` (`false`), and `check` and `apply` to replace the default steps:
 
 | Kind | Default check | Default apply |
 |---|---|---|
-| `bind` | `named-checkconf {file}` per view, `named-checkzone {zone} {file}` per zone | `rndc reconfig`, then `rndc reload {zone} in {view}` per changed zone |
+| `bind` | `named-checkconf {file}` per view, `named-checkzone {zone} {file}` per zone | `rndc reconfig`, then `rndc reload {zone}` per changed zone. With `bind_views: true`: `rndc reload {zone} in {view}` |
 | `kea-dhcp4` | `kea-dhcp4 -t {main}` on a staged copy | `config-reload` on the control socket |
 
 ## 4. Run the puller
