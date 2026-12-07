@@ -148,7 +148,7 @@ Built-in pages are code in `ui/`. They use the view types and only the public co
 | `/find?key=<name>:<value>` | The record of a landscape key, for example a scanned serial | `things.lookup` |
 | `/spaces/{space}` | Kinds with counts, open branches, findings | `spaces.get`, `words.list`, `branches.list`, `findings.list` |
 | `/spaces/{space}/kinds/{team}/{name}` | The default table of a kind | `records.query` |
-| `/things/{ulid}` | Home record, facets, observed values, history, backlinks, profile gap | `things.get`, `records.get`, `observations.list`, `records.history`, `records.backlinks`, `records.profile-gap` |
+| `/things/{ulid}` | Home record, facets, observed values, history, backlinks, profile gap. History and backlinks show names: of branches, of the person and its agents, of records. | `things.get`, `records.get`, `observations.list`, `records.history`, `records.backlinks`, `records.profile-gap`, `records.query`, `branches.list`, `agents.list` |
 | `/spaces/{space}/branches/{branch}` | Tabs Changes, Findings, Evidence, Review | `branches.diff`, `branches.forecast`, `commands.submit`, `branches.approve`, `branches.join` |
 | `/change-sets/{cs}` | Branches, holds, state | `change-sets.get`, `holds.list` |
 | `/spaces/{space}/words` | Words with use counts | `words.list`, `words.use` |

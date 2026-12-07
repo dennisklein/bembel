@@ -1,5 +1,5 @@
 // Each built-in page loads from the mocked API and passes axe-core.
-import { ids } from '../fixtures';
+import { ids, ME } from '../fixtures';
 import { expect, expectAccessible, path, ready, test } from './helpers';
 
 const pages: [string, string, RegExp | string][] = [
@@ -63,6 +63,14 @@ test('the thing page shows facets, observed values, history and backlinks', asyn
   await expect(page.getByRole('table', { name: 'Latest observed value per source' })).toContainText('inventory');
   await expect(page.getByRole('heading', { name: 'History' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Backlinks' })).toBeVisible();
+  // Names, not ids: the actor, the branch and the records of the backlinks.
+  const history = page.getByRole('region', { name: 'History' });
+  await expect(history).toContainText('by avery');
+  await expect(history).not.toContainText(ME);
+  await expect(history.getByRole('link', { name: 'new-rack' })).toHaveAttribute('href', `/spaces/phy/branches/${ids.mine}`);
+  const backlinks = page.getByRole('region', { name: 'Backlinks' });
+  await expect(backlinks.getByRole('link', { name: 'eth0' })).toBeVisible();
+  await expect(backlinks).not.toContainText(ids.eth0);
   await expect(page.getByRole('heading', { name: 'Ports and cables' })).toBeVisible();
   await expect(page.getByRole('table', { name: /edges/ })).toContainText('C-001');
 });

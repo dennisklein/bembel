@@ -457,6 +457,20 @@ export const screen: S['Screen'] = {
 export const history: S['CloudEvent'][] = [
   {
     specversion: '1.0',
+    id: 'ev-2',
+    source: 'example/phy',
+    type: 'bembel.record.updated',
+    time: NOW,
+    bembelspace: 'phy',
+    bembelbranch: ids.mine,
+    bembelseq: 112,
+    bembelactor: ME,
+    bembelorigin: 'ui',
+    datacontenttype: 'application/json',
+    data: {},
+  },
+  {
+    specversion: '1.0',
     id: 'ev-1',
     source: 'example/phy',
     type: 'bembel.record.created',
