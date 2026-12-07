@@ -90,7 +90,8 @@ The [API reference](/bembel/reference/api/#problems) lists each `code` with its 
 ## Idempotency
 
 - `Idempotency-Key` (8 to 255 characters) is required on each operation with `idempotency: required`.
-- The server stores the key, a SHA-256 fingerprint of method, path and canonical body, the status and the answer in the table `idempotency_key`, in the transaction of the call.
+- The server stores the key, a SHA-256 fingerprint of method, path and canonical body, the status and the answer in the table `idempotency_key`.
+- A write stores its answer in the transaction of the write. Thus a crash between the write and the answer leaves behind no key that replays the answer of a write that did not happen. A read stores its answer after the call.
 - A retry with the same key and fingerprint returns the stored answer with `Idempotent-Replayed: true`. The same key with another fingerprint gives `422 idempotency.mismatch`.
 - A retry while the first call runs waits up to 5 s, then gets `409 idempotency.in-progress`.
 - A failed call (4xx, 5xx) stores nothing. Keys are per subject (primary key `(subject, key)`) and live 24 hours.
