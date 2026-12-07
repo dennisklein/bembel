@@ -4,8 +4,11 @@ use std::sync::Arc;
 
 use bembel_engine::{Pack, PackRegistry};
 
+pub mod int_pool;
 pub mod network;
+pub mod overlay;
 pub mod physical;
+pub mod spans;
 
 pub use network::Network;
 pub use physical::Physical;
