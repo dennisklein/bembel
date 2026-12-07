@@ -1,0 +1,986 @@
+//! The access operations, the authenticators and the authorizer against
+//! the database. See `design/access`.
+
+mod p6_common;
+
+use bembel_contract::{Auth, Body, Method as M};
+use bembel_core::access::TokenKind;
+use bembel_core::config::{SubjectMap, TrustedIssuer};
+use bembel_core::{SubjectId, SubjectKind};
+use bembel_server::auth::session::Kind;
+use bembel_store::sqlx::{self, PgPool};
+use bembel_testkit::db;
+use bembel_testkit::oidc::FakeIssuer;
+use chrono::TimeDelta;
+use http::{Method, StatusCode};
+use p6_common::*;
+use serde_json::{Value, json};
+
+const ULID: &str = "01JF5D2K8M7N6P5Q4R3S2T1V0W";
+
+/// The path of a registry route with a value for each parameter.
+fn fill(route: &str) -> String {
+    let mut out = String::from("/v1");
+    for part in route.split('/').filter(|p| !p.is_empty()) {
+        out.push('/');
+        if part.starts_with('{') {
+            let name = part.trim_matches(|c| matches!(c, '{' | '}' | '*'));
+            out.push_str(if name == "space" { "cfg" } else { ULID });
+        } else {
+            out.push_str(part);
+        }
+    }
+    out
+}
+
+fn method(m: M) -> Method {
+    match m {
+        M::Get => Method::GET,
+        M::Post => Method::POST,
+        M::Put => Method::PUT,
+        M::Patch => Method::PATCH,
+        M::Delete => Method::DELETE,
+    }
+}
+
+/// The landscape of most tests: the team `infra` owns `cfg` and `net` and
+/// has `admin` on the landscape. `alice` is in `infra`; `bob` has no
+/// grant.
+struct World {
+    state: bembel_server::AppState,
+    alice: SubjectId,
+    bob: SubjectId,
+    cfg: i16,
+    net: i16,
+}
+
+async fn world(pool: PgPool) -> World {
+    let state = state(pool, config(None));
+    let mut conn = conn(&state).await;
+    let infra = db::team(&mut conn, "infra").await;
+    let cfg = db::space(&mut conn, "cfg", &infra, &[]).await.id;
+    let net = db::space(&mut conn, "net", &infra, &[]).await.id;
+    let team = SubjectId::new(SubjectKind::Team, bembel_core::id::from_uuid(infra.id));
+    db::grant(&mut conn, team, "admin", None).await;
+    let alice = person(&mut conn, "alice").await;
+    db::join_team(&mut conn, alice, &infra).await;
+    let bob = person(&mut conn, "bob").await;
+    World {
+        state,
+        alice,
+        bob,
+        cfg,
+        net,
+    }
+}
+
+#[sqlx::test(migrator = "bembel_store::MIGRATOR")]
+async fn tokens_kind_life_revocation_and_spaces(pool: PgPool) {
+    let w = world(pool).await;
+    let s = &w.state;
+    let alice = session(s, w.alice, Kind::Cli).await;
+
+    // Life: at most 90 days for a personal token.
+    let too_long = (chrono::Utc::now() + TimeDelta::days(91)).to_rfc3339();
+    let reply = post(
+        s,
+        "/v1/tokens",
+        &alice,
+        json!({"kind": "personal", "name": "laptop", "expires_at": too_long}),
+    )
+    .await;
+    assert_eq!(reply.code(), "validation.failed", "{:?}", reply.body);
+
+    // Kind: a person has no service token of its own; no session scope.
+    let reply = post(
+        s,
+        "/v1/tokens",
+        &alice,
+        json!({"kind": "service", "name": "x"}),
+    )
+    .await;
+    assert_eq!(
+        reply.status,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "{:?}",
+        reply.body
+    );
+    let reply = post(
+        s,
+        "/v1/tokens",
+        &alice,
+        json!({"kind": "personal", "name": "x", "scopes": ["admin"]}),
+    )
+    .await;
+    assert_eq!(reply.code(), "validation.failed");
+
+    let reply = post(
+        s,
+        "/v1/tokens",
+        &alice,
+        json!({"kind": "personal", "name": "laptop", "spaces": ["cfg"]}),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::CREATED, "{:?}", reply.body);
+    let token = reply.body["token"].as_str().unwrap().to_owned();
+    let id = reply.body["id"].as_str().unwrap().to_owned();
+    assert!(token.starts_with("bmb_pat_"));
+    assert_eq!(reply.body["scopes"], json!(["read"]));
+    let end = reply.body["expires_at"].as_str().unwrap();
+    let end = chrono::DateTime::parse_from_rfc3339(end).unwrap();
+    let days = (end.with_timezone(&chrono::Utc) - chrono::Utc::now()).num_days();
+    assert!((89..=90).contains(&days), "{days}");
+
+    // The token: its scopes and its space list.
+    let bearer = Cred::Bearer(token.clone());
+    let me = get(s, "/v1/me", &bearer).await;
+    assert_eq!(me.status, StatusCode::OK, "{:?}", me.body);
+    assert_eq!(me.body["subject"]["handle"], "alice");
+    assert_eq!(me.body["spaces"], json!(["cfg"]));
+    assert_eq!(me.body["auth"], json!({"token": "personal"}));
+    let perms = get(s, "/v1/me/permissions?space=cfg", &bearer).await;
+    let list = perms.body["permissions"].as_array().unwrap();
+    assert!(list.contains(&json!("space.read")), "{list:?}");
+    assert!(
+        !list.contains(&json!("space.admin")),
+        "the scope read cuts it"
+    );
+    let perms = get(s, "/v1/me/permissions?space=net", &bearer).await;
+    assert_eq!(perms.body["permissions"], json!([]));
+    // An unlisted space is unreadable: 404.
+    let reply = get(s, "/v1/spaces/net/events", &bearer).await;
+    assert_eq!(reply.status, StatusCode::NOT_FOUND, "{:?}", reply.body);
+
+    // The list of the person shows the token without its secret.
+    let list = get(s, "/v1/tokens", &alice).await;
+    assert_eq!(list.status, StatusCode::OK, "{:?}", list.body);
+    let items = list.body["items"].as_array().unwrap();
+    assert_eq!(items.len(), 1);
+    assert!(items[0].get("token").is_none());
+
+    // Revocation ends the token at once.
+    let reply = post(s, &format!("/v1/tokens/{id}/revoke"), &alice, json!({})).await;
+    assert_eq!(reply.status, StatusCode::OK, "{:?}", reply.body);
+    assert!(reply.body["revoked_at"].is_string());
+    let me = get(s, "/v1/me", &bearer).await;
+    assert_eq!(
+        (me.status, me.code()),
+        (StatusCode::UNAUTHORIZED, "auth.invalid-token")
+    );
+
+    // An expired token and a person without a recent login.
+    let mut c = conn(s).await;
+    let (old, _) = mint(
+        &mut c,
+        w.alice,
+        TokenKind::Personal,
+        &["read"],
+        None,
+        TimeDelta::seconds(-1),
+    )
+    .await;
+    let reply = get(s, "/v1/me", &Cred::Bearer(old)).await;
+    assert_eq!(reply.status, StatusCode::UNAUTHORIZED);
+    let (fresh, _) = mint(
+        &mut c,
+        w.bob,
+        TokenKind::Personal,
+        &["read"],
+        None,
+        TimeDelta::days(1),
+    )
+    .await;
+    assert_eq!(
+        get(s, "/v1/me", &Cred::Bearer(fresh.clone())).await.status,
+        StatusCode::OK
+    );
+    sqlx::query("UPDATE subject SET last_login = now() - interval '31 days' WHERE id = $1")
+        .bind(w.bob.uuid())
+        .execute(&mut *c)
+        .await
+        .unwrap();
+    assert_eq!(
+        get(s, "/v1/me", &Cred::Bearer(fresh)).await.status,
+        StatusCode::UNAUTHORIZED
+    );
+    // A token of a kind that does not fit the subject.
+    let (wrong, _) = mint(
+        &mut c,
+        w.alice,
+        TokenKind::Service,
+        &["read"],
+        None,
+        TimeDelta::days(1),
+    )
+    .await;
+    assert_eq!(
+        get(s, "/v1/me", &Cred::Bearer(wrong)).await.status,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        get(s, "/v1/me", &Cred::Bearer("bmb_pat_unknown".into()))
+            .await
+            .status,
+        StatusCode::UNAUTHORIZED
+    );
+}
+
+#[sqlx::test(migrator = "bembel_store::MIGRATOR")]
+async fn service_tokens_rotate_and_enroll(pool: PgPool) {
+    let w = world(pool).await;
+    let s = &w.state;
+    let alice = session(s, w.alice, Kind::Cli).await;
+    let reply = post(
+        s,
+        "/v1/services",
+        &alice,
+        json!({"name": "chef", "space": "cfg", "description": "the Chef server"}),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::CREATED, "{:?}", reply.body);
+    let service = reply.body["id"].as_str().unwrap().to_owned();
+    let again = post(
+        s,
+        "/v1/services",
+        &alice,
+        json!({"name": "chef", "space": "cfg"}),
+    )
+    .await;
+    assert_eq!(again.code(), "key.taken");
+    let reply = post(
+        s,
+        "/v1/grants",
+        &alice,
+        json!({"subject": service, "role": "enroller", "space": "cfg"}),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::CREATED, "{:?}", reply.body);
+
+    // A service token lives at most 365 days.
+    let reply = post(
+        s,
+        "/v1/tokens",
+        &alice,
+        json!({"kind": "service", "subject": service, "name": "chef", "scopes": ["read", "write"]}),
+    )
+    .await;
+    // The grants of the service give no read.
+    assert_eq!(reply.code(), "validation.failed", "{:?}", reply.body);
+    let reply = post(
+        s,
+        "/v1/tokens",
+        &alice,
+        json!({"kind": "service", "subject": service, "name": "chef", "scopes": ["enroll"]}),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::CREATED, "{:?}", reply.body);
+    let token = reply.body["token"].as_str().unwrap().to_owned();
+    assert!(token.starts_with("bmb_svc_"));
+    let end =
+        chrono::DateTime::parse_from_rfc3339(reply.body["expires_at"].as_str().unwrap()).unwrap();
+    let days = (end.with_timezone(&chrono::Utc) - chrono::Utc::now()).num_days();
+    assert!((364..=365).contains(&days), "{days}");
+    let bearer = Cred::Bearer(token);
+    let me = get(s, "/v1/me", &bearer).await;
+    assert_eq!(me.body["subject"]["kind"], "service", "{:?}", me.body);
+
+    // Enrollment of unknown records skips them.
+    let reply = post(
+        s,
+        "/v1/spaces/cfg/tokens/enroll",
+        &bearer,
+        json!({"records": [ULID]}),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::CREATED, "{:?}", reply.body);
+    assert_eq!(reply.body["items"], json!([]));
+    assert_eq!(reply.body["skipped"].as_array().unwrap().len(), 1);
+    // A person does not enroll.
+    let reply = post(
+        s,
+        "/v1/spaces/cfg/tokens/enroll",
+        &alice,
+        json!({"records": [ULID]}),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::FORBIDDEN, "{:?}", reply.body);
+
+    // Rotation: a new token; the old one ends within 7 days.
+    let reply = post(s, "/v1/tokens/self/rotate", &bearer, json!({})).await;
+    assert_eq!(
+        reply.status,
+        StatusCode::CREATED.max(reply.status),
+        "{:?}",
+        reply.body
+    );
+    assert!(reply.status.is_success(), "{:?}", reply.body);
+    let new = reply.body["token"].as_str().unwrap().to_owned();
+    assert!(new.starts_with("bmb_svc_"));
+    assert!(reply.body["expires_at"].is_string());
+    assert_eq!(
+        get(s, "/v1/me", &Cred::Bearer(new)).await.status,
+        StatusCode::OK
+    );
+    assert_eq!(get(s, "/v1/me", &bearer).await.status, StatusCode::OK);
+    let mut c = conn(s).await;
+    let left: f64 = sqlx::query_scalar(
+        "SELECT extract(epoch FROM min(expires_at) - now())::float8 FROM token WHERE revoked_at IS NULL",
+    )
+    .fetch_one(&mut *c)
+    .await
+    .unwrap();
+    assert!(left <= 7.0 * 86_400.0 + 5.0, "{left}");
+}
+
+#[sqlx::test(migrator = "bembel_store::MIGRATOR")]
+async fn agents_get_403_on_each_dagger_entry(pool: PgPool) {
+    let w = world(pool).await;
+    let s = &w.state;
+    let mut c = conn(s).await;
+    let agent = db::subject(&mut c, SubjectKind::Agent, "alice/helper", Some(w.alice)).await;
+    let (token, _) = mint(
+        &mut c,
+        agent,
+        TokenKind::Agent,
+        &["read", "write"],
+        None,
+        TimeDelta::days(1),
+    )
+    .await;
+    let bearer = Cred::Bearer(token);
+    let me = get(s, "/v1/me", &bearer).await;
+    assert_eq!(me.status, StatusCode::OK, "{:?}", me.body);
+    assert_eq!(me.body["acts_for"]["handle"], "alice");
+
+    let daggers: Vec<_> = s.registry.iter().filter(|op| !op.agents).collect();
+    assert!(daggers.len() >= 10, "{}", daggers.len());
+    for op in daggers {
+        let body = matches!(op.body, Body::Json(_)).then(|| json!({}));
+        let reply = call(s, method(op.method), &fill(op.route), &bearer, body).await;
+        assert_eq!(
+            reply.status,
+            StatusCode::FORBIDDEN,
+            "{}: {:?}",
+            op.name,
+            reply.body
+        );
+    }
+    // The agent itself reads where its person reads.
+    let reply = get(s, "/v1/me/permissions?space=cfg", &bearer).await;
+    let list = reply.body["permissions"].as_array().unwrap();
+    assert!(list.contains(&json!("space.read")));
+    assert!(
+        !list.contains(&json!("space.admin")),
+        "agents never administer"
+    );
+}
+
+#[sqlx::test(migrator = "bembel_store::MIGRATOR")]
+async fn session_only_entries_refuse_tokens(pool: PgPool) {
+    let w = world(pool).await;
+    let s = &w.state;
+    let mut c = conn(s).await;
+    let all = ["read", "write", "observe", "enroll", "pull"];
+    let (personal, _) = mint(
+        &mut c,
+        w.alice,
+        TokenKind::Personal,
+        &all,
+        None,
+        TimeDelta::days(1),
+    )
+    .await;
+    let svc = service(&mut c, "ci", w.cfg).await;
+    let (service, _) = mint(
+        &mut c,
+        svc,
+        TokenKind::Service,
+        &["read"],
+        None,
+        TimeDelta::days(1),
+    )
+    .await;
+    let only: Vec<_> = s
+        .registry
+        .iter()
+        .filter(|op| op.auth == Auth::SESSION)
+        .collect();
+    assert!(only.len() >= 8, "{}", only.len());
+    for op in only {
+        let body = matches!(op.body, Body::Json(_)).then(|| json!({}));
+        for token in [&personal, &service] {
+            let reply = call(
+                s,
+                method(op.method),
+                &fill(op.route),
+                &Cred::Bearer(token.clone()),
+                body.clone(),
+            )
+            .await;
+            assert_eq!(
+                reply.status,
+                StatusCode::FORBIDDEN,
+                "{}: {:?}",
+                op.name,
+                reply.body
+            );
+            assert!(
+                matches!(reply.code(), "auth.session-required" | "join.approver-kind"),
+                "{}: {:?}",
+                op.name,
+                reply.body
+            );
+        }
+    }
+    // The same entry with a session passes.
+    let alice = session(s, w.alice, Kind::Cli).await;
+    assert_eq!(
+        get(s, "/v1/grants?space=cfg", &alice).await.status,
+        StatusCode::OK
+    );
+}
+
+#[sqlx::test(migrator = "bembel_store::MIGRATOR")]
+async fn unreadable_space_gives_404(pool: PgPool) {
+    let w = world(pool).await;
+    let s = &w.state;
+    let mut c = conn(s).await;
+    db::grant(&mut c, w.bob, "viewer", Some(w.net)).await;
+    let bob = session(s, w.bob, Kind::Cli).await;
+    let alice = session(s, w.alice, Kind::Cli).await;
+
+    // Query, path, body and object: a space that bob cannot read is 404.
+    let reply = get(s, "/v1/grants?space=cfg", &bob).await;
+    assert_eq!(
+        (reply.status, reply.code()),
+        (StatusCode::NOT_FOUND, "not-found")
+    );
+    assert_eq!(
+        get(s, "/v1/spaces/cfg/events", &bob).await.status,
+        StatusCode::NOT_FOUND
+    );
+    let reply = post(
+        s,
+        "/v1/services",
+        &bob,
+        json!({"name": "x", "space": "cfg"}),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::NOT_FOUND, "{:?}", reply.body);
+    let grant = post(
+        s,
+        "/v1/grants",
+        &alice,
+        json!({"subject": w.bob.to_string(), "role": "editor", "space": "cfg"}),
+    )
+    .await;
+    assert_eq!(grant.status, StatusCode::CREATED, "{:?}", grant.body);
+    let id = grant.body["id"].as_str().unwrap();
+    // bob reads cfg now, but does not administer it: 403.
+    let reply = call(s, Method::DELETE, &format!("/v1/grants/{id}"), &bob, None).await;
+    assert_eq!(
+        (reply.status, reply.code()),
+        (StatusCode::FORBIDDEN, "permission.denied")
+    );
+    assert_eq!(reply.body["required_permission"], "space.admin");
+    // A space that does not exist is 404 too.
+    assert_eq!(
+        get(s, "/v1/grants?space=nope", &bob).await.status,
+        StatusCode::NOT_FOUND
+    );
+    // A space that bob reads, without the permission: 403.
+    let reply = get(s, "/v1/grants?space=net", &bob).await;
+    assert_eq!(reply.status, StatusCode::FORBIDDEN);
+    let reply = call(s, Method::DELETE, &format!("/v1/grants/{id}"), &alice, None).await;
+    assert_eq!(reply.status, StatusCode::NO_CONTENT, "{:?}", reply.body);
+    // The grant is gone at once: the handler drops the cache.
+    assert_eq!(
+        get(s, "/v1/spaces/cfg/events", &bob).await.status,
+        StatusCode::NOT_FOUND
+    );
+}
+
+#[sqlx::test(migrator = "bembel_store::MIGRATOR")]
+async fn audit_rows_for_allowed_and_refused_calls(pool: PgPool) {
+    let w = world(pool).await;
+    let s = &w.state;
+    let mut c = conn(s).await;
+    db::grant(&mut c, w.bob, "viewer", Some(w.net)).await;
+    let bob = session(s, w.bob, Kind::Cli).await;
+    let alice = session(s, w.alice, Kind::Cli).await;
+
+    let ok = post(
+        s,
+        "/v1/grants",
+        &alice,
+        json!({"subject": w.bob.to_string(), "role": "editor", "space": "net"}),
+    )
+    .await;
+    assert_eq!(ok.status, StatusCode::CREATED, "{:?}", ok.body);
+    let refused = post(
+        s,
+        "/v1/grants",
+        &bob,
+        json!({"subject": w.bob.to_string(), "role": "owner", "space": "net"}),
+    )
+    .await;
+    assert_eq!(refused.status, StatusCode::FORBIDDEN, "{:?}", refused.body);
+    // A bad credential gives no row.
+    let reply = get(s, "/v1/me", &Cred::Bearer("bmb_pat_nothing".into())).await;
+    assert_eq!(reply.status, StatusCode::UNAUTHORIZED);
+    // A read gives no row.
+    assert_eq!(
+        get(s, "/v1/grants?space=net", &alice).await.status,
+        StatusCode::OK
+    );
+
+    assert_eq!(audit_rows(&mut c, "audit", "grants.create", "ok").await, 1);
+    assert_eq!(
+        audit_rows(&mut c, "audit_access", "grants.create", "denied").await,
+        1
+    );
+    let total: i64 = sqlx::query_scalar(
+        "SELECT (SELECT count(*) FROM audit) + (SELECT count(*) FROM audit_access)",
+    )
+    .fetch_one(&mut *c)
+    .await
+    .unwrap();
+    assert_eq!(total, 2);
+    let (actor, space, origin, detail): (uuid::Uuid, Option<i16>, String, Value) = sqlx::query_as(
+        "SELECT actor, space, origin, detail FROM audit_access WHERE operation = 'grants.create'",
+    )
+    .fetch_one(&mut *c)
+    .await
+    .unwrap();
+    assert_eq!((actor, space, origin.as_str()), (w.bob.uuid(), None, "cli"));
+    assert_eq!(detail["code"], "permission.denied");
+
+    // audit.list needs a reason and leaves a row with it.
+    let reply = get(s, "/v1/audit", &alice).await;
+    assert!(reply.status.is_client_error(), "{:?}", reply.body);
+    let reply = get(s, "/v1/audit?reason=ticket%2042", &alice).await;
+    assert_eq!(reply.status, StatusCode::OK, "{:?}", reply.body);
+    let items = reply.body["items"].as_array().unwrap();
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0]["operation"], "grants.create");
+    assert_eq!(items[0]["outcome"], "ok");
+    let reply = get(s, "/v1/audit?reason=x&table=access", &alice).await;
+    let items = reply.body["items"].as_array().unwrap();
+    assert!(items.iter().any(|i| i["outcome"] == "denied"), "{items:?}");
+    let reason: Value = sqlx::query_scalar(
+        "SELECT detail FROM audit_access WHERE operation = 'audit.list' ORDER BY id LIMIT 1",
+    )
+    .fetch_one(&mut *c)
+    .await
+    .unwrap();
+    assert_eq!(reason["reason"], "ticket 42");
+    // bob may not read the audit log.
+    assert_eq!(
+        get(s, "/v1/audit?reason=x", &bob).await.status,
+        StatusCode::FORBIDDEN
+    );
+}
+
+#[sqlx::test(migrator = "bembel_store::MIGRATOR")]
+async fn grants_teams_and_permissions(pool: PgPool) {
+    let w = world(pool).await;
+    let s = &w.state;
+    let mut c = conn(s).await;
+    let alice = session(s, w.alice, Kind::Cli).await;
+    let bob = session(s, w.bob, Kind::Cli).await;
+
+    // alice is in the owner team and a landscape admin.
+    let me = get(s, "/v1/me", &alice).await;
+    assert_eq!(me.body["teams"][0]["handle"], "infra", "{:?}", me.body);
+    let perms = get(s, "/v1/me/permissions?space=cfg", &alice).await;
+    let list = perms.body["permissions"].as_array().unwrap().clone();
+    assert!(list.contains(&json!("space.admin")), "{list:?}");
+    let perms = get(s, "/v1/me/permissions", &alice).await;
+    assert!(
+        perms.body["permissions"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("landscape.admin"))
+    );
+
+    // A landscape viewer reads each space.
+    let reply = post(
+        s,
+        "/v1/grants",
+        &alice,
+        json!({"subject": w.bob.to_string(), "role": "viewer"}),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::CREATED, "{:?}", reply.body);
+    for space in ["cfg", "net"] {
+        let perms = get(s, &format!("/v1/me/permissions?space={space}"), &bob).await;
+        assert!(
+            perms.body["permissions"]
+                .as_array()
+                .unwrap()
+                .contains(&json!("space.read"))
+        );
+    }
+    // A role that the landscape does not take.
+    let reply = post(
+        s,
+        "/v1/grants",
+        &alice,
+        json!({"subject": w.bob.to_string(), "role": "editor"}),
+    )
+    .await;
+    assert_eq!(
+        reply.status,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "{:?}",
+        reply.body
+    );
+    // The same grant twice.
+    let reply = post(
+        s,
+        "/v1/grants",
+        &alice,
+        json!({"subject": w.bob.to_string(), "role": "viewer"}),
+    )
+    .await;
+    assert_eq!(reply.code(), "key.taken");
+
+    // A space admin without landscape.admin gives no landscape grant.
+    let carol = person(&mut c, "carol").await;
+    db::grant(&mut c, carol, "owner", Some(w.cfg)).await;
+    let carol_s = session(s, carol, Kind::Cli).await;
+    let reply = post(
+        s,
+        "/v1/grants",
+        &carol_s,
+        json!({"subject": w.bob.to_string(), "role": "editor", "space": "cfg"}),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::CREATED, "{:?}", reply.body);
+    let reply = post(
+        s,
+        "/v1/grants",
+        &carol_s,
+        json!({"subject": carol.to_string(), "role": "viewer"}),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::FORBIDDEN, "{:?}", reply.body);
+    let list = get(s, "/v1/grants?space=cfg", &carol_s).await;
+    assert_eq!(
+        list.body["items"].as_array().unwrap().len(),
+        2,
+        "{:?}",
+        list.body
+    );
+
+    // Teams.
+    let reply = post(
+        s,
+        "/v1/teams",
+        &alice,
+        json!({"handle": "netops", "oidc_group": "bembel-netops", "title": "Network"}),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::CREATED, "{:?}", reply.body);
+    let reply = post(
+        s,
+        "/v1/teams",
+        &bob,
+        json!({"handle": "other", "oidc_group": "bembel-other", "title": "Other"}),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::FORBIDDEN, "{:?}", reply.body);
+    let teams = get(s, "/v1/teams", &alice).await;
+    assert_eq!(
+        teams.body["items"].as_array().unwrap().len(),
+        2,
+        "{:?}",
+        teams.body
+    );
+
+    // An expired grant counts no more.
+    sqlx::query("UPDATE grant_row SET expires_at = now() - interval '1 second' WHERE subject = $1 AND space IS NULL")
+        .bind(w.bob.uuid())
+        .execute(&mut *c)
+        .await
+        .unwrap();
+    bembel_server::access::invalidate();
+    let perms = get(s, "/v1/me/permissions?space=net", &bob).await;
+    assert_eq!(perms.body["permissions"], json!([]));
+}
+
+#[sqlx::test(migrator = "bembel_store::MIGRATOR")]
+async fn agents_of_a_person(pool: PgPool) {
+    let w = world(pool).await;
+    let s = &w.state;
+    let alice = session(s, w.alice, Kind::Cli).await;
+    let bob = session(s, w.bob, Kind::Cli).await;
+    let reply = post(s, "/v1/agents", &alice, json!({"name": "helper"})).await;
+    assert_eq!(reply.status, StatusCode::CREATED, "{:?}", reply.body);
+    assert_eq!(reply.body["handle"], "alice/helper");
+    let agent = reply.body["id"].as_str().unwrap().to_owned();
+    assert_eq!(
+        post(s, "/v1/agents", &alice, json!({"name": "helper"}))
+            .await
+            .code(),
+        "key.taken"
+    );
+    let list = get(s, "/v1/agents", &alice).await;
+    assert_eq!(list.body["items"].as_array().unwrap().len(), 1);
+    assert_eq!(get(s, "/v1/agents", &bob).await.body["items"], json!([]));
+
+    // An agent token: 30 days at most, never a session scope.
+    let reply = post(
+        s,
+        "/v1/tokens",
+        &alice,
+        json!({"kind": "agent", "subject": agent, "name": "mcp", "scopes": ["read"]}),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::CREATED, "{:?}", reply.body);
+    let token = reply.body["token"].as_str().unwrap().to_owned();
+    assert!(token.starts_with("bmb_agt_"));
+    let end =
+        chrono::DateTime::parse_from_rfc3339(reply.body["expires_at"].as_str().unwrap()).unwrap();
+    assert!((end.with_timezone(&chrono::Utc) - chrono::Utc::now()).num_days() <= 30);
+    // bob may not mint a token for the agent of alice.
+    let reply = post(
+        s,
+        "/v1/tokens",
+        &bob,
+        json!({"kind": "agent", "subject": agent, "name": "x"}),
+    )
+    .await;
+    assert!(
+        matches!(reply.status.as_u16(), 403 | 404),
+        "{:?}",
+        reply.body
+    );
+
+    let bearer = Cred::Bearer(token);
+    assert_eq!(get(s, "/v1/me", &bearer).await.status, StatusCode::OK);
+    // bob does not see the agent; alice disables it.
+    let path = format!("/v1/agents/{agent}/disable");
+    assert_eq!(
+        post(s, &path, &bob, json!({})).await.status,
+        StatusCode::NOT_FOUND
+    );
+    let reply = post(s, &path, &alice, json!({})).await;
+    assert_eq!(reply.status, StatusCode::OK, "{:?}", reply.body);
+    assert_eq!(reply.body["disabled"], true);
+    assert_eq!(
+        get(s, "/v1/me", &bearer).await.status,
+        StatusCode::UNAUTHORIZED
+    );
+}
+
+#[sqlx::test(migrator = "bembel_store::MIGRATOR")]
+async fn forget_a_person(pool: PgPool) {
+    let w = world(pool).await;
+    let s = &w.state;
+    let alice = session(s, w.alice, Kind::Cli).await;
+    let bob = session(s, w.bob, Kind::Cli).await;
+    let mut c = conn(s).await;
+    let (token, _) = mint(
+        &mut c,
+        w.bob,
+        TokenKind::Personal,
+        &["read"],
+        None,
+        TimeDelta::days(1),
+    )
+    .await;
+    let path = format!("/v1/subjects/{}/forget", w.bob);
+    let reply = post(s, &path, &bob, json!({"reason": "x"})).await;
+    assert_eq!(reply.status, StatusCode::FORBIDDEN, "{:?}", reply.body);
+    let reply = post(s, &path, &alice, json!({"reason": "request 42"})).await;
+    assert_eq!(reply.status, StatusCode::OK, "{:?}", reply.body);
+    let handle = reply.body["handle"].as_str().unwrap();
+    assert!(
+        handle.starts_with("former-") && handle.len() == 15,
+        "{handle}"
+    );
+    assert_eq!(
+        get(s, "/v1/me", &bob).await.status,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        get(s, "/v1/me", &Cred::Bearer(token)).await.status,
+        StatusCode::UNAUTHORIZED
+    );
+    let (issuer, external): (Option<String>, Option<String>) =
+        sqlx::query_as("SELECT issuer, external_id FROM subject WHERE id = $1")
+            .bind(w.bob.uuid())
+            .fetch_one(&mut *c)
+            .await
+            .unwrap();
+    assert_eq!((issuer, external), (None, None));
+    let detail: Value = sqlx::query_scalar(
+        "SELECT detail FROM audit WHERE operation = 'subjects.forget' AND outcome = 'ok'",
+    )
+    .fetch_one(&mut *c)
+    .await
+    .unwrap();
+    assert_eq!(detail["reason"], "request 42");
+}
+
+#[sqlx::test(migrator = "bembel_store::MIGRATOR")]
+async fn browser_writes_need_csrf_and_origin(pool: PgPool) {
+    let w = world(pool).await;
+    let s = &w.state;
+    let Cred::Browser { secret, csrf } = session(s, w.alice, Kind::Browser).await else {
+        unreachable!()
+    };
+    let good = Cred::Browser {
+        secret: secret.clone(),
+        csrf: csrf.clone(),
+    };
+    let me = get(s, "/v1/me", &Cred::Cli(secret.clone())).await;
+    assert_eq!(me.body["csrf"], csrf.as_str(), "{:?}", me.body);
+    assert_eq!(me.body["auth"], "browser-session");
+    // A read needs neither.
+    assert_eq!(
+        get(s, "/v1/me", &Cred::Cli(secret.clone())).await.status,
+        StatusCode::OK
+    );
+    let body = json!({"name": "helper"});
+    // A write without the CSRF value: 403.
+    let reply = post(s, "/v1/agents", &Cred::Cli(secret.clone()), body.clone()).await;
+    assert_eq!(reply.status, StatusCode::FORBIDDEN, "{:?}", reply.body);
+    let bad = Cred::Browser {
+        secret: secret.clone(),
+        csrf: "wrong".into(),
+    };
+    assert_eq!(
+        post(s, "/v1/agents", &bad, body.clone()).await.status,
+        StatusCode::FORBIDDEN
+    );
+    // A foreign Origin: 403.
+    let request = http::Request::post("/v1/agents")
+        .header(http::header::COOKIE, format!("bembel_session={secret}"))
+        .header("x-bembel-csrf", &csrf)
+        .header(http::header::ORIGIN, "https://evil.example.org")
+        .header(http::header::CONTENT_TYPE, "application/json")
+        .body(axum::body::Body::from(body.to_string()))
+        .unwrap();
+    assert_eq!(send(s, request).await.status, StatusCode::FORBIDDEN);
+    let reply = post(s, "/v1/agents", &good, body).await;
+    assert_eq!(reply.status, StatusCode::CREATED, "{:?}", reply.body);
+
+    // Bembel-Origin: only a browser session says ui; nobody says chat.
+    let request = |origin: &str, cred: &Cred| {
+        let mut r = p6_common::request(Method::GET, "/v1/me", cred, None);
+        r.headers_mut()
+            .insert("bembel-origin", origin.parse().unwrap());
+        r
+    };
+    let cli = session(s, w.alice, Kind::Cli).await;
+    assert_eq!(send(s, request("ui", &good)).await.status, StatusCode::OK);
+    assert_eq!(
+        send(s, request("ui", &cli)).await.status,
+        StatusCode::BAD_REQUEST
+    );
+    assert_eq!(
+        send(s, request("chat", &good)).await.status,
+        StatusCode::BAD_REQUEST
+    );
+    assert_eq!(
+        send(s, request("adapter:ona", &cli)).await.status,
+        StatusCode::BAD_REQUEST
+    );
+    assert_eq!(send(s, request("cli", &cli)).await.status, StatusCode::OK);
+}
+
+#[sqlx::test(migrator = "bembel_store::MIGRATOR")]
+async fn trusted_issuer_jwt(pool: PgPool) {
+    let issuer = FakeIssuer::start().await;
+    let mut config = config(None);
+    config.auth.trusted_issuers = vec![TrustedIssuer {
+        issuer: issuer.url().to_owned(),
+        audience: "bembel".into(),
+        discovery_url: String::new(),
+        subjects: vec![SubjectMap {
+            pattern: "system:serviceaccount:ci:[a-z-]+".into(),
+            service: "ci-runner".into(),
+        }],
+    }];
+    let s = state(pool, config);
+    let mut c = conn(&s).await;
+    let infra = db::team(&mut c, "infra").await;
+    let cfg = db::space(&mut c, "cfg", &infra, &[]).await.id;
+    let svc = service(&mut c, "ci-runner", cfg).await;
+    db::grant(&mut c, svc, "writer", Some(cfg)).await;
+
+    let jwt = issuer.workload_jwt("system:serviceaccount:ci:runner", "bembel");
+    let me = get(&s, "/v1/me", &Cred::Bearer(jwt)).await;
+    assert_eq!(me.status, StatusCode::OK, "{:?}", me.body);
+    assert_eq!(me.body["subject"]["handle"], "ci-runner");
+    assert_eq!(me.body["auth"], "jwt");
+    for jwt in [
+        issuer.workload_jwt("system:serviceaccount:ci:runner", "other"),
+        issuer.workload_jwt("system:serviceaccount:prod:runner", "bembel"),
+        issuer.workload_jwt("xsystem:serviceaccount:ci:runner", "bembel"),
+    ] {
+        let reply = get(&s, "/v1/me", &Cred::Bearer(jwt)).await;
+        assert_eq!(reply.status, StatusCode::UNAUTHORIZED, "{:?}", reply.body);
+    }
+    issuer.set_now(chrono::Utc::now().timestamp() - 3600);
+    let old = issuer.workload_jwt("system:serviceaccount:ci:runner", "bembel");
+    assert_eq!(
+        get(&s, "/v1/me", &Cred::Bearer(old)).await.status,
+        StatusCode::UNAUTHORIZED
+    );
+}
+
+#[sqlx::test(migrator = "bembel_store::MIGRATOR")]
+async fn sweep_removes_ended_rows(pool: PgPool) {
+    let w = world(pool).await;
+    let s = &w.state;
+    let mut c = conn(s).await;
+    let _live = session(s, w.alice, Kind::Cli).await;
+    let _ended = session(s, w.bob, Kind::Cli).await;
+    sqlx::query("UPDATE session SET idle_end = now() - interval '1 second' WHERE subject = $1")
+        .bind(w.bob.uuid())
+        .execute(&mut *c)
+        .await
+        .unwrap();
+    mint(
+        &mut c,
+        w.alice,
+        TokenKind::Personal,
+        &["read"],
+        None,
+        TimeDelta::days(1),
+    )
+    .await;
+    mint(
+        &mut c,
+        w.alice,
+        TokenKind::Personal,
+        &["read"],
+        None,
+        TimeDelta::days(-1),
+    )
+    .await;
+    let (_, revoked) = mint(
+        &mut c,
+        w.alice,
+        TokenKind::Personal,
+        &["read"],
+        None,
+        TimeDelta::days(1),
+    )
+    .await;
+    sqlx::query("UPDATE token SET revoked_at = now() - interval '8 days' WHERE id = $1")
+        .bind(revoked)
+        .execute(&mut *c)
+        .await
+        .unwrap();
+    bembel_server::auth::sweep(s).await.unwrap();
+    let counts: (i64, i64) =
+        sqlx::query_as("SELECT (SELECT count(*) FROM session), (SELECT count(*) FROM token)")
+            .fetch_one(&mut *c)
+            .await
+            .unwrap();
+    assert_eq!(counts, (1, 1));
+}
