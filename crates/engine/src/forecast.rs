@@ -1093,9 +1093,17 @@ impl Engine {
             })
             .await?;
         store_forecast(&self.pool, id, &steps, at).await?;
+        // The hash of the real result would let an agent test guesses of
+        // the redacted values. An agent gets the hash of what it sees; it
+        // binds to no approval, and agents never approve or join.
+        let hash = if actor.is_agent() {
+            hash_of(&shown)?
+        } else {
+            steps.hash
+        };
         Ok(Forecast {
             branch: BranchId::from_uuid(id),
-            hash: steps.hash,
+            hash,
             result: shown,
             counts: steps.counts,
             four_eyes: steps.four_eyes,

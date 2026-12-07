@@ -1317,7 +1317,7 @@ async fn agents_get_redacted_diffs_and_forecasts(pool: PgPool) {
             .unwrap()
             .contains("vault://kv/b")
     );
-    assert_eq!(real.hash, shown.hash);
+    assert_ne!(real.hash, shown.hash);
 }
 
 /// A rule whose check fails with the token in the error text.
@@ -1375,7 +1375,7 @@ async fn agents_get_redacted_finding_messages_in_forecasts(pool: PgPool) {
         messages(&shown)
     );
     assert_eq!(messages(&shown).len(), messages(&real).len());
-    assert_eq!(real.hash, shown.hash);
+    assert_ne!(real.hash, shown.hash);
 }
 
 #[sqlx::test(migrator = "bembel_store::MIGRATOR")]
@@ -1569,7 +1569,8 @@ async fn agents_get_no_related_values_in_rule_errors(pool: PgPool) {
         real.result.gates
     );
     assert_eq!(gap_message(&shown), "the rule gives an error: [redacted]");
-    assert_eq!(real.hash, shown.hash);
+    // The agent gets no hash of the real result.
+    assert_ne!(real.hash, shown.hash);
 
     // `records.profile-gap`.
     let BranchSel::Id(id) = branch else {

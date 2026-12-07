@@ -90,6 +90,7 @@ Every client passes one access check in the engine: the web UI, the CLI, MCP, th
   | Another message of a record with a `sensitive` or `secret-ref` value | `[redacted]` for the whole message. A replacement inside the text would tell whether a text of the agent equals a hidden value. |
   | Another message | The message. Placeholders never show a `sensitive` or `secret-ref` value. |
 
+- The forecast hash covers the real result, so it would let an agent test guesses of hidden values. A forecast answer to an agent carries the hash of the redacted result, which binds to no approval. The event feed shows an agent `[redacted]` for `forecast_hash`.
 - The person or an admin can disable an agent. This revokes all its tokens at once.
 - An MCP client uses an agent token; see [MCP](/bembel/design/contract/#mcp).
 

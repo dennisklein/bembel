@@ -425,6 +425,18 @@ async fn an_agent_approver_gets_403(pool: PgPool) {
         .approve(&fx.ada, &fx.name, &sel, approve(&forecast.hash))
         .await
         .unwrap();
+    // The feed shows the forecast hash to the person, not to the agent: the
+    // hash of the real result lets an agent test guesses of hidden values.
+    let hash_of_feed = |actor| {
+        let (engine, name) = (&fx.engine, &fx.name);
+        async move {
+            let query = serde_json::from_value(json!({"types": "branch.approved"})).unwrap();
+            let list = engine.events_list(actor, name, &query).await.unwrap();
+            list.items[0].data["forecast_hash"].clone()
+        }
+    };
+    assert_eq!(hash_of_feed(&fx.ada).await, json!(forecast.hash));
+    assert_eq!(hash_of_feed(&agent).await, json!("[redacted]"));
 }
 
 /// A rules step that finds a `stop` on each record with `a = "z"`.

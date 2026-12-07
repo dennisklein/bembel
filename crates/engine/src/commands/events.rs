@@ -7,6 +7,7 @@ use bembel_core::event::{Event, EventType};
 use bembel_core::id::{BranchId, ChangeSetId, CommandId, from_uuid};
 use bembel_core::page::PageParams;
 use bembel_core::problem::{Code, Problem};
+use bembel_core::value::REDACTED;
 use bembel_core::{Actor, Permission, Result, SpaceName, Timestamp};
 use bembel_store::DbResultExt;
 use serde_json::Value;
@@ -187,6 +188,11 @@ impl Engine {
                 let mut cloud = to_event(space, line)?.to_cloud_event(instance, url);
                 if let Some(words) = &words {
                     redact(&mut cloud.data, words);
+                    // The hash of a forecast lets an agent test guesses of
+                    // redacted values.
+                    if let Some(hash) = cloud.data.get_mut("forecast_hash") {
+                        *hash = Value::String(REDACTED.into());
+                    }
                 }
                 Ok(cloud)
             })

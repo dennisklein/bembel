@@ -77,7 +77,7 @@ Word changes are commands: `word.put`, `word.deprecate`, `word.retire`, `word.pu
 | `branches.diff` | `GET /v1/spaces/{space}/branches/{branch}/diff` | page | Changed records and words with `base`, `ours`, `theirs` | `space.read` | none |
 | `branches.evidence-add` | `POST /v1/spaces/{space}/branches/{branch}/evidence` | `title`, `media`, `body` | Evidence | `branch.write` | required |
 | `branches.evidence-list` | `GET /v1/spaces/{space}/branches/{branch}/evidence` | page | List | `space.read` | none |
-| `branches.forecast` | `POST /v1/spaces/{space}/branches/{branch}/forecast` | — | Forecast with hash and read set | `join.request` | none |
+| `branches.forecast` | `POST /v1/spaces/{space}/branches/{branch}/forecast` | — | Forecast with hash and read set. An agent gets the hash of the redacted result. | `join.request` | none |
 | `branches.request-review` | `POST /v1/spaces/{space}/branches/{branch}/request-review` | `note` | Branch | `join.request` | required |
 | `branches.close` | `POST /v1/spaces/{space}/branches/{branch}/close` | `reason` | Branch | `join.request` (own), `space.admin` (any) | required |
 | `branches.approve` † | `POST /v1/spaces/{space}/branches/{branch}/approve` | `forecast_hash`, `accept[]`, `note` | Approval | `join.approve`, session only | required |
