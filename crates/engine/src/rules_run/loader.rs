@@ -18,7 +18,7 @@ use bembel_core::word::{Declaration, Word, WordState};
 use bembel_core::{Code, Result, Timestamp};
 use bembel_rules::{
     CheckEnv, Checked, EvalInput, FindValue, Relation, RelationCall, Snapshot, Usage,
-    Value as RuleValue,
+    Value as RuleValue, WordLookup,
 };
 use bembel_store::{Conn, DbResultExt};
 use serde_json::Value;
@@ -642,27 +642,28 @@ impl Loader<'_, '_, '_> {
             self.nested + 1,
         ))
         .await?;
-        let ctx = view.rule_context();
-        let params = BTreeMap::new();
-        let now = self.reader.now;
-        let hits = candidates
-            .iter()
-            .filter_map(|c| {
-                let this = snapshot.record(c.id.ulid)?;
-                let input = EvalInput {
-                    this,
-                    now,
-                    ctx: &ctx,
-                    params: Some(&params),
-                    snapshot: &snapshot,
-                };
-                matches!(
-                    engine.rules.eval(&checked, &input),
-                    Ok(RuleValue::Bool(true))
-                )
-                .then(|| Record::clone(this))
-            })
-            .collect();
+        let (ctx, now) = (view.rule_context(), self.reader.now);
+        let rules = engine.rules.clone();
+        let things: Vec<Ulid> = candidates.iter().map(|c| c.id.ulid).collect();
+        let hits = crate::rules_run::blocking(move || {
+            let params = BTreeMap::new();
+            things
+                .iter()
+                .filter_map(|thing| {
+                    let this = snapshot.record(*thing)?;
+                    let input = EvalInput {
+                        this,
+                        now,
+                        ctx: &ctx,
+                        params: Some(&params),
+                        snapshot: &snapshot,
+                    };
+                    matches!(rules.eval(&checked, &input), Ok(RuleValue::Bool(true)))
+                        .then(|| Record::clone(this))
+                })
+                .collect()
+        })
+        .await?;
         Ok(Some(hits))
     }
 
@@ -1204,6 +1205,15 @@ pub(crate) async fn load(
     }
     let all: Vec<Ulid> = loader.records.keys().copied().collect();
     for record in loader.records.into_values() {
+        // The words of the space of a record describe its values: their
+        // types, and which values an agent never reads.
+        if let Some(view) = loader.views.get(&record.space) {
+            for path in record.values.keys().chain(record.observed.keys()) {
+                if let Some(def) = WordLookup::field(&view.words, path) {
+                    snapshot.describe(path.clone(), def);
+                }
+            }
+        }
         snapshot.insert(Arc::new(record));
     }
     let engine = loader.reader.engine;

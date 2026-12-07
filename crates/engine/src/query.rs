@@ -16,10 +16,11 @@ use bembel_core::dto::read::{CountMode, RecordPage, RecordQuery};
 use bembel_core::field::{FieldDef, FieldType};
 use bembel_core::id::{FieldPath, ThingId, WordName, WordRef};
 use bembel_core::record::Record;
+use bembel_core::value::REDACTED;
 use bembel_core::word::{Declaration, WordType};
 use bembel_core::{Actor, Code, PageParams, Problem, Result, SpaceName};
 use bembel_rules::{
-    CheckEnv, Checked, EvalInput, RelationCall, Usage, Value as RuleValue, WordLookup,
+    CheckEnv, Checked, EvalInput, RelationCall, Snapshot, Usage, Value as RuleValue, WordLookup,
 };
 use bembel_store::{Conn, DbResultExt};
 use serde_json::{Value, json};
@@ -27,8 +28,11 @@ use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use crate::engine::Engine;
-use crate::read::{KindKey, ReadCx, ReadRow, SpaceView, record_of_row, redact};
-use crate::rules_run::loader::{self, Reader};
+use crate::read::{KindKey, ReadCx, ReadRow, SpaceView, is_redacted, record_of_row, redact};
+use crate::rules_run::{
+    self,
+    loader::{self, Reader},
+};
 use crate::wordset::WordSet;
 
 /// How long a page token is valid.
@@ -331,7 +335,9 @@ impl Columns {
 
     /// Fills `fields` and `denied` of records of one view. Plain paths
     /// and expressions read the records of the snapshot, with the values
-    /// of `from` fields.
+    /// of `from` fields. An agent gets `[redacted]` for a plain path of a
+    /// `sensitive` or `secret-ref` field; its expressions never see such
+    /// values.
     pub async fn fill(
         &self,
         engine: &Engine,
@@ -345,34 +351,31 @@ impl Columns {
             return Ok(());
         }
         let now = engine.clock.now();
+        let agent = rx.actor.is_agent();
         let calls = self.relations();
         let given: Vec<Record> = records.to_vec();
         let mut reader = Reader::read(engine, rx, now).with_params(params);
-        let snapshot = loader::load(conn, &mut reader, view, &calls, &[], given, 0).await?;
-        let ctx = view.rule_context();
-        for record in records.iter_mut() {
-            let Some(this) = snapshot.record(record.id.ulid).cloned() else {
+        let snapshot =
+            Arc::new(loader::load(conn, &mut reader, view, &calls, &[], given, 0).await?);
+        let computed = self
+            .compute(engine, &snapshot, view, records, now, params)
+            .await?;
+        for (record, mut values) in records.iter_mut().zip(computed) {
+            let Some(this) = snapshot.record(record.id.ulid) else {
                 continue;
             };
             for column in &self.items {
                 match column {
                     Column::Path(spec, path) => {
-                        let value = this.values.get(path).cloned().unwrap_or(Value::Null);
+                        let value = if agent && is_redacted(&view.words, path) {
+                            Value::String(REDACTED.into())
+                        } else {
+                            this.values.get(path).cloned().unwrap_or(Value::Null)
+                        };
                         record.fields.insert(spec.clone(), value);
                     }
-                    Column::Cel(spec, checked) => {
-                        let input = EvalInput {
-                            this: &this,
-                            now,
-                            ctx: &ctx,
-                            params,
-                            snapshot: &snapshot,
-                        };
-                        let value = engine
-                            .rules
-                            .eval(checked, &input)
-                            .map(|v| v.to_json())
-                            .unwrap_or(Value::Null);
+                    Column::Cel(spec, _) => {
+                        let value = values.remove(spec).unwrap_or(Value::Null);
                         record.fields.insert(spec.clone(), value);
                     }
                     Column::Denied(spec) => record.denied.push(spec.clone()),
@@ -380,6 +383,61 @@ impl Columns {
             }
         }
         Ok(())
+    }
+
+    /// The values of the computed columns of each record, on the blocking
+    /// pool. An evaluation error gives `null`.
+    async fn compute(
+        &self,
+        engine: &Engine,
+        snapshot: &Arc<Snapshot>,
+        view: &SpaceView,
+        records: &[Record],
+        now: bembel_core::Timestamp,
+        params: Option<&BTreeMap<String, RuleValue>>,
+    ) -> Result<Vec<BTreeMap<String, Value>>> {
+        let columns: Vec<(String, Checked)> = self
+            .items
+            .iter()
+            .filter_map(|c| match c {
+                Column::Cel(spec, checked) => Some((spec.clone(), checked.clone())),
+                _ => None,
+            })
+            .collect();
+        if columns.is_empty() {
+            return Ok(vec![BTreeMap::new(); records.len()]);
+        }
+        let things: Vec<_> = records.iter().map(|r| r.id.ulid).collect();
+        let (rules, snapshot) = (engine.rules.clone(), snapshot.clone());
+        let (ctx, params) = (view.rule_context(), params.cloned());
+        rules_run::blocking(move || {
+            things
+                .iter()
+                .map(|thing| {
+                    let Some(this) = snapshot.record(*thing) else {
+                        return BTreeMap::new();
+                    };
+                    let input = EvalInput {
+                        this,
+                        now,
+                        ctx: &ctx,
+                        params: params.as_ref(),
+                        snapshot: &snapshot,
+                    };
+                    columns
+                        .iter()
+                        .map(|(spec, checked)| {
+                            let value = rules
+                                .eval(checked, &input)
+                                .map(|v| v.to_json())
+                                .unwrap_or(Value::Null);
+                            (spec.clone(), value)
+                        })
+                        .collect()
+                })
+                .collect()
+        })
+        .await
     }
 }
 
@@ -530,14 +588,16 @@ impl Engine {
         })
     }
 
-    /// Evaluates the filter of a plan for a batch of candidates. An
-    /// evaluation error is no match.
+    /// Evaluates the filter of a plan for a batch of candidates, on the
+    /// blocking pool. An evaluation error is no match. A candidate after
+    /// `deadline` gives `422 query.too-costly`.
     pub(crate) async fn matches(
         &self,
         conn: &mut Conn,
         rx: &mut ReadCx<'_>,
         plan: &Plan,
         rows: &[ReadRow],
+        deadline: Instant,
     ) -> Result<Vec<Record>> {
         let view = &plan.view;
         let mut records = rows
@@ -555,21 +615,37 @@ impl Engine {
         let mut reader = Reader::read(self, rx, now).with_params(Some(&plan.params));
         let snapshot =
             loader::load(conn, &mut reader, view, &filter.relations, &[], given, 0).await?;
-        let ctx = view.rule_context();
-        records.retain(|record| {
-            let Some(this) = snapshot.record(record.id.ulid) else {
-                return false;
-            };
-            let input = EvalInput {
-                this,
-                now,
-                ctx: &ctx,
-                params: Some(&plan.params),
-                snapshot: &snapshot,
-            };
-            matches!(self.rules.eval(filter, &input), Ok(RuleValue::Bool(true)))
-        });
-        Ok(records)
+        let (rules, filter) = (self.rules.clone(), filter.clone());
+        let (ctx, params) = (view.rule_context(), plan.params.clone());
+        let hits = rules_run::blocking(move || {
+            let mut hits = Vec::with_capacity(records.len());
+            for record in records {
+                if Instant::now() > deadline {
+                    return None;
+                }
+                let Some(this) = snapshot.record(record.id.ulid) else {
+                    continue;
+                };
+                let input = EvalInput {
+                    this,
+                    now,
+                    ctx: &ctx,
+                    params: Some(&params),
+                    snapshot: &snapshot,
+                };
+                if matches!(rules.eval(&filter, &input), Ok(RuleValue::Bool(true))) {
+                    hits.push(record);
+                }
+            }
+            Some(hits)
+        })
+        .await?;
+        hits.ok_or_else(|| {
+            Problem::new(Code::QueryTooCostly).detail(format!(
+                "the query ran longer than {:?}",
+                self.config.query.timeout
+            ))
+        })
     }
 
     /// Runs a plan for one page. `after` is the key of the page token.
@@ -610,7 +686,9 @@ impl Engine {
                 let page = self
                     .kind_page(conn, &plan.view, &plan.kind, cursor, limit)
                     .await?;
-                let matched = self.matches(conn, rx, plan, &page.rows).await?;
+                let matched = self
+                    .matches(conn, rx, plan, &page.rows, started + limits.timeout)
+                    .await?;
                 let mut matched = matched.into_iter().peekable();
                 // Rows are in ULID order; stop at the hit that fills the page.
                 for row in &page.rows {
@@ -660,7 +738,10 @@ impl Engine {
                 .kind_page(conn, &plan.view, &plan.kind, cursor, BATCH)
                 .await?;
             scanned += page.rows.len() as u64;
-            all.extend(self.matches(conn, rx, plan, &page.rows).await?);
+            all.extend(
+                self.matches(conn, rx, plan, &page.rows, started + limits.timeout)
+                    .await?,
+            );
             if all.len() > limits.max_sort as usize {
                 return Err(too_costly(format!(
                     "a sort works up to {} matches",

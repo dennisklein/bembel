@@ -196,6 +196,23 @@ pub(crate) struct Evaluated {
     pub unchecked: Vec<Ulid>,
 }
 
+/// Runs CEL evaluations on the bounded blocking pool: off the threads of
+/// the runtime, and at most [`EVALUATIONS`] at one time. Rule runs,
+/// queries, columns, profiles and computed groups all evaluate here.
+pub(crate) async fn blocking<T, F>(work: F) -> Result<T>
+where
+    F: FnOnce() -> T + Send + 'static,
+    T: Send + 'static,
+{
+    let _permit = EVALUATIONS
+        .acquire()
+        .await
+        .map_err(|e| Problem::internal(e.to_string()))?;
+    tokio::task::spawn_blocking(work)
+        .await
+        .map_err(|e| Problem::internal(e.to_string()))
+}
+
 /// Evaluates the rules for the targets on the blocking pool. A thing that
 /// is not in the snapshot has no outcome.
 pub(crate) async fn evaluate(
@@ -205,16 +222,12 @@ pub(crate) async fn evaluate(
     targets: &[Ulid],
     limit: Option<Duration>,
 ) -> Result<Evaluated> {
-    let _permit = EVALUATIONS
-        .acquire()
-        .await
-        .map_err(|e| Problem::internal(e.to_string()))?;
     let engine = scope.engine.rules.clone();
     let (rules, snapshot) = (rules.clone(), snapshot.clone());
     let (now, ctx) = (scope.now, scope.ctx.clone());
     let targets = targets.to_vec();
     let started = Instant::now();
-    tokio::task::spawn_blocking(move || {
+    blocking(move || {
         let mut outcomes = Vec::new();
         let mut unchecked = Vec::new();
         for (index, thing) in targets.iter().enumerate() {
@@ -238,7 +251,6 @@ pub(crate) async fn evaluate(
         }
     })
     .await
-    .map_err(|e| Problem::internal(e.to_string()))
 }
 
 /// The names of the words that a branch other than main changed.

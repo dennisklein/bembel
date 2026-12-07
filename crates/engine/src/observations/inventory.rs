@@ -802,7 +802,8 @@ impl Engine {
             .into_iter()
             .filter(|r| r.kind == plan.kind.kind.to_string())
             .collect();
-        let mut hosts = self.matches(conn, &mut rx, &plan, &rows).await?;
+        let deadline = std::time::Instant::now() + self.config.query.timeout;
+        let mut hosts = self.matches(conn, &mut rx, &plan, &rows, deadline).await?;
         if hosts.is_empty() {
             return Err(not_found());
         }

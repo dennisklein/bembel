@@ -15,6 +15,7 @@ use bembel_core::problem::{Code, Problem};
 use bembel_core::value::canonical_text;
 use bembel_core::word::Declaration;
 use bembel_core::{Result, Values};
+use bembel_rules::{CheckEnv, Usage};
 use bembel_store::DbResultExt;
 use bembel_store::state::{self, RecordRow};
 use serde_json::{Value, json};
@@ -143,6 +144,9 @@ async fn guard(
         return Ok(());
     };
     let thing = change.id.uuid();
+    if cx.actor.is_agent() && cx.command.is_some() {
+        check_group_filters(cx, change, fields)?;
+    }
     if !cx.on_main() {
         for (path, def) in fields {
             let Some(value) = after.values.get(path) else {
@@ -186,6 +190,41 @@ async fn guard(
                     .with("endpoint", endpoint.to_string()));
             }
         }
+    }
+    Ok(())
+}
+
+/// Checks the filters of computed groups that an agent writes as an
+/// agent: a filter cannot name a `sensitive` or `secret-ref` field. The
+/// members of a group show to all readers, so a filter of an agent would
+/// show which records match a sensitive value.
+fn check_group_filters(cx: &WriteCx<'_>, change: &RecordChange<'_>, fields: &Fields) -> Result<()> {
+    let Some(after) = change.after else {
+        return Ok(());
+    };
+    for (path, def) in fields {
+        let Some(member) = def.members.as_ref().filter(|_| def.ty == FieldType::Text) else {
+            continue;
+        };
+        let Some(filter) = after.values.get(path).and_then(Value::as_str) else {
+            continue;
+        };
+        if !changed(change, path) {
+            continue;
+        }
+        let (uses, params) = (BTreeMap::new(), BTreeMap::new());
+        let env = CheckEnv {
+            words: &*cx.words,
+            on: member,
+            usage: Usage::Filter,
+            uses: &uses,
+            params: &params,
+            agent: true,
+        };
+        cx.engine
+            .rules
+            .check(filter, &env)
+            .map_err(|e| Problem::from(e).with("field", path.to_string()))?;
     }
     Ok(())
 }

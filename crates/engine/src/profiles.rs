@@ -15,7 +15,7 @@ use crate::engine::Engine;
 use crate::read::SpaceView;
 use crate::rules_run::compile::{self, Profile};
 use crate::rules_run::loader::{self, Reader};
-use crate::rules_run::{Outcome, Scope, outcome};
+use crate::rules_run::{self, Outcome, Scope, outcome};
 use crate::wordset::WordSet;
 use crate::write::WriteCx;
 
@@ -126,16 +126,21 @@ pub(crate) async fn gaps(
         .cloned()
         .collect();
     let snapshot = loader::load(conn, reader, home, &calls, things, Vec::new(), nested).await?;
-    let cx = GapCx {
-        engine: engine.rules.as_ref(),
-        words: &home.words,
-        now: reader.now,
-        ctx: home.rule_context(),
-    };
-    Ok(things
-        .iter()
-        .filter_map(|t| gap_of(&cx, &profile, &snapshot, *t).map(|gap| (*t, gap)))
-        .collect())
+    let (rules, home, now) = (engine.rules.clone(), home.clone(), reader.now);
+    let things = things.to_vec();
+    rules_run::blocking(move || {
+        let cx = GapCx {
+            engine: rules.as_ref(),
+            words: &home.words,
+            now,
+            ctx: home.rule_context(),
+        };
+        things
+            .iter()
+            .filter_map(|t| gap_of(&cx, &profile, &snapshot, *t).map(|gap| (*t, gap)))
+            .collect()
+    })
+    .await
 }
 
 /// The `passes()` results of records, for a snapshot. A profile that does
