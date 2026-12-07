@@ -160,6 +160,26 @@ credentials:
 - (Later) One outbound HTTP client sends all outbound calls. It resolves the host and checks each address against a deny list: loopback, link-local, the pod and service ranges, the database, and private ranges unless `outbound.allow_private` lists them. It connects to the checked address and follows no redirect.
 - The only outbound client of the server calls the OIDC provider. It has a time limit and follows no redirect.
 
+### Secret files
+
+The server reads each secret file at a fixed time. A changed file that the server reads only once needs a restart.
+
+| Key | The server reads it | After a change of the file |
+|---|---|---|
+| `db.user_file`, `db.password_file` | Once, when the pool opens at start | Restart |
+| `db.ssl_root_cert_file` | For each new database connection | No restart |
+| `auth.client_secret_file` | At each login | No restart |
+| `auth.session_key_file` | Once, at start | Restart. A login in progress fails. |
+| `exports.signing_key_file` | Once, at the first build after start | Restart. First give the pullers the new key as a second trusted key. |
+| `credentials.<name>.file` | (Later) For each outbound call | — |
+
+On Kubernetes, a restart is a rolling update. With `maxUnavailable: 0` the replicas keep answering:
+
+```sh
+kubectl rollout restart deployment/bembel
+kubectl rollout status deployment/bembel
+```
+
 ## Observability
 
 ### Metrics
@@ -220,7 +240,7 @@ Not in the database: the configuration, the secrets, the export signing key, the
 | Access | Default deny. No anonymous access except the probes, the login paths and the UI files. No default credentials. |
 | TLS | TLS 1.2 or 1.3 at the ingress; HSTS. `verify-full` to the database. |
 | Pods | Non-root, read-only root file system, no capabilities, `seccompProfile: RuntimeDefault`, no service account token. |
-| Secrets | Files from Kubernetes secrets. Re-read on `SIGHUP` and every 5 minutes. |
+| Secrets | Files from Kubernetes secrets. Some files need a restart after a change; see [secret files](#secret-files). |
 | UI headers | `Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; font-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin`. The slot (Later) adds `frame-src <slot.origin>`. |
 | Calls | Rate limits per subject; body and time limits; bounded queries and CEL costs. |
 | Data | Database constraints for uniqueness and no overlap. The runtime role has no DDL. Event and audit logs are append-only for it. |
