@@ -57,6 +57,7 @@ Breaking changes with a translation of the existing data come after the first re
 | A layout, a filter, columns | Screen | At once, for you |
 | A field, a list value, a rule | Word | At once on your branch; in main after the join |
 | Records and values | Data | At once on your branch; in main after the join |
+| Code that draws inside a view type, only for you (Later) | Slot | At once, for you, in a sandbox |
 | A field type, a view type, a primitive | Request to the engineers | After an engine release |
 
 ## Example

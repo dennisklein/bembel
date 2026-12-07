@@ -55,12 +55,12 @@ An agent proposes; a person joins.
 
 ## Example
 
-A person uses an AI assistant through MCP to plan a rack.
+A person uses an external AI agent through MCP to plan a rack.
 
 1. The person creates an agent (`agents.create`) and an agent token with the scopes `read` and `write` (`tokens.create`).
-2. The assistant calls the MCP tools with this token. It opens a branch in `phy` and sends commands.
+2. The agent calls the MCP tools with this token. It opens a branch in `phy` and sends commands.
 3. The branch shows the agent as author and the person in `acts_for`.
-4. The assistant asks for a review (`branches_request_review`). It cannot approve or join (`403 join.approver-kind`).
+4. The agent asks for a review with the MCP tool `branches_request_review`. It cannot approve or join (`403 join.approver-kind`).
 5. The person reviews the forecast in the web UI and joins.
 
 ## Go deeper

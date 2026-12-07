@@ -26,8 +26,8 @@ A branch belongs to one space. It shows its own changes over the current main. I
 A **forecast** is a dry run of the join. It changes nothing.
 
 1. **Words**: combine the word changes with main.
-2. **Data**: merge each changed record field by field, with three versions.
-3. **Rules**: run the rules on the merged result. List new and cleared findings.
+2. **Data**: combine each changed record field by field, with three versions.
+3. **Rules**: run the rules on the combined result. List new and cleared findings.
 4. **Gates**: check the gates of the space, for example a profile gate.
 
 The data step compares `base` (main when the branch first changed the field), `ours` (the branch) and `theirs` (main at the forecast).
@@ -36,7 +36,7 @@ The data step compares `base` (main when the branch first changed the field), `o
 |---|---|
 | Only one side changed the field | Take that side. |
 | Both sides set the same value | Take it. |
-| Both sides changed a `set` field | Merge the added and removed values. |
+| Both sides changed a `set` field | Combine the added and removed values. |
 | Both sides set other values | Conflict `field.both-changed`. |
 
 You clear a conflict on the branch with `conflict.resolve`: take `ours`, `theirs` or a new value.
@@ -76,7 +76,7 @@ An editor moves the device `gpu-017` to the rack `R08`.
 4. Ask for a review (`branches.request-review`).
 5. The owner of `phy` accepts the warning and joins (`branches.join` with the forecast hash). Under the policy `owner` this approves and joins in one call.
 
-If a colleague changed `position` on main in the meantime, the forecast lists `field.both-changed` for `physical/device.position`. The editor resolves it and runs the forecast again:
+If a colleague changes `position` on main before the join, the forecast lists `field.both-changed` for `physical/device.position`. The editor resolves it and runs the forecast again:
 
 ```json
 {"commands": [

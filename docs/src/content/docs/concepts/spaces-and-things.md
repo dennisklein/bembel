@@ -5,7 +5,7 @@ sidebar:
   order: 1
 ---
 
-Bembel keeps the records of a department in **spaces**. Each space has one owner team. A **thing** is one object with one id, for example a server, a prefix or a service.
+Bembel keeps the records of a department in **spaces**. Each space has one owner team. A **thing** is something with one id in the landscape, for example a server, a prefix or a service.
 
 ## Spaces
 
@@ -19,7 +19,9 @@ A space holds records with its own words, rules, access, main and branches. The 
 | Services | `svc` | Services and their dependencies |
 | Projects | `prj` | Projects, work items, milestones |
 
-This table is an example. Each instance also has the system space `landscape`. It holds the words that all spaces share, for example `landscape/owner`. A new instance has no landscape words; the admin team adds them.
+This table is an example. Each instance also has the system space `landscape`. It holds the words that all spaces share, for example `landscape/owner`.
+
+A new instance has no landscape words. The admin team adds them.
 
 ## Things, records and facets
 
@@ -31,7 +33,7 @@ This table is an example. Each instance also has the system space `landscape`. I
 | Reference | A field that holds the id of a thing in another space. |
 | Backlink | The reverse view of a reference. Bembel computes it. |
 
-Use a facet when a space adds fields to an object and gives it no life cycle of its own. Use a new thing with a reference when the space runs its own object.
+Use a facet when a space adds fields to a thing and gives it no life cycle of its own. Use a new thing with a reference when the space runs a life cycle of its own.
 
 ## Ids and the registry
 

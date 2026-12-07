@@ -18,7 +18,7 @@ A pool is a thing with a domain. An allocation is a **span** of that domain. Spa
 | VLAN domain | VLAN ids 1 to 4094 | One VLAN id |
 | Rack `R07`, face `front` | Rack units | For example units 12 to 15 |
 
-The server chooses the span with a strategy: `first`, `last`, `best-fit` or `exact`. A client never reads the free spans and then writes one. Thus two parallel requests never get the same span.
+The server chooses the span with a strategy: `first`, `last`, `best-fit` or `exact`. A client never reads the free spans and then writes one. Thus two parallel calls never get the same span.
 
 ## Holds
 
@@ -27,7 +27,9 @@ The server chooses the span with a strategy: `first`, `last`, `best-fit` or `exa
 | Branch hold | Each `pool.allocate` on a branch, from a pool on main | The join turns it into an allocation. Closing the branch frees it. |
 | Change set hold | `holds.create` | It expires after 14 days by default, at most after 90 days. `holds.release` frees it earlier. |
 
-A hold sits on main at once. Other branches and main skip it. A hold needs no review. A pool that is new on a branch gives spans without a hold, because no other branch sees that pool.
+A hold sits on main at once. Other branches and main skip it. A hold needs no review.
+
+A pool that is new on a branch gives spans without a hold, because no other branch sees that pool.
 
 ## Change sets
 
