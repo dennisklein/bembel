@@ -49,7 +49,7 @@ No second derive or annotation system describes the API. Build tests check the r
 | Call id | The server returns `X-Call-Id` and accepts `traceparent`. Logs, audit rows and errors carry the call id. |
 | Actor | Each answer carries `Bembel-Actor` and, for agents, `Bembel-Acts-For`. |
 | Origin | Clients send `Bembel-Origin` (`ui`, `cli`, `mcp`, `chat`, `adapter:<name>`). The server checks it against the token kind. |
-| Concurrency | Commands use `expect_seq`. Declarations (`screens.put`, `queries.put`, `adapters.put`, `exports.put`) use `ETag` and `If-Match`. |
+| Concurrency | Commands use `expect_seq`. `exports.put` and `adapters.put` (Later) need `If-Match` with the `ETag` to change a declaration. `screens.put` and `queries.put` check `If-Match` when the call sends it; without it they overwrite. |
 | Anonymous paths | Only the probes, the login paths and the UI files. All other paths need an [authenticator](/bembel/design/access/#authenticators). |
 | Limits | Body at most 4 MiB; imports 64 MiB; `chef.data-collector` 16 MiB, read as a stream. A call ends at the `timeout` of its entry. Longer work answers `202` with `Location: /v1/operations/{op}` and the body `{id, state, progress, result, problem}`. |
 | Rate | 50 calls per second per subject; 10 command calls per second per subject. Each record-bound token has its own limit. `429` with `Retry-After`. |
