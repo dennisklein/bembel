@@ -1,0 +1,19 @@
+[package]
+name = "bembel-rules"
+description = "Bembel rule language: CEL check, evaluation, custom functions, cost limits, rule snapshot"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+bembel-core.workspace = true
+# Only this crate imports `cel`. See design/rules#cel-engine.
+cel.workspace = true
+chrono.workspace = true
+serde_json.workspace = true
