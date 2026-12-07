@@ -307,14 +307,20 @@ impl Puller {
         let build = verified.manifest.build.to_string();
         self.store.stage(verified).map_err(|e| ("install", e))?;
         let previous = state.current.clone();
-        if let Err(error) = self
+        let activated = self
             .activate(&build, &verified.files, previous.as_deref())
-            .await
+            .await;
+        // Without a release before, a failed apply keeps the checked
+        // release in place: the DNS or DHCP server then starts with its
+        // files. Its include must exist before the server runs.
+        let first = previous.is_none() && matches!(activated, Err(("apply", _)));
+        if let Err(error) = &activated
+            && !first
         {
             if previous.as_deref() != Some(build.as_str()) {
                 self.store.remove(&build);
             }
-            return Err(error);
+            return Err(error.clone());
         }
         state.releases.retain(|r| r.build != build);
         state.releases.push(Release {
@@ -331,7 +337,8 @@ impl Puller {
         );
         state.held = None;
         self.store.prune(state, self.config.keep);
-        self.store.save(state).map_err(|e| ("install", e))
+        self.store.save(state).map_err(|e| ("install", e))?;
+        activated
     }
 
     /// One pull: fetch, verify, check, install, apply, report.
@@ -506,3 +513,4 @@ pub async fn run(args: PullerArgs) -> Result<(), String> {
         }
     }
 }
+

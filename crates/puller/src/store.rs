@@ -171,10 +171,11 @@ impl Store {
         let _ = fs::remove_dir_all(self.meta_dir(build));
     }
 
-    /// The build that `current` names.
+    /// The build that `current` names, when its release is on disk.
     pub fn current(&self) -> Option<String> {
         let target = fs::read_link(self.current_link()).ok()?;
-        Some(target.file_name()?.to_str()?.to_owned())
+        let build = target.file_name()?.to_str()?.to_owned();
+        self.release_dir(&build).is_dir().then_some(build)
     }
 
     /// Points `current` to a release: a new link, then `rename` over the

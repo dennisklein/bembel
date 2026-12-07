@@ -329,6 +329,42 @@ async fn a_lower_generation_is_refused_and_a_failed_apply_goes_back() {
 }
 
 #[tokio::test]
+async fn a_failed_first_apply_keeps_the_release_in_place() {
+    let (addr, fake) = server().await;
+    let dir = tempfile::tempdir().unwrap();
+    let mut config = config(addr, dir.path());
+    let working = config.apply.clone();
+    // The DNS server does not run yet.
+    config.apply = Some(vec![Step {
+        run: vec!["false".into()],
+        each: Each::Once,
+    }]);
+    serve(&fake, 1, 1, "good");
+    let puller = Puller::new(config.clone()).unwrap();
+    let outcome = puller.pull_once().await.unwrap();
+    assert!(
+        matches!(&outcome, Outcome::Failed { step: "apply", .. }),
+        "{outcome:?}"
+    );
+    assert_eq!(reports(&fake).last().unwrap()["result"], "failed");
+    // The server can start with the files of the release.
+    assert_eq!(current(&puller), Some(build_id(1)));
+    let zone = dir
+        .path()
+        .join("bind/current/zones/default/example.org.zone");
+    assert!(std::fs::read_to_string(zone).unwrap().contains("good"));
+
+    config.apply = working;
+    let puller = Puller::new(config).unwrap();
+    assert_eq!(puller.pull_once().await.unwrap(), Outcome::NotModified);
+    serve(&fake, 2, 2, "good 2");
+    assert_eq!(
+        puller.pull_once().await.unwrap(),
+        Outcome::Installed(build_id(2))
+    );
+}
+
+#[tokio::test]
 async fn rollback_works_without_bembel_and_holds_until_a_newer_build() {
     let (addr, fake) = server().await;
     let dir = tempfile::tempdir().unwrap();
