@@ -1,0 +1,27 @@
+[package]
+name = "bembel-testkit"
+description = "Bembel test kit: fake clock, seeded ids, database seeds, generators, reference model, fake OIDC issuer, scenario runner"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+bembel-core.workspace = true
+bembel-store.workspace = true
+axum.workspace = true
+chrono.workspace = true
+ed25519-dalek.workspace = true
+jsonwebtoken.workspace = true
+proptest.workspace = true
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+serde_yaml_ng.workspace = true
+tokio.workspace = true
+uuid.workspace = true
