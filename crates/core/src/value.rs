@@ -491,6 +491,9 @@ mod tests {
         assert!(check("{type: secret-ref}", json!("file:/etc/passwd")).is_err());
         let window = json!({"rrule": "FREQ=WEEKLY;BYDAY=TU", "start": "06:00", "duration": "PT2H", "tz": "Europe/Berlin"});
         assert!(check("{type: window}", window).is_ok());
+        // A one-digit hour stays as it is.
+        let early = json!({"rrule": "FREQ=DAILY", "start": "2:00", "duration": "PT1H"});
+        assert_eq!(check("{type: window}", early.clone()).unwrap(), early);
         assert!(
             check(
                 "{type: window}",

@@ -292,6 +292,9 @@ mod tests {
             w.next(utc("2026-12-01T00:00:00Z")).unwrap(),
             Some(utc("2026-12-05T02:00:00Z"))
         );
+        // A stored start can have one digit for the hour.
+        let w = window("FREQ=WEEKLY;BYDAY=SA", "2:00", "PT4H", None);
+        assert!(w.contains(utc("2026-12-05T03:00:00Z")).unwrap());
     }
 
     #[test]

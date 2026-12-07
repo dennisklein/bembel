@@ -244,12 +244,17 @@ pub fn format_duration(duration: Duration) -> String {
 }
 
 /// Parses a time of day in the form `HH:MM`, as the start of a window.
+/// The hour and the minute have one or two digits, each after optional
+/// white space: `2:30` and ` 02:30` are `02:30`. Stored windows use
+/// these forms too.
 pub fn parse_clock_time(text: &str) -> Option<jiff::civil::Time> {
     let (hours, minutes) = text.split_once(':')?;
-    if hours.len() != 2 || minutes.len() != 2 {
-        return None;
-    }
-    jiff::civil::Time::new(hours.parse().ok()?, minutes.parse().ok()?, 0, 0).ok()
+    let number = |part: &str| -> Option<i8> {
+        let digits = part.trim_start();
+        let valid = (1..=2).contains(&digits.len()) && digits.bytes().all(|b| b.is_ascii_digit());
+        valid.then(|| digits.parse().ok()).flatten()
+    };
+    jiff::civil::Time::new(number(hours)?, number(minutes)?, 0, 0).ok()
 }
 
 /// The source of the current time.
@@ -426,12 +431,22 @@ mod tests {
         for bad in ["", "P", "PT", "14D", "P1M", "P1Y", "PT1H1H", "PT5", "P-1D"] {
             assert_eq!(parse_iso_duration(bad), None, "{bad}");
         }
+        for good in ["02:30", "2:30", " 02:30", "2: 30", "\t2:30"] {
+            assert_eq!(
+                parse_clock_time(good).map(|t| t.to_string()),
+                Some("02:30:00".to_owned()),
+                "{good:?}"
+            );
+        }
         assert_eq!(
-            parse_clock_time("02:30").map(|t| t.to_string()),
-            Some("02:30:00".to_owned())
+            parse_clock_time("23:5").map(|t| t.to_string()),
+            Some("23:05:00".to_owned())
         );
-        for bad in ["2:30", "25:00", "02:60", "0230", "02:30:00"] {
-            assert!(parse_clock_time(bad).is_none(), "{bad}");
+        for bad in [
+            "25:00", "02:60", "0230", "02:30:00", "123:00", "02 :30", "02:30 ", "+2:30", ":30",
+            "2:",
+        ] {
+            assert!(parse_clock_time(bad).is_none(), "{bad:?}");
         }
         assert_eq!(format_iso_duration(days(14)), "P14D");
         assert_eq!(
