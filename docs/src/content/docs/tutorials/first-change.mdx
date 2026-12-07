@@ -28,11 +28,11 @@ Every change to records goes to a branch first. The space owner checks the forec
 
    ```sh
    bembel spaces create --name net --title Network --owner-team infra --packs network \
-     -o json | jq '{name, owner_team, packs}'
+     -o json | jq -c '{name, owner_team, packs}'
    ```
 
    ```json
-   { "name": "net", "owner_team": "infra", "packs": ["network"] }
+   {"name":"net","owner_team":"infra","packs":["network"]}
    ```
 
    In the UI: **Admin** > **Spaces** > **Create a space**. Select the pack `network`.
@@ -46,7 +46,12 @@ Every change to records goes to a branch first. The space owner checks the forec
    ```text
    network/address
    network/dhcp-scope
-   …
+   network/dns-record
+   network/prefix
+   network/range
+   network/vlan
+   network/vlan-domain
+   network/vrf
    network/zone
    ```
 
@@ -84,12 +89,21 @@ Every change to records goes to a branch first. The space owner checks the forec
    ```
 
    ```json
-   { "events": ["bembel.record.created", "bembel.record.created", "bembel.record.created",
-                "bembel.record.created", "bembel.pool.allocated"],
-     "findings": ["dns.no-reverse-zone"] }
+   {
+     "events": [
+       "bembel.record.created",
+       "bembel.record.created",
+       "bembel.record.created",
+       "bembel.record.created",
+       "bembel.pool.allocated"
+     ],
+     "findings": [
+       "dns.no-reverse-zone"
+     ]
+   }
    ```
 
-   The batch is atomic: all five commands apply, or none. The pool skips the network address and the range, so the first free address is `192.0.2.10`. The allocation is a hold on main at once, so no other branch takes the same address.
+   The batch is atomic: all five commands apply, or none. The pool skips the network address and the range, so the first free address is `192.0.2.10`. The subnet is new on this branch, so no other branch can take its addresses. For a subnet on main, each allocation on a branch is also a hold on main at once.
 
 6. Read the address on the branch, then on main.
 
@@ -116,12 +130,19 @@ Every change to records goes to a branch first. The space owner checks the forec
 
    ```json
    {
-     "hash": "9f2c…",
-     "counts": { "created": 4, "changed": 0, "retired": 0, "deleted": 0 },
+     "hash": "0e73ad43c317a63d…",
+     "counts": {
+       "created": 4,
+       "changed": 0,
+       "retired": 0,
+       "deleted": 0
+     },
      "conflicts": 0,
      "warnings": [
-       { "rule": "dns.no-reverse-zone",
-         "message": "No reverse zone holds the subnet 192.0.2.0/24 in the view default." }
+       {
+         "rule": "dns.no-reverse-zone",
+         "message": "No reverse zone holds the subnet 192.0.2.0/24 in the view default."
+       }
      ]
    }
    ```
@@ -145,24 +166,24 @@ Every change to records goes to a branch first. The space owner checks the forec
    bembel branches approve --space net --branch "$BRANCH" \
      --forecast-hash "$(jq -r .hash forecast.json)" \
      --accept "$(jq -c '.result.findings.new[0] | {thing, rule}' forecast.json)" \
-     -o json | jq '{accepted: [.accepted[].rule]}'
+     -o json | jq -c '{accepted: [.accepted[].rule]}'
    ```
 
    ```json
-   { "accepted": ["dns.no-reverse-zone"] }
+   {"accepted":["dns.no-reverse-zone"]}
    ```
 
-   The approval binds to the forecast hash. A new command on the branch makes the approval void.
+   `--accept` takes one warning as a JSON object with `thing` and `rule`. Give the flag one time for each new warning. The approval binds to the forecast hash. A new command on the branch makes the approval void.
 
 10. Join the branch into main.
 
     ```sh
     bembel branches join --space net --branch "$BRANCH" \
-      --forecast-hash "$(jq -r .hash forecast.json)" -o json | jq '{first_seq, last_seq}'
+      --forecast-hash "$(jq -r .hash forecast.json)" -o json | jq -c '{first_seq, last_seq}'
     ```
 
     ```json
-    { "first_seq": 32, "last_seq": 36 }
+    {"first_seq":23,"last_seq":27}
     ```
 
     The join writes the events of the branch to main in one transaction. Your `seq` numbers can differ.
@@ -184,8 +205,11 @@ Every change to records goes to a branch first. The space owner checks the forec
 
 1. Open `http://localhost:8080/spaces/net`. The space page lists the open branches.
 2. Open the branch `add-web-subnet`. The tab **Changes** shows each record with its new values.
+
+   ![The tab Changes of the branch add-web-subnet: the added VRF and the added prefix with base, ours and theirs for each field](../../../assets/screens/branch-changes.png)
+
 3. On the tab **Review**, select **Ask for a review**.
-4. The section **Forecast** shows the counts. Under **New findings**, accept each new warning.
+4. The section **Forecast** shows the counts. Under **New findings**, select the box of each new warning.
 5. Select **Approve**, then **Join**.
 
 To start a change in the UI, open a kind, for example `network/prefix`, and select **New prefix**, or edit a cell on main. The UI asks you to open a branch first.

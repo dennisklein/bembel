@@ -50,7 +50,7 @@ You build Bembel from source and run it in local mode: one server process, one P
    db-up: PostgreSQL listens on localhost:5432 (database bembel, user bembel)
    ```
 
-   The task starts the container `bembel-dev-db`, writes the credential files to `.dev/db/` and applies the migrations.
+   The task starts the container `bembel-dev-db`, writes the credential files to `.dev/db/` and applies the migrations. It compiles a debug build of Bembel for the migrations, so the first run takes some minutes.
 
 3. Build the binary with the UI in it.
 
@@ -76,7 +76,7 @@ You build Bembel from source and run it in local mode: one server process, one P
    echo keycloak is ready
    ```
 
-   The realm `dev` has the test persons `admin1` (group `bembel-admins`), `editor1` (`network`) and `viewer1` (`physical`). Each has the password `dev`.
+   The realm `dev` has the test persons `admin1` (group `bembel-admins`), `editor1` (`network`) and `viewer1` (`physical`). Each has the password `dev`. The realm also has the client `bembel` with the secret `bembel-dev-client-secret`.
 
 5. Write the secret files and an environment file for Bembel.
 
@@ -121,7 +121,7 @@ You build Bembel from source and run it in local mode: one server process, one P
    2026-12-07T09:00:00.000000Z  INFO bembel_server::serve: the server listens listen=:8080
    ```
 
-   Keep this terminal open. Open a second terminal in the repository and run `source .dev/env` and `export PATH="$PWD/target/release:$PATH"` there. `curl http://localhost:8080/readyz` answers `ok`.
+   Each call then gives one log line. Keep this terminal open. Open a second terminal in the repository and run `source .dev/env` and `export PATH="$PWD/target/release:$PATH"` there. `curl http://localhost:8080/readyz` answers `ok`.
 
 8. Bootstrap the first admin team. The team `infra` maps to the OIDC group `bembel-admins`.
 
@@ -140,6 +140,8 @@ You build Bembel from source and run it in local mode: one server process, one P
 
     The desk shows the panel **Set up the landscape**, because the landscape has no space yet.
 
+    ![The desk of admin1 with the panel Set up the landscape and the system space Landscape](../../../assets/screens/desk.png)
+
     :::caution
     Bembel sets its session cookie with `Secure`. Firefox and Chromium accept it on `http://localhost`. If your browser does not keep the session, use one of them.
     :::
@@ -156,17 +158,19 @@ You build Bembel from source and run it in local mode: one server process, one P
     logged in as admin1 (person:01JF…); the session is in /home/you/.config/bembel/session.json
     ```
 
-    Open the link, log in as `admin1` and confirm the code. The CLI waits until you do.
+    Open the link and log in as `admin1`. Keycloak asks if you grant access to Bembel: select **Yes**. The CLI waits until you do.
 
 11. Ask the server who you are.
 
     ```sh
-    bembel me get -o json | jq '{handle: .subject.handle, teams: [.teams[].handle], roles: [.grants[].role]}'
+    bembel me get -o json | jq -c '{handle: .subject.handle, teams: [.teams[].handle], roles: [.grants[].role]}'
     ```
 
     ```json
-    { "handle": "admin1", "teams": ["infra"], "roles": ["admin"] }
+    {"handle":"admin1","teams":["infra"],"roles":["admin"]}
     ```
+
+    The CLI sends the session of `bembel login` with each call. Without `-o`, the CLI prints a table on a terminal and JSON in a pipe.
 
 </Steps>
 
@@ -180,7 +184,7 @@ Scripts and CI jobs use a token instead of a login: set `BEMBEL_TOKEN` to a `bmb
 - Remove Keycloak: `docker rm -f bembel-dev-keycloak`.
 - Remove the database and its data: `mise run db:down`.
 
-Keycloak runs in dev mode and keeps no data. After a restart, run step 4 again and log in again.
+Keycloak runs in dev mode and keeps no data. After a restart, run step 4 again and log in again. The test persons have fixed ids in `realm.json`, so Bembel knows them again.
 
 :::note[Next]
 - [Your first change](/bembel/tutorials/first-change/): create a Network space and join a branch.

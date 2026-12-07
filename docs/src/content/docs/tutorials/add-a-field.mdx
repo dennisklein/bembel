@@ -44,7 +44,7 @@ You add the aspect `infra/ownership` with the field `contact` to `network/prefix
                             "description": "The mail address of the team."}}}}]}
    EOF
    bembel commands submit --space net --branch "$BRANCH" --file aspect.json \
-     -o json | jq '[.events[].type]'
+     -o json | jq -c '[.events[].type]'
    ```
 
    ```json
@@ -73,14 +73,18 @@ You add the aspect `infra/ownership` with the field `contact` to `network/prefix
 
    ```sh
    bembel declarations check --space net --context "branch:$BRANCH" \
-     --declaration "$(cat rule.json)" -o json | jq '{ok, errors}'
+     --declaration "$(cat rule.json)" -o json | jq -c '{ok, errors}'
    ```
 
    ```json
-   { "ok": true, "errors": [] }
+   {"ok":true,"errors":[]}
    ```
 
-   The check does not write. A typo, for example `self.ownership.contakt`, gives an error with a JSON pointer, and a line and column in the CEL text.
+   The check does not write. A typo, for example `self.ownership.contakt`, gives `ok: false` and an error with a JSON pointer, and a line and column in the CEL text:
+
+   ```json
+   {"pointer":"/check","code":"cel.invalid","message":"infra/ownership has no field contakt","position":{"line":1,"column":4}}
+   ```
 
 5. Save the rule on the branch.
 
@@ -91,8 +95,13 @@ You add the aspect `infra/ownership` with the field `contact` to `network/prefix
    ```
 
    ```json
-   [ { "rule": "infra/prefix-has-contact@1", "level": "warning",
-       "message": "The subnet 192.0.2.0/24 has no contact." } ]
+   [
+     {
+       "rule": "infra/prefix-has-contact@1",
+       "level": "warning",
+       "message": "The subnet 192.0.2.0/24 has no contact."
+     }
+   ]
    ```
 
    The rule runs at once for the subnets on the branch. The subnet has no contact, so you get a finding.
@@ -106,9 +115,19 @@ You add the aspect `infra/ownership` with the field `contact` to `network/prefix
 
    ```json
    {
-     "words": [ { "name": "infra/ownership", "change": "created" },
-                { "name": "infra/prefix-has-contact", "change": "created" } ],
-     "new": ["infra/prefix-has-contact@1"]
+     "words": [
+       {
+         "name": "infra/ownership",
+         "change": "created"
+       },
+       {
+         "name": "infra/prefix-has-contact",
+         "change": "created"
+       }
+     ],
+     "new": [
+       "infra/prefix-has-contact@1"
+     ]
    }
    ```
 
@@ -119,7 +138,7 @@ You add the aspect `infra/ownership` with the field `contact` to `network/prefix
    bembel commands submit --space net --branch "$BRANCH" --json "$(jq -nc --arg t "$PREFIX" \
      '{commands: [{op: "record.update", thing: $t,
                    set: {"infra/ownership.contact": "network@example.org"}}]}')" \
-     -o json | jq '[.findings.cleared[].rule]'
+     -o json | jq -c '[.findings.cleared[].rule]'
    ```
 
    ```json
@@ -131,40 +150,42 @@ You add the aspect `infra/ownership` with the field `contact` to `network/prefix
    ```sh
    HASH=$(bembel branches forecast --space net --branch "$BRANCH" -o json \
      | tee forecast.json | jq -r .hash)
-   jq '{counts, new: (.result.findings.new | length)}' forecast.json
+   jq -c '{counts, new: (.result.findings.new | length)}' forecast.json
    ```
 
    ```json
-   { "counts": { "created": 0, "changed": 1, "retired": 0, "deleted": 0 }, "new": 0 }
+   {"counts":{"created":0,"changed":1,"retired":0,"deleted":0},"new":0}
    ```
 
 9. Join. The space has the join policy `owner`, and you are a valid approver, so one call approves and joins.
 
    ```sh
    bembel branches join --space net --branch "$BRANCH" --forecast-hash "$HASH" \
-     -o json | jq '{words_version}'
+     -o json | jq -c '{words_version}'
    ```
 
    ```json
-   { "words_version": 2 }
+   {"words_version":2}
    ```
 
-   The join moves `words_version` of the space, because words changed.
+   The join moves `words_version` of the space, because words changed. Under the policy `owner`, a join without an approval accepts the new warnings of the forecast. Here the forecast has none.
 
 10. Read the new word on main.
 
     ```sh
     bembel words get --space net --team infra --name ownership \
-      -o json | jq '{name, release, revision, state}'
+      -o json | jq -c '{name, release, revision, state}'
     ```
 
     ```json
-    { "name": "infra/ownership", "release": 1, "revision": 1, "state": "active" }
+    {"name":"infra/ownership","release":1,"revision":1,"state":"active"}
     ```
 
 </Steps>
 
-In the UI, the page `http://localhost:8080/spaces/net/words` lists the words of the space with their use counts. Each new subnet without a contact now gets the warning on its branch.
+In the UI, the page `http://localhost:8080/spaces/net/words` lists the words of the space with their use counts. The table of the kind, `http://localhost:8080/spaces/net/kinds/network/prefix`, shows the new column **Contact**. Each new subnet without a contact gets the warning on its branch.
+
+![The table of network/prefix in net with the columns Cidr, Gateway, Role, Status, Vrf and Contact](../../../assets/screens/prefix-table.png)
 
 ## Levels
 
