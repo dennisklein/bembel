@@ -27,7 +27,7 @@ export default ts.config(
   },
   {
     files: ['src/**/*.ts', 'src/**/*.svelte'],
-    ignores: ['src/lib/api/**', 'src/**/*.test.ts', 'src/test-setup.ts'],
+    ignores: ['src/lib/api/**'],
     rules: {
       'no-restricted-globals': ['error', ...network.map((name) => ({ name, message: 'Call the API client in src/lib/api/.' }))],
       'no-restricted-properties': [
