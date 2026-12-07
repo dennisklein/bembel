@@ -196,7 +196,24 @@ Prometheus metrics on `:9090/metrics`. The label `route` is the route template, 
 
 ### Logs and traces
 
-- Logs are JSON lines on stdout from `tracing`. Fields: `time`, `level`, `msg`, `call_id`, `route`, `status`, `duration_ms`, `space`, `op`, `subject_kind`, `trace_id`. A line carries `subject` only for status 401, 403, 429 and 5xx.
+Logs are JSON lines on stdout, in the JSON form of `tracing-subscriber`. With `log.format: text` they are text lines. Each call gives one line:
+
+```json
+{"timestamp":"2025-01-15T10:00:00.000000Z","level":"INFO",
+ "fields":{"message":"call","status":200,"duration_ms":13,"subject_kind":"person"},
+ "target":"bembel_server::dispatch",
+ "span":{"call_id":"call_01JF5B2X9Q","op":"spaces.get","route":"/v1/spaces/{space}","trace_id":"","name":"call"},
+ "spans":[]}
+```
+
+| Key | Content |
+|---|---|
+| `fields.status`, `fields.duration_ms` | The HTTP status and the time of the call |
+| `fields.subject_kind` | `person`, `service` or `agent`. Absent when the call has no subject. |
+| `fields.subject` | The subject. Only for status 401, 403, 429 and 5xx. |
+| `span.call_id`, `span.op`, `span.route` | The call id, the operation and the route template |
+| `span.trace_id` | The trace id of the `traceparent` header, or empty |
+
 - Logs never hold record values, tokens, prompts or secret references.
 - OpenTelemetry traces go to `tracing.otlp_endpoint` when it is set.
 - Traces carry no subject. The log pipeline keeps logs for at most 14 days.
