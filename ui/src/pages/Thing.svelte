@@ -1,0 +1,299 @@
+<script lang="ts">
+  // A thing: home record, facets, observed values, history, backlinks,
+  // profile gap. Operations: `things.get`, `records.get`,
+  // `observations.list`, `records.history`, `records.backlinks`,
+  // `records.profile-gap`.
+  import { onMount } from 'svelte';
+  import Loading from '../components/Loading.svelte';
+  import ProblemNotice from '../components/ProblemNotice.svelte';
+  import TokenBadge from '../components/TokenBadge.svelte';
+  import { api, type Hold, type ProfileGap, type Record, type WordUse } from '../lib/api/ops';
+  import { readParams } from '../lib/context';
+  import { current } from '../lib/current.svelte';
+  import { editor } from '../lib/edit.svelte';
+  import { spaceHref, thingHref } from '../lib/links';
+  import { Load, orElse } from '../lib/load.svelte';
+  import { router, routeParams } from '../lib/router.svelte';
+  import { session } from '../lib/session.svelte';
+  import { title } from '../lib/title.svelte';
+  import { formatValue } from '../lib/values';
+  import { aspectsOf, listValues, titleField, wordOf } from '../lib/words';
+  import CardView from '../views/CardView.svelte';
+  import FormView from '../views/FormView.svelte';
+  import GraphView from '../views/GraphView.svelte';
+  import RackView from '../views/RackView.svelte';
+
+  const params = routeParams();
+  const ulid = params.ulid;
+  title.set(`Thing ${ulid}`);
+
+  const page = new Load(async () => {
+    const read = readParams(router.readAt.readAt);
+    const thing = await api.thing(ulid);
+    const home = thing.home_space;
+    await session.loadPermissions(home);
+    const [record, words, findings, history, backlinks, observations] = await Promise.all([
+      api.record(home, thing.id, read),
+      api.words(home, { context: read.context }),
+      api.findings(home, { thing: thing.id }).then((p) => p.items).catch(() => []),
+      api.history(home, thing.id).then((p) => p.items).catch(() => []),
+      api.backlinks(home, thing.id).then((p) => p.items).catch(() => []),
+      api.observations(home, thing.id).catch(() => null),
+    ]);
+    const decls = words.map((w) => w.declaration);
+    const kind = decls.find((d) => d.name === thing.kind && d.word === 'kind');
+    const aspects = aspectsOf(thing.kind, decls);
+    const profiles = decls.filter((d) => d.word === 'profile' && (d.applies_to ?? []).some((a) => wordOf(a) === thing.kind));
+    const [gaps, uses, facets] = await Promise.all([
+      Promise.all(profiles.map((p) => api.profileGap(home, thing.id, p.name, read.context).catch(() => null))),
+      Promise.all([...(kind ? [kind] : []), ...aspects].map((d) => api.wordUse(home, d.name).catch(() => undefined as WordUse | undefined))),
+      Promise.all(
+        session.spaces
+          .filter((s) => s.name !== home)
+          .map((s) => orElse(api.record(s.name, thing.id, read), null)),
+      ),
+    ]);
+    const use = Object.fromEntries([...(kind ? [kind] : []), ...aspects].map((d, i) => [d.name, uses[i]]));
+    const t = kind ? titleField(kind) : undefined;
+    title.set(t && record.values[t.path] !== undefined ? String(record.values[t.path]) : thing.id);
+
+    // The views of the Physical pack.
+    let rack: { devices: Record[]; holds: Hold[] } | null = null;
+    let ports: { nodes: Record[]; edges: Record[] } | null = null;
+    const cable = decls.find((d) => d.name === 'physical/cable');
+    if (thing.kind === 'physical/rack') {
+      const [devices, holds] = await Promise.all([
+        api.queryAll(home, { of: 'physical/device', where: 'self.device.rack == params.rack', params: { rack: thing.id }, ...read }),
+        api.holds(home, { state: 'active' }).catch(() => [] as Hold[]),
+      ]);
+      rack = { devices, holds };
+    } else if (thing.kind === 'physical/device' && cable) {
+      const nodes = await api.queryAll(home, { of: 'physical/port', where: 'self.port.device == params.device', params: { device: thing.id }, ...read });
+      const ids = nodes.map((n) => n.id);
+      const edges = ids.length
+        ? await api.queryAll(home, { of: 'physical/cable', where: 'self.cable.a in params.ports || self.cable.b in params.ports', params: { ports: ids }, ...read })
+        : [];
+      const far = [...new Set(edges.flatMap((e) => [e.values['physical/cable.a'], e.values['physical/cable.b']]))].filter(
+        (id): id is string => typeof id === 'string' && !ids.includes(id),
+      );
+      const farNodes = (await Promise.all(far.map((id) => orElse(api.record(home, id, read), null)))).filter((r): r is Record => !!r);
+      ports = { nodes: [...nodes, ...farNodes], edges };
+    }
+
+    return {
+      thing,
+      record,
+      kind,
+      aspects,
+      use,
+      lists: listValues(decls),
+      findings,
+      history,
+      backlinks,
+      observations,
+      gaps: gaps.filter((g): g is ProfileGap => !!g),
+      facets: facets.filter((f): f is Record => !!f),
+      rack,
+      ports,
+      cable,
+    };
+  });
+
+  const edit = editor({ after: () => page.run() });
+
+  onMount(() => {
+    page.run();
+  });
+
+  const lastChange = $derived.by(() => {
+    const last = page.data?.history.at(-1) ?? page.data?.history[0];
+    return last ? { seq: last.bembelseq, time: last.time, type: last.type.replace(/^bembel\./, '') } : null;
+  });
+
+  function ownHold(hold: Hold): boolean {
+    const ctx = current.info.readAt.context;
+    return (ctx.kind === 'branch' && hold.branch === ctx.id) || (ctx.kind === 'changeset' && hold.change_set === ctx.id);
+  }
+
+  const portName = (r: Record) => String(r.values['physical/port.name'] ?? r.id.slice(-6));
+</script>
+
+<h1 tabindex="-1">{title.text}</h1>
+{#if page.loading && !page.data}
+  <Loading what="the thing" />
+{:else if page.problem}
+  <ProblemNotice problem={page.problem} />
+{:else if page.data}
+  {@const d = page.data}
+  <p class="muted">
+    <code>{d.thing.id}</code> in <a href={spaceHref(d.thing.home_space)}>{d.thing.home_space}</a>
+    {#if d.thing.state !== 'active'}<span class="badge tok-muted">{d.thing.state}</span>{/if}
+  </p>
+  <div class="layout">
+    <div class="side">
+      <CardView record={d.record} kind={d.kind} thing={d.thing} findings={d.findings} {lastChange} />
+      {#if d.findings.length}
+        <section aria-labelledby="thing-findings">
+          <h2 id="thing-findings">Findings</h2>
+          <ul class="list-plain">
+            {#each d.findings as f (f.rule)}
+              <li><TokenBadge token={f.level === 'stop' ? 'stop' : f.level === 'warning' ? 'warning' : 'info'} /> {f.message} <code class="muted">{f.rule}</code></li>
+            {/each}
+          </ul>
+        </section>
+      {/if}
+      {#if d.gaps.length}
+        <section aria-labelledby="thing-profiles">
+          <h2 id="thing-profiles">Profiles</h2>
+          <ul class="list-plain">
+            {#each d.gaps as gap (gap.profile)}
+              <li>
+                {#if gap.passes}<TokenBadge token="ok" text={gap.profile} />{:else}<TokenBadge token="warning" text={gap.profile} />{/if}
+                {#if !gap.passes}
+                  <ul>
+                    {#each gap.missing as path (path)}<li>Missing <code>{path}</code></li>{/each}
+                    {#each gap.estimates as path (path)}<li>Estimate <code>{path}</code></li>{/each}
+                    {#each gap.failing as rule (rule.rule)}<li>{rule.message}</li>{/each}
+                    {#if gap.sketch}<li>The record is a sketch.</li>{/if}
+                  </ul>
+                {/if}
+              </li>
+            {/each}
+          </ul>
+        </section>
+      {/if}
+    </div>
+    <div class="main">
+      {#if d.kind}
+        <FormView
+          heading="Record in {d.thing.home_space}"
+          record={d.record}
+          kind={d.kind}
+          aspects={d.aspects}
+          use={d.use}
+          space={d.thing.home_space}
+          editor={edit}
+          lists={d.lists}
+        />
+      {/if}
+      {#if d.rack}
+        <section aria-labelledby="thing-rack">
+          <h2 id="thing-rack">Rack</h2>
+          <RackView racks={[d.record]} devices={d.rack.devices} holds={d.rack.holds} {ownHold} space={d.thing.home_space} editor={edit} hrefOf={(r) => thingHref(r.id)} />
+        </section>
+      {/if}
+      {#if d.ports && d.cable}
+        <section aria-labelledby="thing-ports">
+          <h2 id="thing-ports">Ports and cables</h2>
+          <GraphView
+            nodes={d.ports.nodes}
+            edges={d.ports.edges}
+            edgeKind={d.cable}
+            label="Cables of {title.text}"
+            space={d.thing.home_space}
+            editor={edit}
+            nodeLabel={portName}
+            hrefOf={(r) => thingHref(r.id)}
+          />
+        </section>
+      {/if}
+    </div>
+  </div>
+
+  {#if d.facets.length}
+    <section aria-labelledby="thing-facets">
+      <h2 id="thing-facets">Facets</h2>
+      {#each d.facets as facet (facet.space)}
+        <h3>In {facet.space}</h3>
+        <dl class="values">
+          {#each Object.entries(facet.values) as [path, value] (path)}
+            <dt><code>{path}</code></dt>
+            <dd>{formatValue(value)}</dd>
+          {/each}
+        </dl>
+      {/each}
+    </section>
+  {/if}
+
+  <section aria-labelledby="thing-observed">
+    <h2 id="thing-observed">Observed values</h2>
+    {#if d.observations?.latest.length}
+      <table>
+        <caption class="visually-hidden">Latest observed value per source</caption>
+        <thead><tr><th scope="col">Field</th><th scope="col">Source</th><th scope="col">Value</th><th scope="col">As of</th><th scope="col">Effective</th></tr></thead>
+        <tbody>
+          {#each d.observations.latest as o (o.field + o.source)}
+            <tr>
+              <th scope="row"><code>{o.field}</code></th>
+              <td>{o.source}</td>
+              <td>{formatValue(o.value)}</td>
+              <td><time datetime={o.as_of}>{o.as_of}</time></td>
+              <td>{o.effective ? 'Yes' : 'No'}</td>
+            </tr>
+          {/each}
+        </tbody>
+      </table>
+    {:else}
+      <p class="muted">No observed values.</p>
+    {/if}
+  </section>
+
+  <section aria-labelledby="thing-history">
+    <h2 id="thing-history">History</h2>
+    {#if d.history.length}
+      <ol class="history">
+        {#each d.history as e (e.id)}
+          <li>
+            <strong>{e.type.replace(/^bembel\./, '')}</strong>
+            seq {e.bembelseq} on {e.bembelbranch}, <time datetime={e.time}>{e.time}</time>
+            <span class="muted">by {e.bembelactor}{e.bembelorigin ? ` (${e.bembelorigin})` : ''}</span>
+          </li>
+        {/each}
+      </ol>
+    {:else}
+      <p class="muted">No events.</p>
+    {/if}
+  </section>
+
+  <section aria-labelledby="thing-backlinks">
+    <h2 id="thing-backlinks">Backlinks</h2>
+    {#if d.backlinks.length}
+      <ul>
+        {#each d.backlinks as b (b.thing + b.field)}
+          <li><a href={thingHref(b.thing)}>{b.thing}</a> <span class="muted">through <code>{b.field}</code> in {b.space}</span></li>
+        {/each}
+      </ul>
+    {:else}
+      <p class="muted">No record refers to this thing.</p>
+    {/if}
+  </section>
+{/if}
+
+<style>
+  .layout {
+    display: grid;
+    grid-template-columns: minmax(16rem, 22rem) 1fr;
+    gap: 1.5rem;
+    align-items: start;
+  }
+
+  @media (max-width: 899.98px) {
+    .layout {
+      grid-template-columns: 1fr;
+    }
+  }
+
+  .values {
+    display: grid;
+    grid-template-columns: max-content 1fr;
+    gap: 0.25rem 1rem;
+  }
+
+  .values dd {
+    margin: 0;
+  }
+
+  .history li {
+    margin-bottom: 0.25rem;
+  }
+</style>
