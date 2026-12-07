@@ -187,7 +187,7 @@ The retire of a word removes its values from each main record, also from the rec
 | `key.taken` | A new record has a key or a unique value that main holds. |
 | `graph.end-full` | An edge of the branch meets an end that main has filled. |
 | `tree.cycle` | The merged parents give a cycle or a depth over 32. The join checks the tree on main after it writes the merged records. |
-| `ref.retired` | A reference of the branch points to a thing that retired. Or a facet of the branch belongs to a thing that is retired or discarded. |
+| `ref.retired` | A reference of the branch points to a thing that is retired, discarded or merged. Or a facet of the branch belongs to such a thing. |
 | `ref.proposed` | A merged record refers to a thing that another branch of the change set still proposes. Or the merged record is a facet of such a thing. |
 | `ref.unknown` | A reference of the merged record points to a thing that the registry does not hold, or to a thing of another kind. Or a facet belongs to a thing that the registry does not hold. |
 | `lifecycle.transition` | The merged state change is not an allowed transition. |

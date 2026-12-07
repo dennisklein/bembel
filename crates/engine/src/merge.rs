@@ -909,7 +909,7 @@ fn thing_conflict(
         return Some((ConflictType::RefUnknown, "the thing is of another kind"));
     }
     match (look.state, look.branch) {
-        (ThingState::Retired | ThingState::Discarded, _) => {
+        (ThingState::Retired | ThingState::Discarded | ThingState::Merged, _) => {
             Some((ConflictType::RefRetired, "the thing is gone"))
         }
         (ThingState::Proposed, proposer) if proposer != Some(branch) => Some((
@@ -1434,14 +1434,24 @@ mod tests {
                 ConflictType::KeyTaken
             ]
         );
-        lookups.things.insert(
-            Ulid(9),
-            ThingLook {
-                state: ThingState::Retired,
-                ..look(&id(9), "config/group")
-            },
-        );
-        assert!(types(&lookups).contains(&ConflictType::RefRetired));
+        // Each end state of the thing gives `ref.retired`.
+        for state in [
+            ThingState::Retired,
+            ThingState::Discarded,
+            ThingState::Merged,
+        ] {
+            lookups.things.insert(
+                Ulid(9),
+                ThingLook {
+                    state,
+                    ..look(&id(9), "config/group")
+                },
+            );
+            assert!(
+                types(&lookups).contains(&ConflictType::RefRetired),
+                "{state:?}"
+            );
+        }
     }
 
     #[test]
@@ -1485,6 +1495,10 @@ mod tests {
         );
         assert_eq!(
             check(&changed, ThingState::Discarded),
+            [ConflictType::RefRetired]
+        );
+        assert_eq!(
+            check(&changed, ThingState::Merged),
             [ConflictType::RefRetired]
         );
         // A facet that only loses values needs no check.
