@@ -36,9 +36,10 @@ impl Default for RuleLimits {
 pub enum Usage {
     /// `check` of a rule: boolean.
     RuleCheck,
-    /// `when` of a rule or a profile: boolean. `passes()` is refused in a
-    /// profile.
+    /// `when` of a rule: boolean.
     When,
+    /// `when` of a profile: boolean. `passes()` is refused.
+    Profile,
     /// `compute` of a field: a value.
     Compute,
     /// `where` of a query, a screen or a computed group: boolean, with
@@ -46,6 +47,33 @@ pub enum Usage {
     Filter,
     /// A computed column: a value, with `params`.
     Column,
+}
+
+impl Usage {
+    /// True when the result must be a boolean.
+    pub fn is_boolean(self) -> bool {
+        matches!(
+            self,
+            Usage::RuleCheck | Usage::When | Usage::Profile | Usage::Filter
+        )
+    }
+
+    /// True when the expression can read `params`.
+    pub fn has_params(self) -> bool {
+        matches!(self, Usage::Filter | Usage::Column)
+    }
+
+    /// The usage of an expression of a declaration, by the JSON pointer of
+    /// [`Declaration::expressions`](bembel_core::word::Declaration::expressions).
+    pub fn of(declaration: &bembel_core::word::Declaration, pointer: &str) -> Usage {
+        use bembel_core::word::Declaration;
+        match (declaration, pointer) {
+            (Declaration::Rule(_), "/check") => Usage::RuleCheck,
+            (Declaration::Rule(_), _) => Usage::When,
+            (Declaration::Profile(_), _) => Usage::Profile,
+            _ => Usage::Compute,
+        }
+    }
 }
 
 /// The words that an expression can see.

@@ -1,7 +1,11 @@
 //! The rule engine interface, the CEL engine and a stand-in for tests.
 
+use crate::builtin::Builtin;
+use crate::checker;
 use crate::env::{CelError, CheckEnv, Checked, RuleLimits};
+use crate::eval::Runtime;
 use crate::function::FunctionDef;
+use crate::program::Program;
 use crate::value::{EvalError, EvalInput, Value};
 
 /// Checks and evaluates expressions. The engine holds one for all spaces.
@@ -18,14 +22,26 @@ pub trait RuleEngine: Send + Sync + 'static {
 pub struct CelRules {
     limits: RuleLimits,
     functions: Vec<FunctionDef>,
+    runtime: Runtime,
 }
 
 impl CelRules {
-    /// `pack_functions` come from `Pack::functions` of each pack.
+    /// `pack_functions` come from `Pack::functions` of each pack. A pack
+    /// function with the name of a function of the grammar is dropped.
     pub fn new(limits: RuleLimits, pack_functions: Vec<FunctionDef>) -> Self {
+        let mut functions: Vec<FunctionDef> = Vec::new();
+        for function in pack_functions {
+            let taken = Builtin::of(function.name).is_some()
+                || RESERVED.contains(&function.name)
+                || functions.iter().any(|f| f.name == function.name);
+            if !taken {
+                functions.push(function);
+            }
+        }
         Self {
+            runtime: Runtime::new(limits.clone()),
             limits,
-            functions: pack_functions,
+            functions,
         }
     }
 
@@ -39,15 +55,51 @@ impl CelRules {
     }
 }
 
+/// Names of CEL functions and macros that a pack cannot take.
+const RESERVED: &[&str] = &[
+    "size",
+    "contains",
+    "startsWith",
+    "endsWith",
+    "matches",
+    "string",
+    "int",
+    "uint",
+    "double",
+    "bytes",
+    "timestamp",
+    "duration",
+    "max",
+    "min",
+    "has",
+    "all",
+    "exists",
+    "exists_one",
+    "existsOne",
+    "map",
+    "filter",
+    "type",
+    "dyn",
+];
+
 impl RuleEngine for CelRules {
-    fn check(&self, _source: &str, _env: &CheckEnv<'_>) -> Result<Checked, CelError> {
-        Err(CelError::new("the CEL check is not implemented"))
+    fn check(&self, source: &str, env: &CheckEnv<'_>) -> Result<Checked, CelError> {
+        checker::check(
+            self.runtime.env(),
+            &self.functions,
+            &self.limits,
+            source,
+            env,
+        )
     }
 
-    fn eval(&self, _expr: &Checked, _input: &EvalInput<'_>) -> Result<Value, EvalError> {
-        Err(EvalError::Error(
-            "the CEL evaluation is not implemented".into(),
-        ))
+    fn eval(&self, expr: &Checked, input: &EvalInput<'_>) -> Result<Value, EvalError> {
+        let Some(program) = expr.program.downcast_ref::<Program>() else {
+            return Err(EvalError::Error(
+                "the CEL engine did not check the expression".into(),
+            ));
+        };
+        self.runtime.eval(&self.functions, program, input)
     }
 }
 
@@ -118,7 +170,7 @@ mod tests {
         assert!(
             CelRules::new(RuleLimits::default(), Vec::new())
                 .check("true", &env)
-                .is_err()
+                .is_ok()
         );
     }
 

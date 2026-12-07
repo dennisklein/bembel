@@ -464,7 +464,12 @@ dependencies = [
  "bembel-core",
  "cel",
  "chrono",
+ "chrono-tz",
+ "proptest",
+ "regex",
+ "rrule",
  "serde_json",
+ "serde_yaml_ng",
 ]
 
 [[package]]

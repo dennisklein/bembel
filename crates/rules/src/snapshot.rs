@@ -2,7 +2,7 @@
 //! See `design/rules#rule-snapshot`.
 
 use std::any::Any;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use bembel_core::id::{FieldPath, SpaceName, Ulid, WordRef};
@@ -36,6 +36,29 @@ pub enum Relation {
     Members,
     /// `groups(r)`.
     Groups,
+    /// `find('space:team/kind', 'alias.field', value)`. The loader computes
+    /// the value for each record that the call starts from.
+    Find {
+        kind: WordRef,
+        field: FieldPath,
+        value: FindValue,
+    },
+    /// `observed(r, 'alias.field')` and `drift(r, 'alias.field')`: the
+    /// observed values of the field.
+    Observed(FieldPath),
+    /// `passes(r, 'team/profile')`: the profile result of the record.
+    Passes(WordRef),
+}
+
+/// Where the value of a `find` call comes from.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum FindValue {
+    /// A literal, in canonical text.
+    Literal(String),
+    /// A field of `self`.
+    Field(FieldPath),
+    /// A member of `params`.
+    Param(String),
 }
 
 /// The records that one run reads, as the run sees them: main, plus the
@@ -49,6 +72,10 @@ pub struct Snapshot {
     relations: HashMap<(Ulid, Relation), Vec<Ulid>>,
     /// `find`: (kind, field, canonical value) to things.
     found: HashMap<(WordRef, FieldPath, String), Vec<Ulid>>,
+    /// `passes`: (thing, profile) to the result.
+    passes: HashMap<(Ulid, WordRef), bool>,
+    /// Relations whose result is larger than the maximum size.
+    too_large: HashSet<(Ulid, Relation)>,
     /// Data that a pack loads for its functions, by pack name.
     pack_data: HashMap<&'static str, Box<dyn Any + Send + Sync>>,
 }
@@ -108,6 +135,26 @@ impl Snapshot {
         self.found
             .get(&(kind.clone(), field.clone(), value.to_owned()))
             .map(Vec::as_slice)
+    }
+
+    /// Stores the profile result of a record.
+    pub fn set_passes(&mut self, thing: Ulid, profile: WordRef, passes: bool) {
+        self.passes.insert((thing, profile), passes);
+    }
+
+    /// The profile result of a record. `None`: the loader did not load it.
+    pub fn passes(&self, thing: Ulid, profile: &WordRef) -> Option<bool> {
+        self.passes.get(&(thing, profile.clone())).copied()
+    }
+
+    /// Marks a relation whose result is larger than its maximum size. A
+    /// lookup then gives an evaluation error.
+    pub fn mark_too_large(&mut self, from: Ulid, relation: Relation) {
+        self.too_large.insert((from, relation));
+    }
+
+    pub fn is_too_large(&self, from: Ulid, relation: &Relation) -> bool {
+        self.too_large.contains(&(from, relation.clone()))
     }
 
     /// Stores the data of a pack, for example the taken units of each rack.
