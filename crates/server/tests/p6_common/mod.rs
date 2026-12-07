@@ -86,7 +86,12 @@ impl Reply {
 }
 
 pub fn request(method: Method, path: &str, cred: &Cred, body: Option<&Value>) -> Request<Body> {
+    let write = method != Method::GET;
     let mut builder = Request::builder().method(method).uri(path);
+    if write {
+        // Each write has a key of its own: the same key gives the stored answer.
+        builder = builder.header("idempotency-key", Uuid::new_v4().to_string());
+    }
     match cred {
         Cred::Anonymous => {}
         Cred::Bearer(token) => {
