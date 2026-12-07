@@ -71,6 +71,26 @@ pub enum Outcome {
     },
 }
 
+impl std::fmt::Display for Outcome {
+    /// The line that `bembel puller once` prints.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Outcome::NotModified => write!(f, "no new build"),
+            Outcome::Held(build) => write!(f, "the rollback to {build} holds; no newer build"),
+            Outcome::Installed(build) => write!(f, "installed {build}"),
+            Outcome::Failed {
+                build,
+                step,
+                message,
+            } => write!(
+                f,
+                "{}: {step}: {message}",
+                build.as_deref().unwrap_or("the bundle")
+            ),
+        }
+    }
+}
+
 /// A failed step and its message.
 type StepError = (&'static str, String);
 
@@ -493,16 +513,9 @@ pub async fn run(args: PullerArgs) -> Result<(), String> {
     match args.command {
         None => puller.daemon().await,
         Some(PullerCommand::Once) => match puller.pull_once().await? {
-            Outcome::Failed {
-                build,
-                step,
-                message,
-            } => Err(format!(
-                "{}: {step}: {message}",
-                build.unwrap_or_else(|| "the bundle".into())
-            )),
+            failed @ Outcome::Failed { .. } => Err(failed.to_string()),
             outcome => {
-                println!("{outcome:?}");
+                println!("{outcome}");
                 Ok(())
             }
         },
@@ -514,3 +527,27 @@ pub async fn run(args: PullerArgs) -> Result<(), String> {
     }
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn outcomes_read_as_lines() {
+        let build = "build_01JF5B2X9Q8M2Q9W4X6Y1B0C3D".to_owned();
+        assert_eq!(Outcome::NotModified.to_string(), "no new build");
+        assert_eq!(
+            Outcome::Installed(build.clone()).to_string(),
+            "installed build_01JF5B2X9Q8M2Q9W4X6Y1B0C3D"
+        );
+        assert_eq!(
+            Outcome::Held(build.clone()).to_string(),
+            "the rollback to build_01JF5B2X9Q8M2Q9W4X6Y1B0C3D holds; no newer build"
+        );
+        let failed = Outcome::Failed {
+            build: None,
+            step: "verify",
+            message: "bad signature".into(),
+        };
+        assert_eq!(failed.to_string(), "the bundle: verify: bad signature");
+    }
+}
