@@ -29,7 +29,7 @@ This page lists each operation of the contract. The server serves the full OpenA
 | `findings.list` | `GET /v1/spaces/{space}/findings` | `branch`, `level`, `thing`, page | Page of findings | `space.read` | none |
 | `tasks.list` | `GET /v1/spaces/{space}/tasks` | `state`, `team`, page | Page of tasks | `space.read` | none |
 | `tasks.close` † | `POST /v1/spaces/{space}/tasks/{task}/close` | `state` (`done`, `dismissed`), `note` | Task | `branch.write` | required |
-| `things.get` | `GET /v1/things/{thing}` | — | Registry row | `space.read` (home) | none |
+| `things.get` | `GET /v1/things/{thing}` | — | Registry row with `spaces`: the readable spaces that hold a record of the thing on main, home first | `space.read` (home) | none |
 | `things.lookup` | `GET /v1/things` | `key` (`<name>:<value>`) | List of registry rows | `space.read` (home) | none |
 | `search.run` | `GET /v1/search` | `q`, `spaces`, page | Page of hits | `space.read` | none |
 

@@ -248,14 +248,31 @@ Options:
 $ bembel things get --help
 Read the registry row of a thing.
 
+`spaces` lists the readable spaces that hold a record of the thing on main: the home first, then the spaces of its facets.
+
 Usage: bembel things get [OPTIONS] --thing <THING>
 
 Options:
-      --thing <THING>  The thing in the path.
-  -o, --output <FORM>  The output form. Default: table on a terminal, else json. [possible values: table, json, yaml]
-      --url <URL>      The base URL of the server, for example https://bembel.example.org. [env: BEMBEL_URL]
-      --token <TOKEN>  A bmb_* token. [env: BEMBEL_TOKEN]
-  -h, --help           Print help
+      --thing <THING>
+          The thing in the path.
+
+  -o, --output <FORM>
+          The output form. Default: table on a terminal, else json.
+          
+          [possible values: table, json, yaml]
+
+      --url <URL>
+          The base URL of the server, for example https://bembel.example.org.
+          
+          [env: BEMBEL_URL]
+
+      --token <TOKEN>
+          A bmb_* token.
+          
+          [env: BEMBEL_TOKEN]
+
+  -h, --help
+          Print help (see a summary with '-h')
 
 Operation things.get: GET /v1/things/{thing}
 

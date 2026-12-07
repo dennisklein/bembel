@@ -74,6 +74,8 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             path: Some(schema_of::<ThingPath>),
             summary: "Read the registry row of a thing.",
+            description: "`spaces` lists the readable spaces that hold a record of the thing \
+                          on main: the home first, then the spaces of its facets.",
             ..Operation::new(
                 "things.get",
                 Method::Get,

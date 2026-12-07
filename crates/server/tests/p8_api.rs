@@ -239,7 +239,7 @@ async fn records_and_observations_through_the_router(pool: PgPool) {
     assert_eq!(list["latest"][0]["value"], json!("5.14.0"));
 
     let (status, _, body) = call(
-        state,
+        state.clone(),
         Request::get("/v1/search?q=cn-017")
             .body(Body::empty())
             .unwrap(),
@@ -248,6 +248,19 @@ async fn records_and_observations_through_the_router(pool: PgPool) {
     assert_eq!(status, StatusCode::OK);
     let hits: Value = serde_json::from_slice(&body).unwrap();
     assert_eq!(hits["items"].as_array().map(Vec::len), Some(1));
+
+    // `things.get` lists the spaces that hold a record of the thing.
+    let (status, _, body) = call(
+        state,
+        Request::get(format!("/v1/things/{ulid}"))
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{}", String::from_utf8_lossy(&body));
+    let thing: Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(thing["home_space"], json!("cfg"));
+    assert_eq!(thing["spaces"], json!(["cfg"]));
 }
 
 #[sqlx::test(migrator = "bembel_store::MIGRATOR")]

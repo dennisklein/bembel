@@ -137,7 +137,37 @@ impl Engine {
             state: row.state.parse().map_err(|_| fault("state"))?,
             branch: row.branch.map(bembel_core::BranchId::from_uuid),
             merged_into: None,
+            spaces: Vec::new(),
         })
+    }
+
+    /// The readable spaces that hold a record of a thing on main: the home
+    /// first, then the other spaces by name.
+    async fn record_spaces(
+        &self,
+        conn: &mut Conn,
+        actor: &Actor,
+        thing: Uuid,
+    ) -> Result<Vec<SpaceName>> {
+        let names: Vec<String> = sqlx::query_scalar(
+            "SELECT s.name FROM record r \
+             JOIN branch b ON b.id = r.branch AND b.is_main \
+             JOIN space s ON s.id = r.space \
+             WHERE r.thing = $1 AND NOT r.deleted \
+             ORDER BY r.is_home DESC, s.name",
+        )
+        .bind(thing)
+        .fetch_all(&mut *conn)
+        .await
+        .db()?;
+        let mut out = Vec::new();
+        for name in names {
+            let space: SpaceName = name.parse().map_err(Problem::internal)?;
+            if self.can_read(conn, actor, &space).await? {
+                out.push(space);
+            }
+        }
+        Ok(out)
     }
 
     /// True when the actor may see a registry row: the home space is
@@ -156,7 +186,8 @@ impl Engine {
         }
     }
 
-    /// `things.get`: the registry row of a thing.
+    /// `things.get`: the registry row of a thing with the spaces that hold
+    /// a record of it.
     pub async fn thing_get(&self, actor: &Actor, ulid: Ulid) -> Result<Thing> {
         let mut conn = self.pool.acquire().await.db()?;
         let conn: &mut Conn = &mut conn;
@@ -174,7 +205,8 @@ impl Engine {
         if !self.thing_visible(conn, actor, &thing).await? {
             return Err(Problem::not_found(format!("no thing {ulid}")));
         }
-        Ok(thing)
+        let spaces = self.record_spaces(conn, actor, row.ulid).await?;
+        Ok(Thing { spaces, ..thing })
     }
 
     /// `things.lookup`: the things with a landscape key. Active keys come
@@ -200,7 +232,8 @@ impl Engine {
         for row in rows {
             let thing = self.thing_of_row(conn, &row).await?;
             if self.thing_visible(conn, actor, &thing).await? {
-                out.push(thing);
+                let spaces = self.record_spaces(conn, actor, row.ulid).await?;
+                out.push(Thing { spaces, ..thing });
             }
         }
         Ok(out)

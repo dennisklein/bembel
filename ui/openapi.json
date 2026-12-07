@@ -431,6 +431,7 @@
           "things"
         ],
         "summary": "Read the registry row of a thing.",
+        "description": "`spaces` lists the readable spaces that hold a record of the thing on main: the home first, then the spaces of its facets.",
         "parameters": [
           {
             "name": "thing",
@@ -15965,6 +15966,15 @@
               "null"
             ],
             "pattern": "^[a-z][a-z0-9-]{0,15}/[a-z][a-z0-9-]{0,15}:[a-z][a-z0-9-]{0,47}/[0-9A-HJKMNP-TV-Z]{26}$"
+          },
+          "spaces": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,15}$"
+            },
+            "description": "The readable spaces that hold a record of the thing on main: the\nhome first, then the spaces of the facets by name.",
+            "default": []
           }
         },
         "required": [
@@ -15972,7 +15982,8 @@
           "home_space",
           "kind",
           "keys",
-          "state"
+          "state",
+          "spaces"
         ],
         "description": "A row of the registry: id, kind, keys and home of a thing."
       },

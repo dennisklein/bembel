@@ -669,6 +669,57 @@ async fn columns_denied_and_redaction(pool: PgPool) {
     );
 }
 
+/// Writes a facet row of a thing on main of a space.
+async fn facet(s: &Seed, space: &str, thing: &ThingId, deleted: bool) {
+    sqlx::query(
+        "INSERT INTO record (space, branch, thing, is_home, vals, deleted, seq) \
+         SELECT s.id, b.id, $2, false, '{}', $3, 1 FROM space s \
+         JOIN branch b ON b.space = s.id AND b.is_main WHERE s.name = $1",
+    )
+    .bind(space)
+    .bind(thing.uuid())
+    .bind(deleted)
+    .execute(&s.pool)
+    .await
+    .unwrap();
+}
+
+#[sqlx::test(migrator = "bembel_store::MIGRATOR")]
+async fn a_thing_lists_the_readable_spaces_of_its_records(pool: PgPool) {
+    let s = seed_with(
+        pool,
+        Config::default(),
+        Arc::new(NoRules),
+        Arc::new(HideSpaces(vec!["sec"])),
+    )
+    .await;
+    config_space(&s).await;
+    for space in ["phy", "net", "sec", "web"] {
+        s.space(space).await;
+    }
+    let h = s
+        .create("cfg", "config/host", host("cn-001.example.org", 8))
+        .await;
+    s.key(&h, "fqdn", "cn-001.example.org").await;
+    facet(&s, "phy", &h, false).await;
+    facet(&s, "net", &h, false).await;
+    facet(&s, "sec", &h, false).await;
+    facet(&s, "web", &h, true).await;
+
+    // The home comes first; a hidden space and a deleted facet do not count.
+    let thing = s.engine.thing_get(&s.actor, h.ulid).await.unwrap();
+    let spaces: Vec<&str> = thing.spaces.iter().map(|n| n.as_str()).collect();
+    assert_eq!(spaces, ["cfg", "net", "phy"]);
+    let found = s
+        .engine
+        .thing_lookup(&s.actor, "fqdn:cn-001.example.org")
+        .await
+        .unwrap();
+    assert_eq!(found[0].spaces, thing.spaces);
+    let json = serde_json::to_value(&thing).unwrap();
+    assert_eq!(json["spaces"], json!(["cfg", "net", "phy"]));
+}
+
 #[sqlx::test(migrator = "bembel_store::MIGRATOR")]
 async fn things_and_search(pool: PgPool) {
     let s = seed(pool).await;

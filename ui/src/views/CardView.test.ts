@@ -18,7 +18,7 @@ describe('CardView', () => {
     render(CardView, {
       record: srv2,
       kind: device,
-      thing: { id: ids.srv2, home_space: 'phy', kind: 'physical/device', keys: { serial: 'SN9' }, state: 'proposed' },
+      thing: { id: ids.srv2, home_space: 'phy', kind: 'physical/device', keys: { serial: 'SN9' }, state: 'proposed', spaces: [] },
       findings: [...findings, { ...findings[0], level: 'stop', rule: 'x/y' }],
       lastChange: { seq: 12, type: 'record.updated', time: '2026-03-02T10:00:00Z' },
     });

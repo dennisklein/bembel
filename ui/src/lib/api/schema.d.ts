@@ -88,7 +88,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Read the registry row of a thing. */
+        /**
+         * Read the registry row of a thing.
+         * @description `spaces` lists the readable spaces that hold a record of the thing on main: the home first, then the spaces of its facets.
+         */
         get: operations["things.get"];
         put?: never;
         post?: never;
@@ -4132,6 +4135,12 @@ export interface components {
             /** @description The branch that proposed the thing. Set only in state `proposed`. */
             branch?: string | null;
             merged_into?: string | null;
+            /**
+             * @description The readable spaces that hold a record of the thing on main: the
+             *     home first, then the spaces of the facets by name.
+             * @default []
+             */
+            spaces: string[];
         };
         /** @description The path of `things.get`. */
         ThingPath: {

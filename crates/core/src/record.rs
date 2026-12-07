@@ -47,6 +47,10 @@ pub struct Thing {
     pub branch: Option<BranchId>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub merged_into: Option<ThingId>,
+    /// The readable spaces that hold a record of the thing on main: the
+    /// home first, then the spaces of the facets by name.
+    #[serde(default)]
+    pub spaces: Vec<SpaceName>,
 }
 
 /// One observed value of a field, from one source.

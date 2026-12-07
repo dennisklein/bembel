@@ -413,6 +413,8 @@ Call the things operations.
 
 Read the registry row of a thing.
 
+`spaces` lists the readable spaces that hold a record of the thing on main: the home first, then the spaces of its facets.
+
 ```text
 bembel things get [OPTIONS] --thing <THING>
 ```
