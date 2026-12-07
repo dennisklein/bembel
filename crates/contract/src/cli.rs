@@ -219,8 +219,10 @@ fn field_arg(field: &Field, defs: &Map<String, Value>) -> Arg {
         Kind::Text(None) => arg.value_name(value_name(&field.name)),
         Kind::List(item) => {
             let arg = arg.action(ArgAction::Append).value_name("VALUE");
+            // Only a list of fixed values splits at commas: a free text,
+            // for example a CEL expression, can hold a comma.
             match item.as_ref() {
-                Kind::Text(_) => arg.value_delimiter(','),
+                Kind::Text(Some(_)) => arg.value_delimiter(','),
                 _ => arg,
             }
         }
@@ -233,8 +235,13 @@ fn field_arg(field: &Field, defs: &Map<String, Value>) -> Arg {
                 .trim()
                 .to_owned();
         }
-        Kind::List(_) => {
+        Kind::List(item) if matches!(item.as_ref(), Kind::Text(Some(_))) => {
             help = format!("{help} Separate values with commas.")
+                .trim()
+                .to_owned();
+        }
+        Kind::List(_) => {
+            help = format!("{help} Repeat the flag for each value.")
                 .trim()
                 .to_owned();
         }
@@ -359,6 +366,60 @@ mod tests {
                                "commands": [{"op": "record.create"}], "dry_run": true})
         );
         assert!(submit(&["bembel", "commands", "submit", "--space", "cfg"]).is_err());
+    }
+
+    #[test]
+    fn a_text_list_keeps_its_commas() {
+        let registry = Registry::standard();
+        let commands = Command::new("bembel").subcommands(commands(&registry));
+        let expression = "ref(self, 'host.device').device.rack";
+        let matches = commands
+            .try_get_matches_from([
+                "bembel",
+                "records",
+                "get",
+                "--space",
+                "cfg",
+                "--thing",
+                "01JF5D2K8M7N6P5Q4R3S2T1V0W",
+                "--fields",
+                expression,
+                "--fields",
+                "config/host.fqdn",
+            ])
+            .unwrap();
+        let matches = matches
+            .subcommand_matches("records")
+            .and_then(|m| m.subcommand_matches("get"))
+            .unwrap();
+        let op = registry.get("records.get").unwrap();
+        let args = arguments(op, matches).unwrap();
+        assert_eq!(
+            args["fields"],
+            serde_json::json!([expression, "config/host.fqdn"])
+        );
+        // A list of fixed values still splits at commas.
+        let matches = Command::new("bembel")
+            .subcommands(super::commands(&registry))
+            .try_get_matches_from([
+                "bembel",
+                "tokens",
+                "create",
+                "--kind",
+                "personal",
+                "--name",
+                "laptop",
+                "--scopes",
+                "read,write",
+            ])
+            .unwrap();
+        let matches = matches
+            .subcommand_matches("tokens")
+            .and_then(|m| m.subcommand_matches("create"))
+            .unwrap();
+        let op = registry.get("tokens.create").unwrap();
+        let args = arguments(op, matches).unwrap();
+        assert_eq!(args["scopes"], serde_json::json!(["read", "write"]));
     }
 
     #[test]

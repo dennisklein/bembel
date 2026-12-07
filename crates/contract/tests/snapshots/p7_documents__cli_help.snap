@@ -42,7 +42,7 @@ Options:
           The `seq` of an earlier answer. It repeats that read exactly.
 
       --fields <VALUE>
-          Field paths and CEL expressions. Each gives a member of `fields`. Separate values with commas.
+          Field paths and CEL expressions. Each gives a member of `fields`. Repeat the flag for each value.
 
   -o, --output <FORM>
           The output form. Default: table on a terminal, else json.
@@ -85,10 +85,10 @@ Options:
           (JSON)
 
       --fields <VALUE>
-          Field paths and CEL expressions. Each gives a member of `fields`. Separate values with commas.
+          Field paths and CEL expressions. Each gives a member of `fields`. Repeat the flag for each value.
 
       --sort <VALUE>
-          Field paths. A leading `-` sorts down. The id ends each sort. Separate values with commas.
+          Field paths. A leading `-` sorts down. The id ends each sort. Repeat the flag for each value.
 
       --context <CONTEXT>
           `main` (default), `branch:<id>` or `changeset:<id>`.
@@ -751,7 +751,7 @@ Options:
           Text to find in names, descriptions, fields, labels and list values.
 
       --spaces <VALUE>
-          Only these spaces. Default: all spaces. Separate values with commas.
+          Only these spaces. Default: all spaces. Repeat the flag for each value.
 
       --types <VALUE>
           Only these word types. Default: all types. Separate values with commas.
@@ -1334,10 +1334,10 @@ Options:
           A link, for example to the issue that opened the change set.
 
       --spaces <VALUE>
-          The spaces that get a new branch. Separate values with commas.
+          The spaces that get a new branch. Repeat the flag for each value.
 
       --branches <VALUE>
-          Open branches that join the set. At most one branch per space. Separate values with commas.
+          Open branches that join the set. At most one branch per space. Repeat the flag for each value.
 
       --json <JSON>
           The full request body as JSON text. Flags go over it.
@@ -1868,13 +1868,13 @@ Options:
           (JSON)
 
       --fields <VALUE>
-          Separate values with commas.
+          Repeat the flag for each value.
 
       --vars <JSON>
           `bembel_<name>` to a field path or a CEL expression. (JSON)
 
       --sort <VALUE>
-          Separate values with commas.
+          Repeat the flag for each value.
 
       --json <JSON>
           The full request body as JSON text. Flags go over it.
@@ -2372,7 +2372,7 @@ Options:
           The export gate: a profile. A record that fails it stays out of the bundle; the build report lists it.
 
       --reads <VALUE>
-          More spaces that the target reads. A join in one of them starts a build, and the snapshot holds their `seq`. Separate values with commas.
+          More spaces that the target reads. A join in one of them starts a build, and the snapshot holds their `seq`. Repeat the flag for each value.
 
       --query <QUERY>
           `git`: a pinned team query, `name@revision`.
@@ -2926,7 +2926,7 @@ Options:
           `null` for the landscape: only `admin` and `viewer`.
 
       --targets <VALUE>
-          For `puller`: the export targets. Required for `puller`. Separate values with commas.
+          For `puller`: the export targets. Required for `puller`. Repeat the flag for each value.
 
       --expires-at <EXPIRES_AT>
           
@@ -3015,7 +3015,7 @@ Options:
       --space <SPACE>
           The space of the service.
       --sources <VALUE>
-          The sources that the service may report in `observations.post`. Separate values with commas.
+          The sources that the service may report in `observations.post`. Repeat the flag for each value.
       --json <JSON>
           The full request body as JSON text. Flags go over it.
       --file <PATH>
@@ -3142,7 +3142,7 @@ Options:
           Default: `read`. Separate values with commas.
 
       --spaces <VALUE>
-          The token works only in these spaces. Separate values with commas.
+          The token works only in these spaces. Repeat the flag for each value.
 
       --record <RECORD>
           A record-bound service token: one host record.
@@ -3191,7 +3191,7 @@ Options:
           The space in the path.
 
       --records <VALUE>
-          Thing ids of the space, or their bare ULIDs. Separate values with commas.
+          Thing ids of the space, or their bare ULIDs. Repeat the flag for each value.
 
       --query <JSON>
           (JSON)
@@ -3425,7 +3425,7 @@ Options:
           The handle of the team that owns the space.
 
       --packs <VALUE>
-          Packs whose words the space gets, for example `network`. Separate values with commas.
+          Packs whose words the space gets, for example `network`. Repeat the flag for each value.
 
       --json <JSON>
           The full request body as JSON text. Flags go over it.

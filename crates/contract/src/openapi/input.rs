@@ -345,9 +345,18 @@ impl Input {
             };
             match field.location {
                 Location::Path => {}
+                // An array gives one pair for each item: the server reads
+                // a repeated parameter, and an item can hold a comma.
                 Location::Query => {
-                    let text = text(value).ok_or_else(|| format!("bad value of {}", field.name))?;
-                    request.query.push((field.name.clone(), text));
+                    let items = match value {
+                        Value::Array(items) => items.iter().collect(),
+                        one => vec![one],
+                    };
+                    for item in items {
+                        let text =
+                            text(item).ok_or_else(|| format!("bad value of {}", field.name))?;
+                        request.query.push((field.name.clone(), text));
+                    }
                 }
                 Location::Header(header) => {
                     let text = text(value).ok_or_else(|| format!("bad value of {}", field.name))?;
@@ -466,6 +475,7 @@ mod tests {
     use crate::operation::{Access, Client, From, Idempotency, Method, schema_of};
     use bembel_core::Permission;
     use bembel_core::dto::commands::{BranchPath, EventsQuery, SpacePath};
+    use bembel_core::dto::read::{RecordGetQuery, RecordPath};
     use bembel_core::{CommandBatch, CommandResult};
 
     fn submit() -> Operation {
@@ -556,6 +566,34 @@ mod tests {
         assert!(input.split(&op, missing.as_object().unwrap()).is_err());
         let unknown = json!({"space": "cfg", "colour": "red"});
         assert!(input.split(&op, unknown.as_object().unwrap()).is_err());
+    }
+
+    #[test]
+    fn a_query_array_repeats_its_parameter() {
+        let op = Operation {
+            path: Some(schema_of::<RecordPath>),
+            query: Some(schema_of::<RecordGetQuery>),
+            ..Operation::new(
+                "records.get",
+                Method::Get,
+                "/spaces/{space}/records/{thing}",
+                Access::Space(Permission::SpaceRead, From::Path),
+                Response::Json(200, schema_of::<serde_json::Value>),
+            )
+        };
+        let expression = "ref(self, 'host.device').device.rack";
+        let args = json!({"space": "cfg", "thing": "01JF5D2K8M7N6P5Q4R3S2T1V0W",
+                          "fields": ["config/host.fqdn", expression]});
+        let request = Input::of(&op)
+            .split(&op, args.as_object().unwrap())
+            .unwrap();
+        assert_eq!(
+            request.query,
+            [
+                ("fields".to_owned(), "config/host.fqdn".to_owned()),
+                ("fields".to_owned(), expression.to_owned())
+            ]
+        );
     }
 
     #[test]
