@@ -208,7 +208,7 @@ pub async fn check(
 
 /// `exports.put`: creates or changes a target. A change needs the `ETag`
 /// of the target in `If-Match`; a `412` names the current one in
-/// `current_etag`.
+/// `current_etag`. The commit hook of the task gets the target.
 pub async fn put(
     engine: &Engine,
     space: &SpaceName,
@@ -260,12 +260,15 @@ pub async fn put(
             }
         }
     }
-    tx.commit().await.db()?;
-    let target = targets::target(&mut conn, row.id, name.as_str())
+    let target = targets::target(&mut tx, row.id, name.as_str())
         .await
         .db()?
         .ok_or_else(|| not_found(space, name.as_str()))?;
-    answer(&mut conn, space, &target).await
+    let target = answer(&mut tx, space, &target).await?;
+    // The commit hook of the task stores the answer of the call.
+    bembel_engine::write::before_commit(&mut tx, &target).await?;
+    tx.commit().await.db()?;
+    Ok(target)
 }
 
 /// `exports.delete`.
@@ -502,7 +505,9 @@ pub async fn report(
 }
 
 /// `exports.pin`: a new build with the content of an older build and
-/// higher serials. The target stays on it until `exports.unpin`.
+/// higher serials. The target stays on it until `exports.unpin`. The
+/// commit hook of the task gets the target in the transaction of the
+/// build.
 pub async fn pin(
     engine: &Engine,
     rows: &dyn QueryRows,

@@ -8,13 +8,13 @@ use bembel_adapters::query::StoredQuery;
 use bembel_adapters::{bundle, imports};
 use bembel_core::dto::commands::SpacePath;
 use bembel_core::dto::exports::{
-    BuildsQuery, BundleQuery, OperationAnswer, OperationState, PinBody, ReportBody,
+    BuildsQuery, BundleQuery, OperationAnswer, OperationState, PinBody, ReportBody, Target,
     TargetDeclaration, TargetPath,
 };
 use bembel_core::id::OperationId;
 use bembel_core::{Problem, Result};
 use bembel_engine::Engine;
-use bembel_store::DbResultExt;
+use bembel_store::{DbResultExt, Tx};
 use http::header::{ETAG, LOCATION};
 use serde_json::Value;
 
@@ -41,21 +41,25 @@ async fn list(call: Call) -> Result<Answer> {
     Answer::json(&exports::list(&call.state.engine, &path.space).await?)
 }
 
+/// The answer of a target, with its `ETag`.
+fn target_answer(target: &Target) -> Result<Answer> {
+    let etag = exports::target_etag(target.revision);
+    Ok(Answer::json(target)?.with_header(ETAG, &etag))
+}
+
 async fn put(call: Call) -> Result<Answer> {
     let path: TargetPath = call.path()?;
     let declaration: TargetDeclaration = call.json()?;
     let if_match = call.header("if-match");
     // A new target answers `200` too, as `screens.put` and `queries.put` do.
-    let target = exports::put(
+    let work = exports::put(
         &call.state.engine,
         &path.space,
         &path.target,
         declaration,
         if_match,
-    )
-    .await?;
-    let etag = exports::target_etag(target.revision);
-    Ok(Answer::json(&target)?.with_header(ETAG, &etag))
+    );
+    call.write(work, target_answer).await
 }
 
 async fn delete(call: Call) -> Result<Answer> {
@@ -64,25 +68,26 @@ async fn delete(call: Call) -> Result<Answer> {
     Ok(Answer::no_content())
 }
 
-/// Writes a new operation of the actor.
+/// Writes a new operation of the actor in a transaction. The caller
+/// commits it with the answer, then starts the work.
 async fn start(
     engine: &Engine,
     owner: uuid::Uuid,
     name: &str,
     space: &bembel_core::SpaceName,
-) -> Result<OperationAnswer> {
-    let mut conn = engine.pool.acquire().await.db()?;
-    let space_row = engine.space(&mut conn, space).await?;
-    drop(conn);
+) -> Result<(Tx<'static>, OperationAnswer)> {
+    let mut tx = engine.pool.begin().await.db()?;
+    let space_row = engine.space(&mut tx, space).await?;
     let id = OperationId::from(engine.ids.ulid());
-    operations::insert(&engine.pool, id, owner, name, Some(space_row.id)).await?;
-    Ok(OperationAnswer {
+    operations::insert(&mut tx, id, owner, name, Some(space_row.id)).await?;
+    let op = OperationAnswer {
         id,
         state: OperationState::Pending,
         progress: Value::Object(Default::default()),
         result: None,
         problem: None,
-    })
+    };
+    Ok((tx, op))
 }
 
 /// `202` with the `Location` of the operation.
@@ -110,13 +115,14 @@ async fn build(call: Call) -> Result<Answer> {
     let engine = call.state.engine.clone();
     exports::get(&engine, &path.space, &path.target).await?;
     let signer = exports::signer(&engine.config)?;
-    let op = start(
+    let (tx, op) = start(
         &engine,
         call.actor.subject.uuid(),
         "exports.build",
         &path.space,
     )
     .await?;
+    let answer = call.commit(tx, accepted(&op)?).await?;
     let TargetPath { space, target } = path;
     spawn_operation(engine, op.id, move |engine| async move {
         let outcome = export_build::run(
@@ -131,7 +137,7 @@ async fn build(call: Call) -> Result<Answer> {
         crate::metrics::observe_build(&space, target.as_str(), &outcome);
         serde_json::to_value(outcome?).map_err(Problem::internal)
     });
-    accepted(&op)
+    Ok(answer)
 }
 
 async fn builds(call: Call) -> Result<Answer> {
@@ -167,15 +173,14 @@ async fn bundle_get(call: Call) -> Result<Answer> {
 async fn report(call: Call) -> Result<Answer> {
     let path: TargetPath = call.path()?;
     let body: ReportBody = call.json()?;
-    exports::report(
+    let work = exports::report(
         &call.state.engine,
         &call.actor,
         &path.space,
         &path.target,
         body,
-    )
-    .await?;
-    Ok(Answer::no_content())
+    );
+    call.write(work, |_: &()| Ok(Answer::no_content())).await
 }
 
 async fn pin(call: Call) -> Result<Answer> {
@@ -183,22 +188,22 @@ async fn pin(call: Call) -> Result<Answer> {
     let body: PinBody = call.json()?;
     let engine = call.state.engine.clone();
     let signer = exports::signer(&engine.config)?;
-    let target = exports::pin(
+    // The build of the pin stores the answer in its transaction.
+    let work = exports::pin(
         &engine,
         &StoredQuery,
         &signer,
         &path.space,
         &path.target,
         body,
-    )
-    .await?;
-    Ok(Answer::json(&target)?.with_header(ETAG, &exports::target_etag(target.revision)))
+    );
+    call.write(work, target_answer).await
 }
 
 async fn unpin(call: Call) -> Result<Answer> {
     let path: TargetPath = call.path()?;
     let target = exports::unpin(&call.state.engine, &path.space, &path.target).await?;
-    Ok(Answer::json(&target)?.with_header(ETAG, &exports::target_etag(target.revision)))
+    target_answer(&target)
 }
 
 /// The bytes of the part `file` of a multipart body.
@@ -245,13 +250,14 @@ async fn import(mut call: Call) -> Result<Answer> {
             format!("the file is for {}, not for {}", file.space, path.space),
         ));
     }
-    let op = start(
+    let (tx, op) = start(
         &engine,
         call.actor.subject.uuid(),
         "imports.create",
         &path.space,
     )
     .await?;
+    let answer = call.commit(tx, accepted(&op)?).await?;
     let (actor, space, id) = (call.actor.clone(), path.space, op.id);
     spawn_operation(engine, id, move |engine| async move {
         let pool = engine.pool.clone();
@@ -264,5 +270,5 @@ async fn import(mut call: Call) -> Result<Answer> {
         let result = imports::run(&engine, &actor, &space, file, &progress).await?;
         serde_json::to_value(result).map_err(Problem::internal)
     });
-    accepted(&op)
+    Ok(answer)
 }

@@ -465,6 +465,18 @@ async fn store(engine: &Engine, signer: &Arc<Signer>, s: Store) -> Result<BuildO
                         "kind": kind,
                     });
                     cx.emit(EventType::ExportBuilt, None, None, payload).await?;
+                    if pin.is_some() {
+                        // The answer of `exports.pin` goes into this
+                        // transaction through the commit hook of the task.
+                        let row = targets::target(cx.conn, cx.space.id, target.as_str())
+                            .await
+                            .db()?
+                            .ok_or_else(|| {
+                                Problem::not_found(format!("no export target {target}"))
+                            })?;
+                        let answer = crate::exports::answer(cx.conn, &cx.space_name, &row).await?;
+                        bembel_engine::write::before_commit(cx.conn, &answer).await?;
+                    }
                     Ok(generation)
                 })
             })

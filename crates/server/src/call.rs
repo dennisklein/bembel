@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use bembel_contract::Operation;
 use bembel_core::{Actor, Problem, Result};
+use bembel_store::Tx;
 use bytes::Bytes;
 use futures::future::BoxFuture;
 use http::{HeaderMap, HeaderName, HeaderValue};
@@ -94,6 +95,20 @@ impl Call {
             };
             shape(&value)
         }
+    }
+
+    /// Commits the transaction of a write that does not run through the
+    /// engine and gives its answer. With an idempotency key, the
+    /// transaction also stores the answer: a retry after a crash replays it
+    /// and never runs the write again. See `design/contract#idempotency`.
+    /// The future does not borrow the call.
+    pub fn commit<'t>(
+        &self,
+        tx: Tx<'t>,
+        answer: Answer,
+    ) -> impl Future<Output = Result<Answer>> + Send + 't {
+        let key = self.key.clone();
+        async move { crate::idempotency::commit(tx, key.as_ref(), answer).await }
     }
 }
 

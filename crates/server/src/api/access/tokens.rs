@@ -569,9 +569,8 @@ pub async fn revoke(call: Call) -> Result<Answer> {
     } else {
         row
     };
-    let answer = info(&mut tx, &row).await?;
-    tx.commit().await.db()?;
-    Answer::json(&answer)
+    let answer = Answer::json(&info(&mut tx, &row).await?)?;
+    call.commit(tx, answer).await
 }
 
 #[cfg(test)]

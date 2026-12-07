@@ -280,9 +280,9 @@ pub async fn create(call: Call) -> Result<Answer> {
         .fetch_one(&mut *tx)
         .await
         .db()?;
-    tx.commit().await.db()?;
+    let answer = call.commit(tx, Answer::created(&row.grant()?)?).await?;
     crate::access::invalidate();
-    Answer::created(&row.grant()?)
+    Ok(answer)
 }
 
 pub async fn delete(call: Call) -> Result<Answer> {

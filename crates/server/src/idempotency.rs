@@ -1,15 +1,21 @@
 //! Idempotency keys. See `design/contract#idempotency`.
 //!
 //! The dispatch claims a key in a short transaction before the handler
-//! runs. A handler that writes through the engine uses [`Call::write`]: the
-//! [`AnswerHook`] stores the answer in the write transaction of the engine,
-//! so a retry after a crash replays the answer and never runs the write
-//! again. Reads and operations without an engine write store the answer
-//! after the handler, in their own short transaction. A claim whose call
-//! ended without an answer (a stopped replica, a lost connection) is taken
-//! over after the time limit of the operation.
+//! runs. Each write stores the answer in its own transaction, so a retry
+//! after a crash replays the answer and never runs the write again:
+//!
+//! - A handler that writes through the engine uses [`Call::write`]: the
+//!   [`AnswerHook`] stores the answer in the write transaction of the
+//!   engine.
+//! - A handler with its own transaction ends it with [`Call::commit`].
+//!
+//! Reads store the answer after the handler, in their own short
+//! transaction. A claim whose call ended without an answer (a stopped
+//! replica, a lost connection) is taken over after the time limit of the
+//! operation.
 //!
 //! [`Call::write`]: crate::call::Call::write
+//! [`Call::commit`]: crate::call::Call::commit
 
 use std::any::Any;
 use std::time::Duration;
@@ -18,7 +24,7 @@ use bembel_contract::{Body, Header, Idempotency, Operation};
 use bembel_core::dto::contract::canonical;
 use bembel_core::{Actor, Code, Problem, Result};
 use bembel_engine::CommitHook;
-use bembel_store::{Conn, DbResultExt, Pool, sqlx};
+use bembel_store::{Conn, DbResultExt, Pool, Tx, sqlx};
 use chrono::{DateTime, Utc};
 use futures::future::BoxFuture;
 use http::{HeaderMap, HeaderName, HeaderValue};
@@ -359,30 +365,46 @@ impl<T: Any + Send + Sync> CommitHook for AnswerHook<T> {
             let Some(value) = value.downcast_ref::<T>() else {
                 return Ok(());
             };
-            let Some((status, answer)) = stored(&(self.shape)(value)?) else {
-                return Ok(());
-            };
-            let kept: Option<i32> = sqlx::query_scalar(concat!(
-                "UPDATE idempotency_key SET status = $4, answer = $5 ",
-                "WHERE subject = $1 AND key = $2 AND created_at = $3 RETURNING 1"
-            ))
-            .bind(self.key.subject)
-            .bind(&self.key.key)
-            .bind(self.key.claimed_at)
-            .bind(i32::from(status))
-            .bind(answer)
-            .fetch_optional(conn)
-            .await
-            .db()?;
-            match kept {
-                Some(_) => Ok(()),
-                // Another call took the key over: the write rolls back.
-                None => Err(Problem::new(Code::IdempotencyInProgress)
-                    .detail("another call holds the key")
-                    .with("retry_after", 1)),
-            }
+            store(conn, &self.key, &(self.shape)(value)?).await
         })
     }
+}
+
+/// Stores a success answer for a claimed key on the connection of the
+/// write transaction of the call. A claim that another call took over
+/// gives `409 idempotency.in-progress`: the write rolls back.
+pub async fn store(conn: &mut Conn, key: &KeyRef, answer: &Answer) -> Result<()> {
+    let Some((status, answer)) = stored(answer) else {
+        return Ok(());
+    };
+    let kept: Option<i32> = sqlx::query_scalar(concat!(
+        "UPDATE idempotency_key SET status = $4, answer = $5 ",
+        "WHERE subject = $1 AND key = $2 AND created_at = $3 RETURNING 1"
+    ))
+    .bind(key.subject)
+    .bind(&key.key)
+    .bind(key.claimed_at)
+    .bind(i32::from(status))
+    .bind(answer)
+    .fetch_optional(conn)
+    .await
+    .db()?;
+    match kept {
+        Some(_) => Ok(()),
+        None => Err(Problem::new(Code::IdempotencyInProgress)
+            .detail("another call holds the key")
+            .with("retry_after", 1)),
+    }
+}
+
+/// Stores the answer of a claimed key in a write transaction and commits
+/// it. Without a key it only commits.
+pub async fn commit(mut tx: Tx<'_>, key: Option<&KeyRef>, answer: Answer) -> Result<Answer> {
+    if let Some(key) = key {
+        store(&mut tx, key, &answer).await?;
+    }
+    tx.commit().await.db()?;
+    Ok(answer)
 }
 
 impl Claim {

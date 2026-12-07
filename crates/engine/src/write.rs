@@ -50,8 +50,9 @@ pub async fn with_commit_hook<F: Future>(hook: Arc<dyn CommitHook>, work: F) -> 
 
 /// Runs the commit hook of the task, if there is one. Each write
 /// transaction calls it before its commit with the value that the
-/// operation returns.
-pub(crate) async fn before_commit<T: Any + Send + Sync>(conn: &mut Conn, value: &T) -> Result<()> {
+/// operation returns. A write outside the engine, for example a store of
+/// an adapter, calls it too.
+pub async fn before_commit<T: Any + Send + Sync>(conn: &mut Conn, value: &T) -> Result<()> {
     let Ok(hook) = COMMIT_HOOK.try_with(Arc::clone) else {
         return Ok(());
     };

@@ -83,13 +83,13 @@ pub async fn teams_create(call: Call) -> Result<Answer> {
     };
     landscape::create_team(&mut tx, &team).await.db()?;
     // Persons of the group join the team at their next login.
-    tx.commit().await.db()?;
-    Answer::created(&Team {
+    let answer = Answer::created(&Team {
         id: SubjectId::new(SubjectKind::Team, from_uuid(team.id)),
         handle: team.handle,
         oidc_group: team.oidc_group,
         title: team.title,
-    })
+    })?;
+    call.commit(tx, answer).await
 }
 
 pub async fn services_create(call: Call) -> Result<Answer> {
@@ -144,8 +144,7 @@ pub async fn services_create(call: Call) -> Result<Answer> {
         .execute(&mut *tx)
         .await
         .db()?;
-    tx.commit().await.db()?;
-    Answer::created(&Service {
+    let answer = Answer::created(&Service {
         id: SubjectId::new(SubjectKind::Service, from_uuid(id)),
         name: body.name,
         description: body.description,
@@ -153,7 +152,8 @@ pub async fn services_create(call: Call) -> Result<Answer> {
         sources: body.sources,
         disabled: false,
         created_at,
-    })
+    })?;
+    call.commit(tx, answer).await
 }
 
 /// Pseudonymises a person. See `design/data-model#erasure`.
@@ -225,14 +225,15 @@ pub async fn subjects_forget(call: Call) -> Result<Answer> {
     )
     .await
     .db()?;
-    tx.commit().await.db()?;
-    crate::access::invalidate();
-    Answer::json(&SubjectInfo {
+    let answer = Answer::json(&SubjectInfo {
         id: SubjectId::new(SubjectKind::Person, from_uuid(id)),
         kind: SubjectKind::Person,
         handle: pseudonym,
         disabled: true,
-    })
+    })?;
+    let answer = call.commit(tx, answer).await?;
+    crate::access::invalidate();
+    Ok(answer)
 }
 
 /// A page token of `audit.list`: the last id, a hash of the filter and the

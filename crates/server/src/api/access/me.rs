@@ -178,8 +178,8 @@ pub async fn agents_create(call: Call) -> Result<Answer> {
     .fetch_one(&mut *tx)
     .await
     .db()?;
-    tx.commit().await.db()?;
-    Answer::created(&agent_of(&row)?)
+    let answer = Answer::created(&agent_of(&row)?)?;
+    call.commit(tx, answer).await
 }
 
 pub async fn agents_list(call: Call) -> Result<Answer> {
@@ -240,6 +240,6 @@ pub async fn agents_disable(call: Call) -> Result<Answer> {
         .execute(&mut *tx)
         .await
         .db()?;
-    tx.commit().await.db()?;
-    Answer::json(&agent_of(&row)?)
+    let answer = Answer::json(&agent_of(&row)?)?;
+    call.commit(tx, answer).await
 }

@@ -1,5 +1,8 @@
 //! Requests to the engineers: a wish with a case, votes and a state. See
 //! `design/contract#operations`.
+//!
+//! Each change runs in one transaction. The commit hook of the task gets
+//! the request before the commit; see `design/contract#idempotency`.
 
 use bembel_core::dto::read::{NewRequest, Request, RequestListQuery, RequestUpdate, RequestVote};
 use bembel_core::event::EventType;
@@ -16,6 +19,7 @@ use uuid::Uuid;
 
 use crate::engine::Engine;
 use crate::query::PageToken;
+use crate::write::before_commit;
 
 /// The longest title of a request.
 const TITLE_CHARS: usize = 200;
@@ -98,46 +102,61 @@ impl Engine {
             .ok_or_else(|| Problem::not_found(format!("no request {id}")))
     }
 
-    /// Emits a request event in the space `landscape` when it exists.
-    async fn request_event(
-        &self,
-        actor: &Actor,
-        etype: EventType,
-        request: &Request,
-    ) -> Result<()> {
-        let space: SpaceName = LANDSCAPE_SPACE.parse().map_err(Problem::internal)?;
-        let mut conn = self.pool.acquire().await.db()?;
-        let exists = landscape::space_by_name(&mut conn, LANDSCAPE_SPACE)
-            .await
-            .db()?
-            .is_some();
-        drop(conn);
-        if !exists {
-            return Ok(());
-        }
-        let payload =
-            json!({"request": request.id, "title": request.title, "state": request.state});
-        self.write(actor, &space, &BranchSel::Main, false, |cx| {
-            Box::pin(async { cx.emit(etype, None, None, payload.clone()).await })
-        })
-        .await?;
-        Ok(())
-    }
-
-    /// `requests.create`: a new request in state `open`.
+    /// `requests.create`: a new request in state `open`. The row and its
+    /// event in the space `landscape`, when that space exists, go in one
+    /// transaction; the commit hook of the task gets the request.
     pub async fn request_create(&self, actor: &Actor, new: &NewRequest) -> Result<Request> {
         check_text("/title", &new.title, TITLE_CHARS)?;
         check_text("/wish", &new.wish, TEXT_CHARS)?;
         check_text("/case", &new.case, TEXT_CHARS)?;
         let id = RequestId(self.ids.ulid());
         let now = self.clock.now();
-        let mut conn = self.pool.acquire().await.db()?;
+        let author = actor.person().unwrap_or(actor.subject).uuid();
+        let space: SpaceName = LANDSCAPE_SPACE.parse().map_err(Problem::internal)?;
+        let exists = {
+            let mut conn = self.pool.acquire().await.db()?;
+            landscape::space_by_name(&mut conn, LANDSCAPE_SPACE)
+                .await
+                .db()?
+                .is_some()
+        };
+        if exists {
+            return self
+                .write(actor, &space, &BranchSel::Main, false, |cx| {
+                    Box::pin(async {
+                        let request = self.insert_request(cx.conn, id, author, new, now).await?;
+                        let payload = json!({
+                            "request": request.id, "title": request.title, "state": request.state,
+                        });
+                        cx.emit(EventType::RequestCreated, None, None, payload)
+                            .await?;
+                        Ok(request)
+                    })
+                })
+                .await;
+        }
+        let mut tx = self.pool.begin().await.db()?;
+        let request = self.insert_request(&mut tx, id, author, new, now).await?;
+        before_commit(&mut tx, &request).await?;
+        tx.commit().await.db()?;
+        Ok(request)
+    }
+
+    /// Writes the row of a new request and reads it back.
+    async fn insert_request(
+        &self,
+        conn: &mut Conn,
+        id: RequestId,
+        author: Uuid,
+        new: &NewRequest,
+        now: Timestamp,
+    ) -> Result<Request> {
         sqlx::query(
             "INSERT INTO request (id, author, title, wish, \"case\", created_at, updated_at) \
              VALUES ($1, $2, $3, $4, $5, $6, $6)",
         )
         .bind(id.uuid())
-        .bind(actor.person().unwrap_or(actor.subject).uuid())
+        .bind(author)
         .bind(new.title.trim())
         .bind(&new.wish)
         .bind(&new.case)
@@ -145,11 +164,7 @@ impl Engine {
         .execute(&mut *conn)
         .await
         .db()?;
-        let request = self.request_row(&mut conn, id).await?.to_request()?;
-        drop(conn);
-        self.request_event(actor, EventType::RequestCreated, &request)
-            .await?;
-        Ok(request)
+        self.request_row(conn, id).await?.to_request()
     }
 
     /// `requests.list`: requests in id order, optionally of one state.
@@ -204,8 +219,8 @@ impl Engine {
         if let Some(note) = &vote.note {
             check_text("/note", note, TEXT_CHARS)?;
         }
-        let mut conn = self.pool.acquire().await.db()?;
-        self.request_row(&mut conn, id).await?;
+        let mut tx = self.pool.begin().await.db()?;
+        self.request_row(&mut tx, id).await?;
         sqlx::query(
             "INSERT INTO request_vote (request, subject, note, at) VALUES ($1, $2, $3, $4) \
              ON CONFLICT (request, subject) DO UPDATE SET note = EXCLUDED.note, at = EXCLUDED.at",
@@ -214,10 +229,13 @@ impl Engine {
         .bind(person.uuid())
         .bind(&vote.note)
         .bind(self.clock.now())
-        .execute(&mut *conn)
+        .execute(&mut *tx)
         .await
         .db()?;
-        self.request_row(&mut conn, id).await?.to_request()
+        let request = self.request_row(&mut tx, id).await?.to_request()?;
+        before_commit(&mut tx, &request).await?;
+        tx.commit().await.db()?;
+        Ok(request)
     }
 
     /// `requests.update`: the state and the note. It needs
@@ -231,15 +249,15 @@ impl Engine {
         if let Some(note) = &update.note {
             check_text("/note", note, TEXT_CHARS)?;
         }
-        let mut conn = self.pool.acquire().await.db()?;
+        let mut tx = self.pool.begin().await.db()?;
         if !self
             .access
-            .can(&mut conn, actor, None, Permission::LandscapeAdmin)
+            .can(&mut tx, actor, None, Permission::LandscapeAdmin)
             .await?
         {
             return Err(Problem::denied(Permission::LandscapeAdmin));
         }
-        let before = self.request_row(&mut conn, id).await?;
+        let before = self.request_row(&mut tx, id).await?;
         let state = update
             .state
             .map(|s| s.to_string())
@@ -249,10 +267,13 @@ impl Engine {
             .bind(&state)
             .bind(&update.note)
             .bind(self.clock.now())
-            .execute(&mut *conn)
+            .execute(&mut *tx)
             .await
             .db()?;
-        self.request_row(&mut conn, id).await?.to_request()
+        let request = self.request_row(&mut tx, id).await?.to_request()?;
+        before_commit(&mut tx, &request).await?;
+        tx.commit().await.db()?;
+        Ok(request)
     }
 }
 

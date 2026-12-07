@@ -283,8 +283,10 @@ async fn a_target_is_declared_with_if_match(pool: PgPool) {
 
 #[sqlx::test(migrator = "MIGRATOR")]
 async fn a_build_is_served_reported_and_pinned(pool: PgPool) {
-    let setup = setup(pool).await;
+    let setup = setup(pool.clone()).await;
     let state = &setup.state;
+    // `exports.put` and `exports.pin` store their answers in the write.
+    db::answer_in_write(&mut pool.acquire().await.unwrap(), &["export_target"]).await;
     let reply = send(state, put(TARGET, json!({"kind": "bind"}), None)).await;
     assert_eq!(reply.status, StatusCode::OK);
 
@@ -411,6 +413,8 @@ async fn a_build_is_served_reported_and_pinned(pool: PgPool) {
 async fn a_build_operation_runs_in_the_background(pool: PgPool) {
     let setup = setup(pool.clone()).await;
     let state = &setup.state;
+    // The `202` answer goes in the transaction of the operation row.
+    db::answer_in_write(&mut pool.acquire().await.unwrap(), &["operation"]).await;
     send(state, put(TARGET, json!({"kind": "bind"}), None)).await;
     let reply = send(state, post(&format!("{TARGET}/build"), json!(null))).await;
     assert_eq!(reply.status, StatusCode::ACCEPTED, "{}", reply.json());
@@ -476,6 +480,7 @@ async fn wait_for(pool: &PgPool, op: &str) -> (String, Option<Value>) {
 async fn an_import_takes_one_command_file(pool: PgPool) {
     let setup = setup(pool.clone()).await;
     let state = &setup.state;
+    db::answer_in_write(&mut pool.acquire().await.unwrap(), &["operation"]).await;
     let file = json!({
         "format": 1, "source": "test", "space": "net", "branch": "import/ona",
         "key": "ona-ref",

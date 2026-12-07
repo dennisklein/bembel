@@ -1217,3 +1217,49 @@ async fn sweep_removes_ended_rows(pool: PgPool) {
             .unwrap();
     assert_eq!(counts, (1, 1));
 }
+
+#[sqlx::test(migrator = "bembel_store::MIGRATOR")]
+async fn access_writes_store_the_answer_in_the_write(pool: PgPool) {
+    let w = world(pool).await;
+    let s = &w.state;
+    let alice = session(s, w.alice, Kind::Cli).await;
+    let mut c = conn(s).await;
+    db::answer_in_write(&mut c, &["team", "grant_row", "subject", "token"]).await;
+    let created = |reply: &Reply| {
+        assert_eq!(reply.status, StatusCode::CREATED, "{:?}", reply.body);
+        reply.body["id"].as_str().unwrap().to_owned()
+    };
+
+    // A retry with the same key replays the stored answer.
+    let team = json!({"handle": "netops", "oidc_group": "bembel-netops", "title": "Network"});
+    let first = request(Method::POST, "/v1/teams", &alice, Some(&team));
+    let key = first.headers()["idempotency-key"].clone();
+    let first = send(s, first).await;
+    created(&first);
+    let mut again = request(Method::POST, "/v1/teams", &alice, Some(&team));
+    again.headers_mut().insert("idempotency-key", key);
+    let again = send(s, again).await;
+    assert_eq!((again.status, &again.body), (first.status, &first.body));
+    assert_eq!(again.headers["idempotent-replayed"], "true");
+
+    let service = post(
+        s,
+        "/v1/services",
+        &alice,
+        json!({"name": "chef", "space": "cfg"}),
+    )
+    .await;
+    let service = created(&service);
+    let grant = json!({"subject": service, "role": "viewer", "space": "cfg"});
+    created(&post(s, "/v1/grants", &alice, grant).await);
+    let agent = created(&post(s, "/v1/agents", &alice, json!({"name": "helper"})).await);
+    let token = json!({"kind": "personal", "name": "laptop", "scopes": ["read"]});
+    let token = created(&post(s, "/v1/tokens", &alice, token).await);
+    let reply = post(s, &format!("/v1/tokens/{token}/revoke"), &alice, json!({})).await;
+    assert_eq!(reply.status, StatusCode::OK, "{:?}", reply.body);
+    let reply = post(s, &format!("/v1/agents/{agent}/disable"), &alice, json!({})).await;
+    assert_eq!(reply.status, StatusCode::OK, "{:?}", reply.body);
+    let forget = json!({"reason": "request 42"});
+    let reply = post(s, &format!("/v1/subjects/{}/forget", w.bob), &alice, forget).await;
+    assert_eq!(reply.status, StatusCode::OK, "{:?}", reply.body);
+}

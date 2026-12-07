@@ -9,7 +9,7 @@ use std::time::Duration;
 use bembel_core::dto::contract::{OperationPath, OperationState, OperationStatus};
 use bembel_core::{Actor, Code, OperationId, Problem, Result};
 use bembel_store::operation::{self, OperationRow};
-use bembel_store::{DbResultExt, Pool};
+use bembel_store::{Conn, DbResultExt, Pool};
 use http::header;
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -74,32 +74,18 @@ pub async fn load(pool: &Pool, id: OperationId) -> Result<Option<(Uuid, Operatio
     Ok(Some((row.owner, status_of(row)?)))
 }
 
-/// Adds a `pending` operation of a subject. `name` is the registry name
-/// of the call that starts it.
+/// Adds a `pending` operation of a subject, in the transaction of the
+/// call that starts it. `name` is the registry name of that call.
 pub async fn insert(
-    pool: &Pool,
+    conn: &mut Conn,
     id: OperationId,
     owner: Uuid,
     name: &str,
     space: Option<i16>,
 ) -> Result<()> {
-    let mut conn = pool.acquire().await.db()?;
-    operation::insert(&mut conn, id.uuid(), owner, name, space)
+    operation::insert(conn, id.uuid(), owner, name, space)
         .await
         .db()
-}
-
-/// Adds a `pending` operation of the actor. `name` is the registry name
-/// of the call that starts it.
-pub async fn start(
-    state: &AppState,
-    actor: &Actor,
-    name: &str,
-    space: Option<i16>,
-) -> Result<OperationId> {
-    let id = OperationId::from(state.engine.ids.ulid());
-    insert(state.pool(), id, actor.subject.uuid(), name, space).await?;
-    Ok(id)
 }
 
 /// Writes the progress of a running operation.
@@ -161,8 +147,10 @@ pub fn accepted(id: OperationId) -> Result<Answer> {
 }
 
 /// Runs `work` after the call as a long-running operation of the actor and
-/// answers `202`. The work gets a [`Progress`] handle; its result or
-/// problem becomes the end state. The future does not borrow the call.
+/// answers `202`. The transaction that adds the operation also stores the
+/// answer of an idempotency key. The work gets a [`Progress`] handle; its
+/// result or problem becomes the end state. The future does not borrow the
+/// call.
 pub fn spawn<F, Fut>(
     call: &Call,
     space: Option<i16>,
@@ -172,9 +160,15 @@ where
     F: FnOnce(Progress) -> Fut + Send + 'static,
     Fut: Future<Output = Result<Value>> + Send + 'static,
 {
-    let (state, actor, name) = (call.state.clone(), call.actor.clone(), call.operation.name);
+    let (state, name) = (call.state.clone(), call.operation.name);
+    let owner = call.actor.subject.uuid();
+    let id = OperationId::from(state.engine.ids.ulid());
+    let answer = accepted(id);
+    let key = call.key.clone();
     async move {
-        let id = start(&state, &actor, name, space).await?;
+        let mut tx = state.pool().begin().await.db()?;
+        insert(&mut tx, id, owner, name, space).await?;
+        let answer = crate::idempotency::commit(tx, key.as_ref(), answer?).await?;
         let progress = Progress::new(state.pool().clone(), id);
         tokio::spawn(async move {
             if let Err(problem) = progress.set(json!({})).await {
@@ -185,7 +179,7 @@ where
                 tracing::warn!(operation = %id, %problem, "the end of the operation is not stored");
             }
         });
-        accepted(id)
+        Ok(answer)
     }
 }
 

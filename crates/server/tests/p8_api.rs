@@ -312,3 +312,97 @@ async fn screens_carry_entity_tags(pool: PgPool) {
         String::from_utf8_lossy(&body)
     );
 }
+
+/// A keyed request with a fixed key.
+fn keyed(method: &str, path: &str, key: &str, body: Value) -> Request<Body> {
+    let mut request = json_request(method, path, body);
+    let key = http::HeaderValue::from_str(key).unwrap();
+    request.headers_mut().insert("idempotency-key", key);
+    request
+}
+
+fn json_of(bytes: &[u8]) -> Value {
+    serde_json::from_slice(bytes).unwrap()
+}
+
+#[sqlx::test(migrator = "bembel_store::MIGRATOR")]
+async fn requests_store_the_answer_in_the_write(pool: PgPool) {
+    let (state, _) = landscape(pool.clone()).await;
+    let mut conn = pool.acquire().await.unwrap();
+    db::answer_in_write(&mut conn, &["request", "request_vote"]).await;
+    let count = || async {
+        let mut conn = pool.acquire().await.unwrap();
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM request")
+            .fetch_one(&mut *conn)
+            .await
+            .unwrap()
+    };
+    let wish = json!({"title": "Free units", "wish": "A view of free units.", "case": "Row B."});
+
+    // Without the space `landscape` the request has its own transaction.
+    let create = || keyed("POST", "/v1/requests", "key-request-01", wish.clone());
+    let (status, _, first) = call(state.clone(), create()).await;
+    assert_eq!(
+        status,
+        StatusCode::CREATED,
+        "{}",
+        String::from_utf8_lossy(&first)
+    );
+    let (status, headers, again) = call(state.clone(), create()).await;
+    assert_eq!(
+        (status, json_of(&again)),
+        (StatusCode::CREATED, json_of(&first))
+    );
+    assert_eq!(headers["idempotent-replayed"], "true");
+    assert_eq!(count().await, 1);
+
+    // With it, the request and its event go in a write of the engine.
+    let team = db::team(&mut conn, "landscape").await;
+    db::space(&mut conn, "landscape", &team, &[]).await;
+    let request = keyed("POST", "/v1/requests", "key-request-02", wish.clone());
+    let (status, _, body) = call(state.clone(), request).await;
+    assert_eq!(
+        status,
+        StatusCode::CREATED,
+        "{}",
+        String::from_utf8_lossy(&body)
+    );
+    assert_eq!(count().await, 2);
+    let id = json_of(&first)["id"].as_str().unwrap().to_owned();
+
+    let vote = || {
+        let path = format!("/v1/requests/{id}/vote");
+        keyed("POST", &path, "key-request-03", json!({"note": "Me too."}))
+    };
+    let (status, _, first) = call(state.clone(), vote()).await;
+    assert_eq!(
+        status,
+        StatusCode::OK,
+        "{}",
+        String::from_utf8_lossy(&first)
+    );
+    let (status, headers, again) = call(state.clone(), vote()).await;
+    assert_eq!((status, json_of(&again)), (StatusCode::OK, json_of(&first)));
+    assert_eq!(headers["idempotent-replayed"], "true");
+
+    let update = || {
+        let path = format!("/v1/requests/{id}");
+        keyed(
+            "PATCH",
+            &path,
+            "key-request-04",
+            json!({"state": "accepted"}),
+        )
+    };
+    let (status, _, first) = call(state.clone(), update()).await;
+    assert_eq!(
+        status,
+        StatusCode::OK,
+        "{}",
+        String::from_utf8_lossy(&first)
+    );
+    assert_eq!(json_of(&first)["state"], "accepted");
+    let (status, headers, again) = call(state, update()).await;
+    assert_eq!((status, json_of(&again)), (StatusCode::OK, json_of(&first)));
+    assert_eq!(headers["idempotent-replayed"], "true");
+}

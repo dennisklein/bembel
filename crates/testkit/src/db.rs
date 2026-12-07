@@ -101,3 +101,34 @@ pub fn session(person: SubjectId) -> Actor {
 pub fn loose_session() -> Actor {
     session(SubjectId::new(SubjectKind::Person, Ulid::from_parts(1, 1)))
 }
+
+/// Makes each commit that writes to one of `tables` fail while a claimed
+/// idempotency key has no answer. A keyed call that stores its answer
+/// after the commit of its write fails with `500`; a call that stores it in
+/// the write transaction passes. Calls of the test must run one at a time.
+pub async fn answer_in_write(conn: &mut Conn, tables: &[&str]) {
+    sqlx::query(
+        "CREATE OR REPLACE FUNCTION test_answer_in_write() RETURNS trigger AS $$ \
+         BEGIN \
+           IF EXISTS (SELECT 1 FROM idempotency_key WHERE status IS NULL) THEN \
+             RAISE EXCEPTION 'a claimed idempotency key has no answer at the commit'; \
+           END IF; \
+           RETURN NULL; \
+         END $$ LANGUAGE plpgsql",
+    )
+    .execute(&mut *conn)
+    .await
+    .unwrap();
+    for table in tables {
+        let sql = format!(
+            "CREATE CONSTRAINT TRIGGER test_answer_in_write \
+             AFTER INSERT OR UPDATE OR DELETE ON {table} \
+             DEFERRABLE INITIALLY DEFERRED FOR EACH ROW \
+             EXECUTE FUNCTION test_answer_in_write()"
+        );
+        sqlx::query(sqlx::AssertSqlSafe(sql))
+            .execute(&mut *conn)
+            .await
+            .unwrap();
+    }
+}

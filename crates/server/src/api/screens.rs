@@ -130,8 +130,8 @@ async fn query_run(call: Call) -> Result<Answer> {
 
 async fn request_create(call: Call) -> Result<Answer> {
     let new: NewRequest = call.json()?;
-    let request = call.state.engine.request_create(&call.actor, &new).await?;
-    Answer::created(&request)
+    let work = call.state.engine.request_create(&call.actor, &new);
+    call.write(work, Answer::created).await
 }
 
 async fn requests_list(call: Call) -> Result<Answer> {
@@ -143,21 +143,16 @@ async fn requests_list(call: Call) -> Result<Answer> {
 async fn request_vote(call: Call) -> Result<Answer> {
     let path: RequestPath = call.path()?;
     let vote: RequestVote = call.json()?;
-    let request = call
-        .state
-        .engine
-        .request_vote(&call.actor, path.req, &vote)
-        .await?;
-    Answer::json(&request)
+    let work = call.state.engine.request_vote(&call.actor, path.req, &vote);
+    call.write(work, Answer::json).await
 }
 
 async fn request_update(call: Call) -> Result<Answer> {
     let path: RequestPath = call.path()?;
     let update: RequestUpdate = call.json()?;
-    let request = call
+    let work = call
         .state
         .engine
-        .request_update(&call.actor, path.req, &update)
-        .await?;
-    Answer::json(&request)
+        .request_update(&call.actor, path.req, &update);
+    call.write(work, Answer::json).await
 }
