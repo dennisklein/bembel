@@ -5,6 +5,8 @@ python = "3.12.16"
 kind = "0.33.0"
 kubectl = "1.37.3"
 helm = "4.3.2"
+kubeconform = "0.8.0"
+ruby = "3.3.6"
 "cargo:cargo-nextest" = "0.9.152"
 
 [tasks.build]
@@ -12,14 +14,33 @@ description = "Build the UI when it is in the tree, then the binary with the UI 
 run = "deploy/dev/build.sh"
 
 [tasks.test]
-description = "Run the Rust tests; needs the database of db:up"
-run = "cargo nextest run --workspace --no-tests=pass"
+description = "Run the Rust tests and the UI tests; needs the database of db:up"
+run = [
+  "cargo nextest run --workspace --no-tests=pass",
+  "if [ -f ui/package.json ]; then npm --prefix ui ci && npm --prefix ui run --if-present test; fi",
+]
+
+[tasks."test:chart"]
+description = "Lint the chart with each lint case, run helm-unittest and kubeconform"
+run = "deploy/helm/check.sh"
+
+[tasks."test:integrations"]
+description = "Test the Ansible collection and the Cinc cookbook against fake APIs"
+run = [
+  "python -m pip install --quiet ansible-core==2.22.1 pytest==9.2.0",
+  "integrations/ansible/tests/run.sh",
+  "cd integrations/cinc && bundle install --quiet && bundle exec rspec",
+]
 
 [tasks.lint]
-description = "Check the format and run clippy"
+description = "Check the format, run clippy and lint the UI, the chart and the integrations"
 run = [
   "cargo fmt --all --check",
   "cargo clippy --workspace --all-targets --locked -- -D warnings",
+  "if [ -f ui/package.json ]; then npm --prefix ui run --if-present lint; fi",
+  "helm lint --strict deploy/helm/bembel",
+  "integrations/ansible/tests/run.sh sanity",
+  "cd integrations/cinc && bundle install --quiet && bundle exec rubocop",
 ]
 
 [tasks."db:up"]
