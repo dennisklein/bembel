@@ -21,6 +21,7 @@ use sha2::{Digest, Sha256};
 
 use crate::declare;
 use crate::engine::Engine;
+use crate::read::branch_readable;
 use crate::wordset::{WordSet, word_of_row};
 
 /// The pattern of a thing id in a schema.
@@ -32,7 +33,9 @@ const SEARCH_DEFAULT: u32 = 50;
 
 impl Engine {
     /// The branch that a context reads in a space, and the words that it
-    /// sees. A private branch of another author gives `404`.
+    /// sees. A private branch of another author gives the `404` of an
+    /// unknown branch; in a change set, the space then reads main, as
+    /// [`Engine::read_cx`] does.
     pub async fn context_words(
         &self,
         conn: &mut Conn,
@@ -45,9 +48,10 @@ impl Engine {
             Context::Main => main.clone(),
             Context::Branch(id) => {
                 let row = state::branch(conn, id.uuid()).await.db()?;
-                row.filter(|b| b.space == space.id).ok_or_else(|| {
-                    Problem::not_found(format!("no branch {id} in {}", space.name))
-                })?
+                row.filter(|b| b.space == space.id && branch_readable(b, actor))
+                    .ok_or_else(|| {
+                        Problem::not_found(format!("no branch {id} in {}", space.name))
+                    })?
             }
             Context::ChangeSet(id) => {
                 let row: Option<(uuid::Uuid,)> =
@@ -57,28 +61,19 @@ impl Engine {
                         .fetch_optional(&mut *conn)
                         .await
                         .db()?;
-                match row {
-                    Some((branch,)) => state::branch(conn, branch)
-                        .await
-                        .db()?
-                        .ok_or_else(|| Problem::internal("the branch went away"))?,
-                    None => main.clone(),
-                }
+                let row = match row {
+                    Some((branch,)) => Some(
+                        state::branch(conn, branch)
+                            .await
+                            .db()?
+                            .ok_or_else(|| Problem::internal("the branch went away"))?,
+                    ),
+                    None => None,
+                };
+                row.filter(|b| branch_readable(b, actor))
+                    .unwrap_or_else(|| main.clone())
             }
         };
-        if branch.visibility == "private" {
-            let actor_ids = [Some(actor.subject.uuid()), actor.person().map(|p| p.uuid())];
-            let own = [branch.author, branch.acts_for]
-                .iter()
-                .flatten()
-                .any(|id| actor_ids.contains(&Some(*id)));
-            if !own {
-                return Err(Problem::not_found(format!(
-                    "no branch in {} for this context",
-                    space.name
-                )));
-            }
-        }
         let name: SpaceName = space.name.parse().map_err(Problem::internal)?;
         let words = WordSet::load(conn, &name, space.id, branch.id, main.id)
             .await?

@@ -9,7 +9,6 @@ use bembel_core::record::{GapRule, ProfileGap};
 use bembel_core::{Actor, Code, Context, Problem, Result, SpaceName, Timestamp};
 use bembel_rules::{EvalError, EvalInput, RuleContext, RuleEngine, Snapshot, Value};
 use bembel_store::{Conn, DbResultExt, state};
-use uuid::Uuid;
 
 use crate::engine::Engine;
 use crate::read::SpaceView;
@@ -184,9 +183,11 @@ pub async fn gap(cx: &mut WriteCx<'_>, thing: &ThingId, profile: &WordRef) -> Re
 
 impl Engine {
     /// `records.profile-gap`: the gap of a record to a profile in a context.
+    /// A private branch of another author gives the `404` of an unknown
+    /// branch, as in the other reads.
     pub async fn profile_gap(
         &self,
-        _actor: &Actor,
+        actor: &Actor,
         space: &SpaceName,
         thing: &ThingId,
         profile: &WordRef,
@@ -195,36 +196,9 @@ impl Engine {
         let mut conn = self.pool.acquire().await.db()?;
         let space_row = self.space(&mut conn, space).await?;
         let main = state::main_branch(&mut conn, space_row.id).await.db()?;
-        let branch: Option<Uuid> = match context {
-            Context::Main => None,
-            Context::Branch(id) => {
-                let row = state::branch(&mut conn, id.uuid())
-                    .await
-                    .db()?
-                    .filter(|b| b.space == space_row.id)
-                    .ok_or_else(|| Problem::not_found(format!("no branch {id} in {space}")))?;
-                Some(row.id)
-            }
-            Context::ChangeSet(id) => {
-                sqlx::query_scalar("SELECT id FROM branch WHERE space = $1 AND change_set = $2")
-                    .bind(space_row.id)
-                    .bind(id.uuid())
-                    .fetch_optional(&mut *conn)
-                    .await
-                    .db()?
-            }
-        };
-        let branch = match branch {
-            Some(id) => state::branch(&mut conn, id)
-                .await
-                .db()?
-                .ok_or_else(|| Problem::not_found(format!("no branch in {space}")))?,
-            None => main.clone(),
-        };
-        let words = WordSet::load(&mut conn, space, space_row.id, branch.id, main.id)
-            .await?
-            .with_packs(self.packs.clone())
-            .with_secret_ref_schemes(self.config.secret_ref_schemes.clone());
+        let (words, branch) = self
+            .context_words(&mut conn, actor, &space_row, Some(context))
+            .await?;
         let scope = Scope::new(
             self,
             &space_row,

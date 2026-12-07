@@ -696,6 +696,82 @@ async fn a_branch_by_id_hides_an_unreadable_space(pool: PgPool) {
     assert_eq!(reply.status, StatusCode::OK, "{:?}", reply.body);
 }
 
+/// The reads that take a branch or a context treat a private branch of
+/// another author as an unknown branch.
+#[sqlx::test(migrator = "bembel_store::MIGRATOR")]
+async fn reads_hide_a_private_branch_of_another_author(pool: PgPool) {
+    let w = world(pool).await;
+    let s = &w.state;
+    let mut c = conn(s).await;
+    db::grant(&mut c, w.bob, "viewer", Some(w.net)).await;
+    let alice = session(s, w.alice, Kind::Cli).await;
+    let bob = session(s, w.bob, Kind::Cli).await;
+    let reply = post(
+        s,
+        "/v1/spaces/net/branches",
+        &alice,
+        json!({"name": "draft", "visibility": "private"}),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::CREATED, "{:?}", reply.body);
+    let private = reply.body["id"].as_str().unwrap().to_owned();
+    let unknown = format!("br_{ULID}");
+    let space: bembel_core::SpaceName = "net".parse().unwrap();
+    let kind: bembel_core::WordName = "infra/host".parse().unwrap();
+    let thing = s
+        .engine
+        .thing_id(&space, &kind, ULID.parse().unwrap())
+        .unwrap()
+        .to_string()
+        .replace('/', "%2F");
+    let paths = |branch: &str| {
+        [
+            format!("/v1/spaces/net/findings?branch={branch}"),
+            format!(
+                "/v1/spaces/net/records/{thing}/profiles/infra%2Fready?context=branch:{branch}"
+            ),
+            format!("/v1/spaces/net/records/{thing}?context=branch:{branch}"),
+            format!("/v1/spaces/net/words?context=branch:{branch}"),
+            format!("/v1/spaces/net/branches/{branch}/diff"),
+        ]
+    };
+    for (hidden, absent) in paths(&private).iter().zip(paths(&unknown).iter()) {
+        // bob gets the answer of an unknown branch.
+        let reply = get(s, hidden, &bob).await;
+        let other = get(s, absent, &bob).await;
+        assert_eq!(
+            (reply.status, reply.code()),
+            (StatusCode::NOT_FOUND, "not-found"),
+            "{hidden}: {:?}",
+            reply.body
+        );
+        assert_eq!(
+            other.status,
+            StatusCode::NOT_FOUND,
+            "{absent}: {:?}",
+            other.body
+        );
+        assert_eq!(
+            reply.body["detail"]
+                .as_str()
+                .map(|d| d.replace(&private, &unknown)),
+            other.body["detail"].as_str().map(str::to_owned),
+            "{hidden}"
+        );
+        // alice passes the branch check.
+        let reply = get(s, hidden, &alice).await;
+        assert!(
+            !reply.body["detail"]
+                .as_str()
+                .is_some_and(|d| d.contains("no branch")),
+            "{hidden}: {:?}",
+            reply.body
+        );
+    }
+    let reply = get(s, &paths(&private)[0], &alice).await;
+    assert_eq!(reply.status, StatusCode::OK, "{:?}", reply.body);
+}
+
 #[sqlx::test(migrator = "bembel_store::MIGRATOR")]
 async fn audit_rows_for_allowed_and_refused_calls(pool: PgPool) {
     let w = world(pool).await;

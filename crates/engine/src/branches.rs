@@ -455,11 +455,11 @@ impl Engine {
     ) -> Result<(SpaceRow, BranchFull)> {
         let space_row = self.space(conn, space).await?;
         let row = self.branch(conn, &space_row, branch).await?;
-        let full = load_branch(conn, row.id)
-            .await?
-            .ok_or_else(|| Problem::not_found(format!("no branch {branch}")))?;
+        // A hidden branch gives the answer of an unknown one.
+        let gone = || Problem::not_found(format!("no branch {branch} in {space}"));
+        let full = load_branch(conn, row.id).await?.ok_or_else(gone)?;
         if !sees(actor, &full.row) {
-            return Err(Problem::not_found(format!("no branch {branch}")));
+            return Err(gone());
         }
         Ok((space_row, full))
     }

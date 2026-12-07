@@ -15,6 +15,7 @@ use bembel_store::{Conn, DbResultExt};
 use serde_json::Value;
 use uuid::Uuid;
 
+use crate::branches;
 use crate::engine::Engine;
 use crate::read::is_redacted;
 use crate::wordset::WordSet;
@@ -381,6 +382,8 @@ fn digest(text: &str) -> String {
 
 impl Engine {
     /// `findings.list`: the findings that a branch sees, by thing and rule.
+    /// A private branch of another author gives the `404` of an unknown
+    /// branch, as `branches.get` does.
     /// An agent gets `[redacted]` for the `sensitive` and `secret-ref`
     /// values in the messages.
     pub async fn findings_list(
@@ -393,6 +396,10 @@ impl Engine {
         let space_row = self.space(&mut conn, space).await?;
         let branch = query.branch.unwrap_or(BranchSel::Main);
         let branch_row = self.branch(&mut conn, &space_row, &branch).await?;
+        if !branches::sees(actor, &branch_row) {
+            // The same answer as for an unknown branch.
+            return Err(Problem::not_found(format!("no branch {branch} in {space}")));
+        }
         let main = if branch_row.is_main {
             branch_row.id
         } else {
