@@ -21,6 +21,7 @@ fn present<'de, D: Deserializer<'de>, T: DeserializeOwned>(d: D) -> Result<Optio
 /// The path of `words.get` and `words.use`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct WordPath {
+    /// The name of the space.
     pub space: SpaceName,
     /// The team part of the word name.
     pub team: String,
@@ -43,14 +44,19 @@ pub struct WordsQuery {
     /// Default `main`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub context: Option<Context>,
+    /// Only words of this type.
     #[serde(default, rename = "type", skip_serializing_if = "Option::is_none")]
     pub wtype: Option<WordType>,
+    /// Only words in this state.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub state: Option<WordState>,
+    /// `true`: only words of the front door. `false`: only the other words.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub published: Option<bool>,
+    /// The items on one page: 100 by default, at most 1000.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub page_size: Option<u32>,
+    /// The `next_page_token` of the page before.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub page_token: Option<String>,
 }
@@ -204,7 +210,9 @@ impl DeclarationReport {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SpaceCreate {
+    /// The name of the space: `^[a-z][a-z0-9-]{0,15}$`.
     pub name: SpaceName,
+    /// The display title of the space.
     pub title: String,
     /// `native` or `foreign`. Default `native`.
     #[serde(default = "SpaceCreate::default_kind")]
@@ -226,6 +234,7 @@ impl SpaceCreate {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SpaceUpdate {
+    /// The new display title.
     #[serde(
         default,
         deserialize_with = "present",

@@ -14,6 +14,7 @@ use crate::time::{SignedDuration, Timestamp};
 /// The path of `operations.get`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct OperationPath {
+    /// The id of the operation.
     pub op: OperationId,
 }
 

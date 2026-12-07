@@ -34,13 +34,16 @@ pub enum AuthorFilter {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct BranchesQuery {
+    /// Only branches in this state.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub state: Option<BranchState>,
     /// `me`: only the branches of the actor.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub author: Option<AuthorFilter>,
+    /// The items on one page: 100 by default, at most 1000.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub page_size: Option<u32>,
+    /// The `next_page_token` of the page before.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub page_token: Option<String>,
 }
@@ -49,6 +52,7 @@ pub struct BranchesQuery {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct EvidenceAdd {
+    /// A short title of the evidence.
     pub title: String,
     /// `text/plain`, `application/json` or `text/uri-list`.
     pub media: String,
@@ -60,6 +64,7 @@ pub struct EvidenceAdd {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ReviewRequest {
+    /// A note for the reviewers.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
 }
@@ -68,6 +73,7 @@ pub struct ReviewRequest {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Reason {
+    /// The reason for the close, the reject or the stop.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
 }
@@ -82,6 +88,7 @@ pub struct ApproveRequest {
     /// new warning must be in the list.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub accept: Vec<FindingKey>,
+    /// A note of the approver.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
 }
@@ -98,6 +105,7 @@ pub struct JoinRequest {
 /// The path of a change set operation.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct ChangeSetPath {
+    /// The id of the change set.
     pub cs: ChangeSetId,
 }
 
@@ -105,6 +113,7 @@ pub struct ChangeSetPath {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ChangeSetCreate {
+    /// A short title of the change set.
     pub title: String,
     /// A link, for example to the issue that opened the change set.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -121,10 +130,13 @@ pub struct ChangeSetCreate {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ChangeSetsQuery {
+    /// Only change sets in this state.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub state: Option<ChangeSetState>,
+    /// The items on one page: 100 by default, at most 1000.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub page_size: Option<u32>,
+    /// The `next_page_token` of the page before.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub page_token: Option<String>,
 }
@@ -133,6 +145,7 @@ pub struct ChangeSetsQuery {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ChangeSetAddSpace {
+    /// The space that gets a new branch in the change set.
     pub space: SpaceName,
 }
 

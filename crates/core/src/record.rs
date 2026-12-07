@@ -204,6 +204,7 @@ pub struct Backlink {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ObservationItem {
+    /// The thing id. Give `thing` or `key`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub thing: Option<ThingId>,
     /// `<name>:<value>` of a landscape key.
@@ -214,8 +215,11 @@ pub struct ObservationItem {
     /// example `config/interface.mac` by the interface name.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub interface: Option<String>,
+    /// The field path, for example `config/host.os`.
     pub field: FieldPath,
+    /// The observed value.
     pub value: Value,
+    /// RFC 3339. When the source saw the value.
     pub as_of: Timestamp,
 }
 
@@ -223,7 +227,11 @@ pub struct ObservationItem {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ObservationBatch {
+    /// The source of the values, for example `ansible`. A service may
+    /// report only the `sources` of its declaration.
     pub source: String,
+    /// The observed values. Each names a thing, a field, a value and its
+    /// `as_of`.
     pub items: Vec<ObservationItem>,
 }
 

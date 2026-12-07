@@ -22,8 +22,10 @@ pub struct FindingsQuery {
     /// Only findings of this thing.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub thing: Option<ThingId>,
+    /// The items on one page: 100 by default, at most 1000.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub page_size: Option<u32>,
+    /// The `next_page_token` of the page before.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub page_token: Option<String>,
 }
@@ -38,8 +40,10 @@ pub struct TasksQuery {
     /// Only tasks of the team with this handle.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub team: Option<String>,
+    /// The items on one page: 100 by default, at most 1000.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub page_size: Option<u32>,
+    /// The `next_page_token` of the page before.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub page_token: Option<String>,
 }
@@ -47,7 +51,9 @@ pub struct TasksQuery {
 /// The path of `tasks.close`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct TaskPath {
+    /// The name of the space.
     pub space: SpaceName,
+    /// The id of the task.
     pub task: TaskId,
 }
 
@@ -57,6 +63,7 @@ pub struct TaskPath {
 pub struct TaskClose {
     /// `done` or `dismissed`.
     pub state: TaskState,
+    /// A note on the close.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
 }
@@ -64,7 +71,9 @@ pub struct TaskClose {
 /// The path of `records.profile-gap`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct ProfileGapPath {
+    /// The name of the space.
     pub space: SpaceName,
+    /// The ULID of the thing.
     pub thing: ThingId,
     /// `team/name` of the profile.
     pub profile: WordRef,

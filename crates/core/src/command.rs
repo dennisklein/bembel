@@ -358,6 +358,8 @@ impl Command {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CommandBatch {
+    /// The commands: 1 to 500. `$n` refers to the thing that an earlier
+    /// command with the index `n` (from 0) creates.
     pub commands: Vec<Command>,
     /// True: run the batch and roll it back.
     #[serde(default)]

@@ -105,6 +105,7 @@ pub struct TeamCreate {
     pub handle: String,
     /// The group of the OIDC provider. Unique.
     pub oidc_group: String,
+    /// The display title of the team.
     pub title: String,
 }
 
@@ -131,6 +132,7 @@ pub struct GrantsQuery {
     /// The space. Without it, the answer holds the landscape grants.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub space: Option<SpaceName>,
+    /// Only the grants of this subject.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub subject: Option<SubjectId>,
 }
@@ -148,6 +150,7 @@ pub struct GrantCreate {
     /// A person, a team or a service. A team can have the form
     /// `team:<handle>`.
     pub subject: SubjectRef,
+    /// The role to grant.
     pub role: Role,
     /// `null` for the landscape: only `admin` and `viewer`.
     #[serde(default)]
@@ -155,6 +158,7 @@ pub struct GrantCreate {
     /// For `puller`: the export targets. Required for `puller`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub targets: Option<Vec<String>>,
+    /// RFC 3339. The grant ends at this time. Default: no end.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expires_at: Option<Timestamp>,
 }
@@ -162,6 +166,7 @@ pub struct GrantCreate {
 /// The path of `grants.delete`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct GrantPath {
+    /// The id of the grant.
     pub grant: GrantId,
 }
 
@@ -171,6 +176,7 @@ pub struct GrantPath {
 pub struct ServiceCreate {
     /// `^[a-z][a-z0-9-]{0,47}$`. The handle is `service:<name>`.
     pub name: String,
+    /// What the service does. Default: empty.
     #[serde(default)]
     pub description: String,
     /// The space of the service.
@@ -198,6 +204,7 @@ pub struct Service {
 pub struct AgentCreate {
     /// `^[a-z][a-z0-9-]{0,47}$`. The handle is `agent:<person>/<name>`.
     pub name: String,
+    /// What the agent does. Default: empty.
     #[serde(default)]
     pub description: String,
 }
@@ -225,6 +232,7 @@ pub struct AgentList {
 /// The path of an operation of one agent. The agent id or its bare ULID.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct AgentPath {
+    /// The agent id or its bare ULID.
     pub agent: String,
 }
 
@@ -236,6 +244,7 @@ pub struct TokenCreate {
     /// service token names the service.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub subject: Option<SubjectId>,
+    /// The kind of the token. It sets the prefix and the longest life.
     pub kind: TokenKind,
     /// Default: `read`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -249,6 +258,7 @@ pub struct TokenCreate {
     /// Default and upper limit: the longest life of the kind.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expires_at: Option<Timestamp>,
+    /// A name that helps you find the token. Default: empty.
     #[serde(default)]
     pub name: String,
 }
@@ -300,6 +310,7 @@ pub struct TokenList {
 /// The path of `tokens.revoke`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct TokenPath {
+    /// The id of the token.
     pub token: TokenId,
 }
 
@@ -318,6 +329,7 @@ pub struct EnrollRequest {
     /// Thing ids of the space, or their bare ULIDs.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub records: Vec<String>,
+    /// The records of one kind. Give `records` or `query`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub query: Option<EnrollQuery>,
 }
@@ -340,6 +352,7 @@ pub struct EnrollAnswer {
 /// The path of `subjects.forget`. The subject id or its bare ULID.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct SubjectPath {
+    /// The subject id or its bare ULID.
     pub subject: String,
 }
 
@@ -382,10 +395,13 @@ pub struct AuditQuery {
     /// Default: `audit`.
     #[serde(default)]
     pub table: AuditTable,
+    /// Only rows of this actor.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub actor: Option<SubjectId>,
+    /// Only rows of this operation, for example `grants.create`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub operation: Option<String>,
+    /// Only rows of this space.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub space: Option<SpaceName>,
     /// Rows at or after this time.
@@ -394,8 +410,10 @@ pub struct AuditQuery {
     /// Rows before this time.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub to: Option<Timestamp>,
+    /// The items on one page: 100 by default, at most 1000.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub page_size: Option<u32>,
+    /// The `next_page_token` of the page before.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub page_token: Option<String>,
 }

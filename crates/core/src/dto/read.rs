@@ -47,13 +47,16 @@ string_form!(ThingUlid, "ThingUlid", "^[0-9A-HJKMNP-TV-Z]{26}$");
 /// The path of an operation on one record.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct RecordPath {
+    /// The name of the space.
     pub space: SpaceName,
+    /// The ULID of the thing.
     pub thing: ThingUlid,
 }
 
 /// The path of `things.get`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct ThingPath {
+    /// The ULID of the thing.
     pub thing: ThingUlid,
 }
 
@@ -125,6 +128,7 @@ pub struct RecordQuery {
     /// A CEL filter over `self` and `params`.
     #[serde(default, rename = "where", skip_serializing_if = "Option::is_none")]
     pub filter: Option<String>,
+    /// The values of the parameters of the filter, by name.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub params: BTreeMap<String, Value>,
     /// Field paths and CEL expressions. Each gives a member of `fields`.
@@ -142,10 +146,13 @@ pub struct RecordQuery {
     /// The `seq` of an earlier answer. It repeats that read exactly.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub as_of_seq: Option<i64>,
+    /// Add a total to the answer: `estimate` or `exact`. Default: no total.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub count: Option<CountMode>,
+    /// The items on one page: 100 by default, at most 1000.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub page_size: Option<u32>,
+    /// The `next_page_token` of the page before.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub page_token: Option<String>,
 }
@@ -170,8 +177,10 @@ pub struct HistoryQuery {
     /// actor can read.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub branch: Option<BranchSel>,
+    /// The items on one page: 100 by default, at most 1000.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub page_size: Option<u32>,
+    /// The `next_page_token` of the page before.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub page_token: Option<String>,
 }
@@ -193,8 +202,10 @@ pub struct SearchQuery {
     /// Space names, separated by commas. Default: all readable spaces.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub spaces: Option<String>,
+    /// The items on one page: 100 by default, at most 1000.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub page_size: Option<u32>,
+    /// The `next_page_token` of the page before.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub page_token: Option<String>,
 }
@@ -220,8 +231,10 @@ pub struct SearchHit {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ObservationsQuery {
+    /// Only values of this field path.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub field: Option<FieldPath>,
+    /// Only values of this source.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source: Option<String>,
     /// RFC 3339. The values as they were at this time.
@@ -256,12 +269,16 @@ pub struct ObservationList {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DriftQuery {
+    /// Only records of this kind.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kind: Option<WordName>,
+    /// Only this field path.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub field: Option<FieldPath>,
+    /// The items on one page: 100 by default, at most 1000.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub page_size: Option<u32>,
+    /// The `next_page_token` of the page before.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub page_token: Option<String>,
 }
@@ -287,8 +304,10 @@ pub struct DriftItem {
 pub struct InventoryQuery {
     /// A pinned team query: `name@revision`.
     pub query: String,
+    /// `main` (default), `branch:<id>` or `changeset:<id>`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub context: Option<Context>,
+    /// RFC 3339. Works on main only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub as_of: Option<Timestamp>,
 }
@@ -297,7 +316,9 @@ pub struct InventoryQuery {
 /// by its `fqdn` key.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct HostPath {
+    /// The name of the space.
     pub space: SpaceName,
+    /// The `fqdn` of the host.
     pub name: String,
 }
 
@@ -305,6 +326,7 @@ pub struct HostPath {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ChefNodeQuery {
+    /// `main` (default), `branch:<id>` or `changeset:<id>`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub context: Option<Context>,
     /// True: the answer holds `secret_refs`.
@@ -337,6 +359,7 @@ impl Default for Reach {
 /// The path of a screen or a saved query.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct NamePath {
+    /// The name of the screen or the query.
     pub name: String,
 }
 
@@ -412,7 +435,9 @@ pub struct Link {
 pub struct ScreenDecl {
     /// The name. It equals the name in the path.
     pub screen: String,
+    /// The title of the screen.
     pub title: String,
+    /// Who sees the screen: `me` (default) or `team`.
     #[serde(default)]
     pub reach: Reach,
     /// The screen that this one copies.
@@ -421,14 +446,18 @@ pub struct ScreenDecl {
     /// The default context.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub context: Option<Context>,
+    /// The parameters of the screen, by name.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub params: BTreeMap<String, FieldDef>,
     /// The outer tree of splits and tabs.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub layout: Option<Value>,
+    /// The panels of the screen.
     pub panels: Vec<Panel>,
+    /// The links from the selection of a panel to a parameter or a panel.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub links: Vec<Link>,
+    /// The print settings: paper size, orientation and page breaks.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub print: Option<Value>,
 }
@@ -467,6 +496,7 @@ pub struct ShareScreen {
 pub struct QueryDecl {
     /// The name. It equals the name in the path.
     pub query: String,
+    /// Who sees the query: `me` (default) or `team`.
     #[serde(default)]
     pub reach: Reach,
     /// The handle of the owner team, for `reach: team`.
@@ -475,16 +505,21 @@ pub struct QueryDecl {
     /// The space of the query. Default: the space of a pinned `of`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub space: Option<SpaceName>,
+    /// The kind: `team/name`, or a pin of a published kind of another space.
     pub of: WordRef,
+    /// A CEL filter over `self` and `params`.
     #[serde(default, rename = "where", skip_serializing_if = "Option::is_none")]
     pub filter: Option<String>,
+    /// The parameters of the query, by name.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub params: BTreeMap<String, FieldDef>,
+    /// Field paths and CEL expressions. Each gives a member of `fields`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub fields: Vec<String>,
     /// `bembel_<name>` to a field path or a CEL expression.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub vars: BTreeMap<String, String>,
+    /// Field paths. A leading `-` sorts down. The id ends each sort.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub sort: Vec<String>,
 }
@@ -513,6 +548,7 @@ pub struct SavedQuery {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct QueryListQuery {
+    /// Only queries of this space.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub space: Option<SpaceName>,
 }
@@ -521,10 +557,11 @@ pub struct QueryListQuery {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct QueryGetQuery {
-    /// Default: the latest revision.
+    /// The revision of the query. Default: the latest revision.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub revision: Option<u32>,
-    /// Default: the own query, else the team query of a readable space.
+    /// The space of the query. Default: the own query, else the team query
+    /// of a readable space.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub space: Option<SpaceName>,
 }
@@ -533,8 +570,11 @@ pub struct QueryGetQuery {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct QueryRun {
+    /// The revision of the query. Default: the latest revision.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub revision: Option<u32>,
+    /// The space of the query. Default: the own query, else the team query
+    /// of a readable space.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub space: Option<SpaceName>,
     /// `main` (default), `branch:<id>` or `changeset:<id>`.
@@ -546,12 +586,16 @@ pub struct QueryRun {
     /// The `seq` of an earlier answer. It repeats that read exactly.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub as_of_seq: Option<i64>,
+    /// The values of the parameters of the query, by name.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub params: BTreeMap<String, Value>,
+    /// Add a total to the answer: `estimate` or `exact`. Default: no total.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub count: Option<CountMode>,
+    /// The items on one page: 100 by default, at most 1000.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub page_size: Option<u32>,
+    /// The `next_page_token` of the page before.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub page_token: Option<String>,
 }
@@ -570,6 +614,7 @@ text_enum! {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct NewRequest {
+    /// A short title of the request.
     pub title: String,
     /// What the author wants.
     pub wish: String,
@@ -597,10 +642,13 @@ pub struct Request {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RequestListQuery {
+    /// Only requests in this state.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub state: Option<RequestState>,
+    /// The items on one page: 100 by default, at most 1000.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub page_size: Option<u32>,
+    /// The `next_page_token` of the page before.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub page_token: Option<String>,
 }
@@ -609,6 +657,7 @@ pub struct RequestListQuery {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RequestVote {
+    /// A note with the vote.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
 }
@@ -617,8 +666,10 @@ pub struct RequestVote {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RequestUpdate {
+    /// The new state.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub state: Option<RequestState>,
+    /// The new note. The author reads it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
 }
@@ -626,6 +677,7 @@ pub struct RequestUpdate {
 /// The path of `requests.vote` and `requests.update`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct RequestPath {
+    /// The id of the request.
     pub req: RequestId,
 }
 

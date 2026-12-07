@@ -99,6 +99,7 @@ pub struct TargetDeclaration {
     /// The target name. When given, it equals the name in the path.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub export: Option<TargetName>,
+    /// The kind of the target. It sets the files of the bundle.
     pub kind: TargetKind,
     /// `join`: a join in a space that the target reads starts a build.
     /// `manual`: only `exports.build` starts one.
@@ -155,6 +156,7 @@ impl TargetDeclaration {
 pub struct Pin {
     /// The build whose content the target serves.
     pub build: BuildId,
+    /// Why the target stays on this build.
     pub reason: String,
 }
 
@@ -180,7 +182,9 @@ pub struct Target {
 /// The path of an operation of one export target.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct TargetPath {
+    /// The name of the space.
     pub space: SpaceName,
+    /// The name of the export target.
     pub target: TargetName,
 }
 
@@ -269,8 +273,11 @@ pub struct DeployDetail {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ReportBody {
+    /// The build that the puller deployed.
     pub build: BuildId,
+    /// The result of the deployment.
     pub result: DeployResult,
+    /// The served serials, the failed step and a message.
     #[serde(default)]
     pub detail: DeployDetail,
 }
@@ -304,8 +311,10 @@ pub struct Build {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct BuildsQuery {
+    /// The items on one page: 100 by default, at most 1000.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub page_size: Option<u32>,
+    /// The `next_page_token` of the page before.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub page_token: Option<String>,
 }
@@ -359,7 +368,9 @@ impl BundleQuery {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PinBody {
+    /// The build whose content the target serves.
     pub build: BuildId,
+    /// Why the target stays on this build.
     pub reason: String,
 }
 

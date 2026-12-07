@@ -13,13 +13,16 @@ use crate::time::Timestamp;
 /// The path of an operation of one space.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct SpacePath {
+    /// The name of the space.
     pub space: SpaceName,
 }
 
 /// The path of an operation of one branch. `main` names the main branch.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct BranchPath {
+    /// The name of the space.
     pub space: SpaceName,
+    /// `main`, or a branch id.
     pub branch: BranchSel,
 }
 
@@ -36,6 +39,7 @@ pub struct EventsQuery {
     /// Event types, separated by commas. `record.*` names a group.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub types: Option<String>,
+    /// The items on one page: 100 by default, at most 1000.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub page_size: Option<u32>,
 }
@@ -51,7 +55,9 @@ pub struct EventList {
 /// The path of an operation of one hold.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct HoldPath {
+    /// The name of the space.
     pub space: SpaceName,
+    /// The id of the hold.
     pub hold: HoldId,
 }
 
@@ -61,11 +67,14 @@ pub struct HoldPath {
 pub struct HoldCreate {
     /// `thing#name` of the pool. The thing is a thing id.
     pub pool: PoolRef,
+    /// The size of the span: a count, or a pack form such as `"/26"`.
+    /// Give `size` or `span`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub size: Option<PoolSize>,
     /// The exact span, in the form of the pool.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub span: Option<Value>,
+    /// The change set that the hold is for.
     pub change_set: ChangeSetId,
     /// Default: now plus 14 days. At most now plus 90 days.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -84,12 +93,16 @@ pub struct HoldExtend {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct HoldsQuery {
+    /// Only the holds of this change set.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub change_set: Option<ChangeSetId>,
+    /// Only holds in this state.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub state: Option<HoldState>,
+    /// The items on one page: 100 by default, at most 1000.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub page_size: Option<u32>,
+    /// The `next_page_token` of the page before.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub page_token: Option<String>,
 }
