@@ -160,11 +160,14 @@ The host `web-01.example.org` does not exist. The inventory sets `ansible_connec
    ok: [web-01.example.org] => {
        "msg": "web-01.example.org should run rocky-9.5"
    }
-   …
-   [WARNING]: bembel.core.facts: Bembel rejected 3 of 10 items
+
+   PLAY RECAP *********************************************************************
+   web-01.example.org         : ok=2    changed=0    unreachable=0    failed=0    skipped=0    rescued=0    ignored=0
+
+   [WARNING]: bembel.core.facts: Bembel rejected 2 of 9 items
    ```
 
-   Fact gathering gives the facts. At the end of the play, the callback posts them and the run status with the source `ansible`. Bembel rejects facts of fields that the space does not have, for example `config/interface.mac`. Your counts depend on your laptop.
+   Fact gathering gives the facts. At the end of the play, the callback posts them and the run status with the source `ansible`. Bembel rejects an item for an interface or a field that the space does not have, for example `config/interface.mac` of `eth0`: this space has no interface records. The warning shows only when Bembel rejects items, and the counts depend on your laptop.
 
 9. Read the drift.
 
@@ -190,7 +193,7 @@ Revoke the token with your own session, then remove the project.
 unset BEMBEL_TOKEN
 TOKEN_ID=$(bembel tokens list --subject "$SVC" -o json \
   | jq -r '.items[] | select(.name == "ansible-lab") | .id')
-bembel tokens revoke --token "$TOKEN_ID" -o json | jq .revoked_at
+bembel tokens revoke --token-id "$TOKEN_ID" -o json | jq .revoked_at
 cd .. && rm -rf lab
 ```
 
