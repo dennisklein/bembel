@@ -775,6 +775,63 @@ impl Engine {
     }
 }
 
+/// The most agent branches that one reaper pass closes in one space.
+const IDLE_BATCH: i64 = 500;
+
+impl Engine {
+    /// The reaper step of idle agent branches: it closes each open agent
+    /// branch with no command for `agents.branch_idle`, as
+    /// `branches.close` does. The branch keeps its events; its proposed
+    /// things become `discarded`. It returns the count of closed branches.
+    pub async fn close_idle_agent_branches(&self) -> Result<u64> {
+        // `head_at` is in database time, so the cut is too.
+        let idle = self.config.agents.branch_idle.as_secs_f64();
+        let spaces: Vec<String> = {
+            let mut conn = self.pool.acquire().await.db()?;
+            sqlx::query_scalar(concat!(
+                "SELECT DISTINCT s.name FROM branch b JOIN space s ON s.id = b.space ",
+                "JOIN subject a ON a.id = b.author WHERE NOT b.is_main AND a.kind = 'agent' ",
+                "AND b.state IN ('open', 'review', 'approved') ",
+                "AND b.head_at <= now() - make_interval(secs => $1) ORDER BY s.name"
+            ))
+            .bind(idle)
+            .fetch_all(&mut *conn)
+            .await
+            .db()?
+        };
+        let actor = holds::reaper();
+        let mut count = 0;
+        for name in spaces {
+            let Ok(space) = name.parse::<SpaceName>() else {
+                continue;
+            };
+            count += self
+                .write(&actor, &space, &BranchSel::Main, false, |cx| {
+                    Box::pin(async {
+                        let rows: Vec<BranchFull> = sqlx::query_as(select_branch!(
+                            "WHERE b.space = $1 AND NOT b.is_main AND sa.kind = 'agent' \
+                             AND b.state IN ('open', 'review', 'approved') \
+                             AND b.head_at <= now() - make_interval(secs => $2) \
+                             ORDER BY b.id LIMIT $3 FOR UPDATE OF b SKIP LOCKED"
+                        ))
+                        .bind(cx.space.id)
+                        .bind(idle)
+                        .bind(IDLE_BATCH)
+                        .fetch_all(&mut *cx.conn)
+                        .await
+                        .db()?;
+                        for branch in &rows {
+                            close_branch(cx, &branch.row, Some("idle")).await?;
+                        }
+                        Ok(rows.len() as u64)
+                    })
+                })
+                .await?;
+        }
+        Ok(count)
+    }
+}
+
 /// Runs `conflict.resolve`: the branch takes a side of a listed conflict.
 /// `index` is the place of the command in its batch. An empty `path` of a
 /// record names the record as a whole.

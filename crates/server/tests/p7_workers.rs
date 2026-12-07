@@ -309,3 +309,85 @@ async fn the_reaper_removes_old_keys_and_ends_lost_operations(pool: PgPool) {
         .await
         .expect("reaper run");
 }
+
+#[sqlx::test(migrator = "bembel_store::MIGRATOR")]
+async fn the_reaper_closes_idle_agent_branches(pool: PgPool) {
+    use bembel_core::SubjectKind;
+    use bembel_core::dto::branches::BranchCreate;
+    use bembel_testkit::db;
+
+    let mut conn = pool.acquire().await.expect("conn");
+    let team = db::team(&mut conn, "infra").await;
+    db::space(&mut conn, "cfg", &team, &[]).await;
+    let person = db::subject(&mut conn, SubjectKind::Person, "ada", None).await;
+    let agent = db::subject(&mut conn, SubjectKind::Agent, "ada/helper", Some(person)).await;
+    let ada = db::session(person);
+    let helper = bembel_core::Actor {
+        acts_for: Some(person),
+        ..db::session(agent)
+    };
+    let mut state = replica(&pool);
+    state.engine = state
+        .engine
+        .clone()
+        .with_access(Arc::new(bembel_engine::AllowAll));
+    let cfg: bembel_core::SpaceName = "cfg".parse().expect("space");
+    let open = |actor: bembel_core::Actor, name: &'static str| {
+        let (engine, cfg) = (state.engine.clone(), cfg.clone());
+        async move {
+            let input: BranchCreate = serde_json::from_value(json!({"name": name})).expect("input");
+            engine
+                .branch_create(&actor, &cfg, input)
+                .await
+                .expect("branch")
+        }
+    };
+    open(helper.clone(), "agent/old").await;
+    open(ada, "person/old").await;
+    open(helper, "agent/new").await;
+    // The last command of two branches lies 31 days back; the limit is 30.
+    sqlx::query(
+        "UPDATE branch SET head_at = head_at - interval '31 days' \
+         WHERE name IN ('agent/old', 'person/old')",
+    )
+    .execute(&pool)
+    .await
+    .expect("age");
+
+    let worker = reaper::workers().pop().expect("reaper");
+    worker
+        .tick(&state, &CancellationToken::new())
+        .await
+        .expect("reaper run");
+    let states: Vec<(String, String)> =
+        sqlx::query_as("SELECT name, state FROM branch WHERE NOT is_main ORDER BY name")
+            .fetch_all(&pool)
+            .await
+            .expect("branches");
+    let states: Vec<(&str, &str)> = states
+        .iter()
+        .map(|(n, s)| (n.as_str(), s.as_str()))
+        .collect();
+    assert_eq!(
+        states,
+        [
+            ("agent/new", "open"),
+            ("agent/old", "closed"),
+            ("person/old", "open"),
+        ]
+    );
+    // The branch keeps its events and gets a closing event with the reason.
+    let events: Vec<(String, serde_json::Value)> = sqlx::query_as(
+        "SELECT e.type, e.payload FROM event e JOIN branch b ON b.id = e.branch \
+         WHERE b.name = 'agent/old' ORDER BY e.seq",
+    )
+    .fetch_all(&pool)
+    .await
+    .expect("events");
+    assert_eq!(events.first().expect("opened").0, "branch.opened");
+    let (kind, payload) = events.last().expect("closed");
+    assert_eq!(
+        (kind.as_str(), &payload["reason"]),
+        ("branch.closed", &json!("idle"))
+    );
+}

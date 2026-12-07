@@ -723,7 +723,7 @@ fn pool_id(pool: &PoolRef) -> Result<&ThingId> {
 }
 
 /// The system actor of the reaper.
-fn reaper() -> Actor {
+pub(crate) fn reaper() -> Actor {
     Actor::system(Ulid::from_parts(0, 1), "call_reaper")
 }
 

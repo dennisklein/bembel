@@ -1,6 +1,6 @@
-//! The reaper: expired holds, sessions, tokens, idempotency keys, outbox
-//! rows and lost or old long-running operations. It also samples the
-//! gauges of open branches and active holds.
+//! The reaper: expired holds, idle agent branches, sessions, tokens,
+//! idempotency keys, outbox rows and lost or old long-running operations.
+//! It also samples the gauges of open branches and active holds.
 //! See `design/operations#scaling-and-workers`.
 
 use std::sync::Arc;
@@ -37,6 +37,10 @@ impl Worker for Reaper {
             }
         };
         step("holds", state.engine.expire_holds().await.map(|_| ()));
+        step(
+            "agent branches",
+            state.engine.close_idle_agent_branches().await.map(|_| ()),
+        );
         step("sessions", auth::sweep(state).await);
         step("idempotency", idempotency::sweep(state).await);
         step("outbox", outbox::sweep(state).await);
