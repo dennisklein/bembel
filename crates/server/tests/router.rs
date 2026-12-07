@@ -72,7 +72,7 @@ async fn an_operation_runs_through_the_dispatch() {
     let (status, headers, body) = call(state(), submit(r#"{"commands": []}"#)).await;
     let problem: Problem = serde_json::from_slice(&body).expect("problem");
     // The dispatch adds the call data to the problem of the engine.
-    assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
     assert_eq!(headers["content-type"], "application/problem+json");
     assert_eq!(
         problem.instance.as_deref(),
