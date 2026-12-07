@@ -15,6 +15,7 @@ use clap::ArgMatches;
 use serde_json::Value;
 
 use super::Failure;
+use super::login::{self, Stored};
 
 /// The operation that `<group> <verb>` names, when the registry has it.
 pub fn operation_of<'a>(
@@ -43,11 +44,15 @@ pub async fn run(
     let verb = matches
         .subcommand_matches(operation.verb())
         .ok_or_else(|| Failure::usage("no verb"))?;
-    let url = verb
-        .get_one::<String>(cli::URL)
-        .filter(|u| !u.is_empty())
-        .ok_or_else(|| Failure::usage("no server URL: use --url or BEMBEL_URL"))?;
+    let url = verb.get_one::<String>(cli::URL).filter(|u| !u.is_empty());
     let token = verb.get_one::<String>(cli::TOKEN).filter(|t| !t.is_empty());
+    let stored =
+        login::config_dir(|name| std::env::var(name).ok()).and_then(|dir| login::load(&dir));
+    let (url, credential) = target(
+        url.map(String::as_str),
+        token.map(String::as_str),
+        stored.as_ref(),
+    )?;
     let output = match verb.get_one::<String>(cli::OUTPUT).map(String::as_str) {
         Some("table") => Output::Table,
         Some("yaml") => Output::Yaml,
@@ -56,8 +61,38 @@ pub async fn run(
         None => Output::Json,
     };
     let call = prepare(operation, verb)?;
-    let answer = send(url, token.map(String::as_str), operation, call).await?;
+    let answer = send(&url, credential.as_ref(), operation, call).await?;
     print(&answer, output)
+}
+
+/// What a call sends to say who acts.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Credential {
+    /// `--token` or `BEMBEL_TOKEN`: a bearer token.
+    Token(String),
+    /// The session of `bembel login`: the value of the `Cookie` header.
+    Session(String),
+}
+
+/// The server and the credential of a call. Without `--url` the server of
+/// the stored session counts. A token goes over the session; the session
+/// goes only to its own server.
+pub fn target(
+    url: Option<&str>,
+    token: Option<&str>,
+    stored: Option<&Stored>,
+) -> Result<(String, Option<Credential>), Failure> {
+    let url = url
+        .or(stored.map(|s| s.url.as_str()))
+        .ok_or_else(|| Failure::usage("no server URL: use --url, BEMBEL_URL or bembel login"))?;
+    let same = |other: &str| other.trim_end_matches('/') == url.trim_end_matches('/');
+    let credential = match token {
+        Some(token) => Some(Credential::Token(token.to_owned())),
+        None => stored
+            .filter(|s| same(&s.url))
+            .map(|s| Credential::Session(s.cookie())),
+    };
+    Ok((url.to_owned(), credential))
 }
 
 /// A call that is ready to send.
@@ -138,7 +173,7 @@ pub struct Received {
 /// Sends a call. A problem from the server, or no answer, is a failure.
 pub async fn send(
     url: &str,
-    token: Option<&str>,
+    credential: Option<&Credential>,
     operation: &Operation,
     call: Prepared,
 ) -> Result<Received, Failure> {
@@ -159,9 +194,11 @@ pub async fn send(
     let mut request = client
         .request(method, target)
         .header("bembel-origin", "cli");
-    if let Some(token) = token {
-        request = request.bearer_auth(token);
-    }
+    request = match credential {
+        Some(Credential::Token(token)) => request.bearer_auth(token),
+        Some(Credential::Session(cookie)) => request.header("cookie", cookie),
+        None => request,
+    };
     for (header, value) in &call.request.headers {
         request = request.header(header.as_str(), value);
     }
@@ -351,6 +388,47 @@ mod tests {
         let matches = command.try_get_matches_from(args).expect("matches");
         let (_, group) = matches.subcommand().expect("group");
         group.clone()
+    }
+
+    #[test]
+    fn a_call_uses_the_token_or_the_stored_session() {
+        let stored = Stored {
+            url: "https://bembel.example.org".into(),
+            session: bembel_core::dto::access::CliSession {
+                session: "s1".into(),
+                csrf: "c1".into(),
+                subject: "person:01JF5D2K8M7N6P5Q4R3S2T1V0W".parse().unwrap(),
+                handle: "alice".into(),
+                idle_end: chrono::Utc::now(),
+                total_end: chrono::Utc::now(),
+            },
+        };
+        let session = Some(Credential::Session("bembel_session=s1".into()));
+        let own = "https://bembel.example.org";
+        // No URL: the server of the session.
+        assert_eq!(
+            target(None, None, Some(&stored)).unwrap(),
+            (own.to_owned(), session.clone())
+        );
+        assert_eq!(
+            target(Some("https://bembel.example.org/"), None, Some(&stored)).unwrap(),
+            ("https://bembel.example.org/".to_owned(), session)
+        );
+        // A token goes over the session.
+        assert_eq!(
+            target(Some(own), Some("bmb_pat_1"), Some(&stored))
+                .unwrap()
+                .1,
+            Some(Credential::Token("bmb_pat_1".into()))
+        );
+        // Another server never gets the session.
+        assert_eq!(
+            target(Some("https://other.example.org"), None, Some(&stored))
+                .unwrap()
+                .1,
+            None
+        );
+        assert_eq!(target(None, None, None).unwrap_err().code, 2);
     }
 
     #[test]

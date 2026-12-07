@@ -95,6 +95,8 @@ async fn bembel(args: &[&str]) -> Output {
         .env_remove("BEMBEL_URL")
         .env_remove("BEMBEL_TOKEN")
         .env_remove("BEMBEL_CONFIG")
+        // No session of `bembel login` on this machine takes part.
+        .env("BEMBEL_CONFIG_DIR", "/nonexistent/bembel")
         .output()
         .await
         .expect("run bembel")
