@@ -258,6 +258,14 @@ impl Puller {
         };
         let text = std::fs::read_to_string(main).map_err(|e| format!("{}: {e}", main.display()))?;
         let current = format!("{}/", self.store.current_link().display());
+        // Without this include the staged copy holds the old release, and
+        // the check would test the wrong files.
+        if !text.contains(&current) {
+            return Err(format!(
+                "{} includes no file below {current}; the check cannot test the new release",
+                main.display()
+            ));
+        }
         let staged = text.replace(&current, &format!("{}/", release.display()));
         let path = self.store.dir.join(format!(".check-{build}.conf"));
         store::write_atomic(&path, staged.as_bytes())?;
@@ -270,6 +278,7 @@ impl Puller {
             release: self.store.release_dir(build),
             current: self.store.current_link(),
             main: None,
+            kea_socket: self.config.kea_socket(),
             views,
             zones,
             changed: steps::changed_zones(files, old),

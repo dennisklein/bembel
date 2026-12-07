@@ -1,5 +1,5 @@
 //! The puller against a fake server: verify, check, install, report,
-//! keep and rollback.
+//! keep, rollback and the Kea control socket.
 
 use std::collections::BTreeMap;
 use std::net::SocketAddr;
@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 
 use axum::Router;
 use axum::body::Bytes;
-use axum::extract::{RawQuery, State};
+use axum::extract::{Path as UrlPath, RawQuery, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
@@ -18,8 +18,9 @@ use bembel_puller::{Config, Outcome, Puller};
 use ed25519_dalek::{Signer as _, SigningKey};
 use serde_json::Value;
 use sha2::{Digest as _, Sha256};
+use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 
-const TARGET: &str = "/v1/spaces/net/exports/dns-primary";
+const TARGET: &str = "/v1/spaces/net/exports/{target}";
 
 #[derive(Default)]
 struct Fake {
@@ -33,6 +34,7 @@ type Shared = Arc<Mutex<Fake>>;
 
 async fn bundle(
     State(fake): State<Shared>,
+    UrlPath(_target): UrlPath<String>,
     headers: HeaderMap,
     RawQuery(query): RawQuery,
 ) -> Response {
@@ -51,7 +53,12 @@ async fn bundle(
     ([("etag", etag)], envelope).into_response()
 }
 
-async fn report(State(fake): State<Shared>, headers: HeaderMap, body: Bytes) -> StatusCode {
+async fn report(
+    State(fake): State<Shared>,
+    UrlPath(_target): UrlPath<String>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> StatusCode {
     assert!(headers.contains_key("idempotency-key"));
     assert_eq!(headers["authorization"], "Bearer puller-token");
     let body: Value = serde_json::from_slice(&body).unwrap();
@@ -117,14 +124,52 @@ fn envelope(n: u32, generation: i64, zone_body: &str, signer: &SigningKey) -> Ve
             zone(serial, zone_body).into_bytes(),
         ),
     ]);
+    let serials = BTreeMap::from([("default/example.org".into(), serial)]);
+    signed(
+        n,
+        generation,
+        TargetKind::Bind,
+        "dns-primary",
+        &files,
+        serials,
+        signer,
+    )
+}
+
+/// A signed envelope of one build of a Kea target with one subnet.
+fn kea_envelope(n: u32, generation: i64) -> Vec<u8> {
+    let subnet = format!(
+        "[{{\"id\": {n}, \"subnet\": \"192.0.2.0/24\", \"pools\": [{{\"pool\": \"192.0.2.100 - 192.0.2.199\"}}]}}]"
+    );
+    let files = BTreeMap::from([("subnet4.json".to_owned(), subnet.into_bytes())]);
+    signed(
+        n,
+        generation,
+        TargetKind::KeaDhcp4,
+        "dhcp-a",
+        &files,
+        BTreeMap::new(),
+        &key(),
+    )
+}
+
+fn signed(
+    n: u32,
+    generation: i64,
+    kind: TargetKind,
+    target: &str,
+    files: &BTreeMap<String, Vec<u8>>,
+    serials: BTreeMap<String, u32>,
+    signer: &SigningKey,
+) -> Vec<u8> {
     let bundle = tar(&files
         .iter()
         .map(|(p, d)| (p.as_str(), d.clone()))
         .collect::<Vec<_>>());
     let manifest = Manifest {
         format: Manifest::FORMAT,
-        kind: TargetKind::Bind,
-        target: "dns-primary".parse().unwrap(),
+        kind,
+        target: target.parse().unwrap(),
         instance: "dc1".into(),
         space: "net".parse().unwrap(),
         build: build_id(n).parse().unwrap(),
@@ -133,7 +178,7 @@ fn envelope(n: u32, generation: i64, zone_body: &str, signer: &SigningKey) -> Ve
         key_id: "export-1".into(),
         bundle_sha256: hex256(&bundle),
         files: files.iter().map(|(p, d)| (p.clone(), hex256(d))).collect(),
-        serials: BTreeMap::from([("default/example.org".into(), serial)]),
+        serials,
         root: None,
         change_sets: Vec::new(),
     };
@@ -174,6 +219,63 @@ fn config(addr: SocketAddr, dir: &Path) -> Config {
         each: Each::ChangedZone,
     }]);
     config
+}
+
+/// A puller of the Kea target `dhcp-a` with the default apply.
+fn kea_config(addr: SocketAddr, dir: &Path, socket: &Path) -> Config {
+    use base64::Engine as _;
+    let public = base64::engine::general_purpose::STANDARD.encode(key().verifying_key().to_bytes());
+    let mut config = Config::parse(&format!(
+        "url: http://{addr}\ntoken: puller-token\nspace: net\ntarget: dhcp-a\nkind: kea-dhcp4\n\
+         trusted_keys: [{{id: export-1, public_key: \"{public}\"}}]\n"
+    ))
+    .unwrap();
+    config.dir = Some(dir.join("kea"));
+    config.kea_socket = Some(socket.to_owned());
+    config
+}
+
+/// A fake Kea control socket. It answers each command with `answer` and
+/// keeps the commands.
+#[derive(Clone)]
+struct FakeKea {
+    answer: Arc<Mutex<String>>,
+    commands: Arc<Mutex<Vec<Value>>>,
+}
+
+impl FakeKea {
+    fn start(socket: &Path) -> Self {
+        let kea = Self {
+            answer: Arc::new(Mutex::new(
+                r#"{ "result": 0, "text": "Configuration successful." }"#.into(),
+            )),
+            commands: Arc::default(),
+        };
+        let listener = tokio::net::UnixListener::bind(socket).unwrap();
+        let shared = kea.clone();
+        tokio::spawn(async move {
+            loop {
+                let (mut stream, _) = listener.accept().await.unwrap();
+                let mut request = Vec::new();
+                let mut buffer = [0u8; 1024];
+                let command = loop {
+                    let read = stream.read(&mut buffer).await.unwrap();
+                    request.extend_from_slice(&buffer[..read]);
+                    if let Ok(command) = serde_json::from_slice::<Value>(&request) {
+                        break command;
+                    }
+                };
+                shared.commands.lock().unwrap().push(command);
+                let answer = shared.answer.lock().unwrap().clone();
+                stream.write_all(answer.as_bytes()).await.unwrap();
+            }
+        });
+        kea
+    }
+
+    fn answer(&self, answer: &str) {
+        *self.answer.lock().unwrap() = answer.to_owned();
+    }
 }
 
 fn current(puller: &Puller) -> Option<String> {
@@ -418,4 +520,95 @@ async fn rollback_works_without_bembel_and_holds_until_a_newer_build() {
         Outcome::Installed(build_id(4))
     );
     assert!(puller.store.state().unwrap().held.is_none());
+}
+
+#[tokio::test]
+async fn kea_refuses_a_config_and_the_release_before_stays() {
+    let (addr, fake) = server().await;
+    let dir = tempfile::tempdir().unwrap();
+    let socket = dir.path().join("kea4.sock");
+    let kea = FakeKea::start(&socket);
+    let puller = Puller::new(kea_config(addr, dir.path(), &socket)).unwrap();
+
+    fake.lock().unwrap().serving = Some((build_id(1), kea_envelope(1, 1)));
+    assert_eq!(
+        puller.pull_once().await.unwrap(),
+        Outcome::Installed(build_id(1))
+    );
+
+    // The JSON is fine, but Kea refuses the subnet.
+    kea.answer(r#"{ "result": 1, "text": "Config reload failed: subnet configuration failed" }"#);
+    fake.lock().unwrap().serving = Some((build_id(2), kea_envelope(2, 2)));
+    let outcome = puller.pull_once().await.unwrap();
+    let Outcome::Failed { step, message, .. } = &outcome else {
+        panic!("{outcome:?}");
+    };
+    assert_eq!(*step, "apply");
+    assert!(
+        message.contains("result 1: Config reload failed"),
+        "{message}"
+    );
+    assert_eq!(current(&puller).as_deref(), Some(build_id(1).as_str()));
+    assert!(!puller.store.release_dir(&build_id(2)).exists());
+    let reports = reports(&fake);
+    let last = reports.last().unwrap();
+    assert_eq!(last["build"], build_id(2));
+    assert_eq!(last["result"], "failed");
+    assert_eq!(last["detail"]["step"], "apply");
+    // Install 1, try 2, then 1 again.
+    let commands = kea.commands.lock().unwrap().clone();
+    assert_eq!(
+        commands,
+        vec![serde_json::json!({"command": "config-reload"}); 3]
+    );
+}
+
+#[tokio::test]
+async fn a_kea_main_file_without_the_include_fails_the_check() {
+    let (addr, fake) = server().await;
+    let dir = tempfile::tempdir().unwrap();
+    let socket = dir.path().join("kea4.sock");
+    FakeKea::start(&socket);
+    let main = dir.path().join("kea-dhcp4.conf");
+    let mut config = kea_config(addr, dir.path(), &socket);
+    config.kea_config = Some(main.clone());
+    // The check shows which release the staged main file includes.
+    config.check = Some(vec![Step {
+        run: vec![
+            "grep".into(),
+            "-q".into(),
+            "{release}/subnet4.json".into(),
+            "{main}".into(),
+        ],
+        each: Each::Once,
+    }]);
+    let puller = Puller::new(config).unwrap();
+    fake.lock().unwrap().serving = Some((build_id(1), kea_envelope(1, 1)));
+
+    std::fs::write(
+        &main,
+        r#"{"Dhcp4": {"subnet4": <?include "/etc/kea/subnet4.json"?>}}"#,
+    )
+    .unwrap();
+    let outcome = puller.pull_once().await.unwrap();
+    assert!(
+        matches!(&outcome, Outcome::Failed { step: "check", message, .. }
+            if message.contains("includes no file below")),
+        "{outcome:?}"
+    );
+    assert_eq!(current(&puller), None);
+
+    let include = dir.path().join("kea/current/subnet4.json");
+    std::fs::write(
+        &main,
+        format!(
+            r#"{{"Dhcp4": {{"subnet4": <?include "{}"?>}}}}"#,
+            include.display()
+        ),
+    )
+    .unwrap();
+    assert_eq!(
+        puller.pull_once().await.unwrap(),
+        Outcome::Installed(build_id(1))
+    );
 }

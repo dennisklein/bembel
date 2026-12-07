@@ -86,11 +86,14 @@ trusted_keys:
   - {id: export-1, public_key: "<base64 of the 32 key bytes, or PEM>"}
 ```
 
-Include the fragment in the Kea main file. Kea also needs the control socket of `kea_socket`. The apply step needs `socat`.
+Include the fragment in the Kea main file. Kea also needs the control socket of `kea_socket`.
 
 ```text
 "subnet4": <?include "/var/lib/bembel/kea/current/subnet4.json"?>,
 ```
+
+- The check runs `kea-dhcp4 -t` on a copy of `kea_config` that includes the new release. It fails when the main file includes no file below `/var/lib/bembel/kea/current/`.
+- The apply sends `config-reload` to `kea_socket`. Unless Kea answers with `result` 0, the apply fails and the release before comes back.
 
 </TabItem>
 </Tabs>
@@ -100,7 +103,9 @@ More keys: `interval` (default `60` s), `jitter` (`15` s), `keep` (`5` releases)
 | Kind | Default check | Default apply |
 |---|---|---|
 | `bind` | `named-checkconf {file}` per view, `named-checkzone {zone} {file}` per zone | `rndc reconfig`, then `rndc reload {zone}` per changed zone. With `bind_views: true`: `rndc reload {zone} in {view}` |
-| `kea-dhcp4` | `kea-dhcp4 -t {main}` on a staged copy | `config-reload` on the control socket |
+| `kea-dhcp4`, `kea-dhcp6` | `kea-dhcp4 -t {main}` or `kea-dhcp6 -t {main}` on a staged copy, when `kea_config` is set | `{kea} config-reload` |
+
+A step with the first word `{kea}` sends the next word as a control command to `kea_socket`, for example `run: ["{kea}", "config-reload"]`. The step fails unless Kea answers with `result` 0. It needs no `socat`.
 
 ## 4. Run the puller
 

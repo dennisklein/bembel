@@ -8,6 +8,8 @@ use ed25519_dalek::VerifyingKey;
 use ed25519_dalek::pkcs8::DecodePublicKey as _;
 use serde::Deserialize;
 
+use crate::steps::KEA;
+
 /// A key that may sign a manifest. During a key rotation the puller
 /// trusts two keys.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -57,6 +59,9 @@ pub enum Each {
 /// placeholders `{release}` (the directory of the release), `{current}`,
 /// `{main}` (the staged copy of the Kea main file), `{view}`, `{zone}` and
 /// `{file}`.
+///
+/// The first word `{kea}` sends the second word as a control command to
+/// the Kea socket. The step fails unless Kea answers with `result` 0.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Step {
@@ -102,7 +107,8 @@ pub struct Config {
     /// files of the new release.
     #[serde(default)]
     pub kea_config: Option<PathBuf>,
-    /// The Kea control socket of the default apply.
+    /// The Kea control socket of the `{kea}` steps. Default:
+    /// `/run/kea/kea4-ctrl-socket` or `/run/kea/kea6-ctrl-socket`.
     #[serde(default)]
     pub kea_socket: Option<PathBuf>,
     /// True when BIND has the views of the bundle. The default apply then
@@ -201,25 +207,19 @@ impl Config {
         }
     }
 
+    /// The Kea control socket: `kea_socket` or the default of the kind.
+    pub fn kea_socket(&self) -> PathBuf {
+        self.kea_socket.clone().unwrap_or_else(|| match self.kind {
+            TargetKind::KeaDhcp6 => PathBuf::from("/run/kea/kea6-ctrl-socket"),
+            _ => PathBuf::from("/run/kea/kea4-ctrl-socket"),
+        })
+    }
+
     /// The apply steps: the configured ones or the default of the kind.
     pub fn apply_steps(&self) -> Vec<Step> {
         if let Some(steps) = &self.apply {
             return steps.clone();
         }
-        let socket = |default: &str| {
-            self.kea_socket
-                .as_ref()
-                .map_or(default.to_owned(), |p| p.display().to_string())
-        };
-        let reload = |socket: String| {
-            let script = format!(
-                "printf '%s' '{{\"command\": \"config-reload\"}}' | socat - UNIX-CONNECT:{socket}"
-            );
-            vec![Step {
-                run: vec!["sh".into(), "-c".into(), script],
-                each: Each::Once,
-            }]
-        };
         match self.kind {
             TargetKind::Bind => {
                 let reload: &[&str] = if self.bind_views {
@@ -232,8 +232,9 @@ impl Config {
                     step(reload, Each::ChangedZone),
                 ]
             }
-            TargetKind::KeaDhcp4 => reload(socket("/run/kea/kea4-ctrl-socket")),
-            TargetKind::KeaDhcp6 => reload(socket("/run/kea/kea6-ctrl-socket")),
+            TargetKind::KeaDhcp4 | TargetKind::KeaDhcp6 => {
+                vec![step(&[KEA, "config-reload"], Each::Once)]
+            }
             TargetKind::Git => Vec::new(),
         }
     }
@@ -286,6 +287,24 @@ mod tests {
             words(&views.apply_steps()),
             ["rndc reconfig", "rndc reload {zone} in {view}"]
         );
+    }
+
+    #[test]
+    fn the_kea_apply_is_a_control_command_on_the_socket_of_the_kind() {
+        let key = key();
+        let base = format!(
+            "url: https://bembel.example.org\ntoken: t\nspace: net\ntarget: dhcp-a\n\
+             trusted_keys: [{{id: export-1, public_key: \"{key}\"}}]\n"
+        );
+        let v4 = Config::parse(&format!("{base}kind: kea-dhcp4\n")).unwrap();
+        assert_eq!(words(&v4.apply_steps()), ["{kea} config-reload"]);
+        assert_eq!(v4.kea_socket(), PathBuf::from("/run/kea/kea4-ctrl-socket"));
+        let v6 = Config::parse(&format!(
+            "{base}kind: kea-dhcp6\nkea_socket: /run/kea/ctrl6\n"
+        ))
+        .unwrap();
+        assert_eq!(words(&v6.apply_steps()), ["{kea} config-reload"]);
+        assert_eq!(v6.kea_socket(), PathBuf::from("/run/kea/ctrl6"));
     }
 
     #[test]

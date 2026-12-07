@@ -3,11 +3,17 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use serde_json::Value;
+use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+
 use crate::config::{Each, Step};
 use crate::verify::Files;
 
 /// The most time that one command may take.
 pub const COMMAND_TIMEOUT: Duration = Duration::from_secs(120);
+
+/// The first word of a step that sends a Kea control command.
+pub const KEA: &str = "{kea}";
 
 /// A zone of a release.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -61,6 +67,8 @@ pub struct StepContext {
     pub release: PathBuf,
     pub current: PathBuf,
     pub main: Option<PathBuf>,
+    /// The Kea control socket of the `{kea}` steps.
+    pub kea_socket: PathBuf,
     pub views: Vec<(String, String)>,
     pub zones: Vec<Zone>,
     pub changed: Vec<Zone>,
@@ -112,6 +120,67 @@ async fn command(words: Vec<String>, dir: &Path) -> Result<(), String> {
     Err(message)
 }
 
+/// Sends a control command to Kea and checks its answer. Kea answers
+/// with one JSON map, or through the control agent with a list of maps.
+/// Each map must have `result` 0.
+async fn kea(socket: &Path, words: &[String]) -> Result<(), String> {
+    let [name] = words else {
+        return Err(format!(
+            "{KEA} takes one control command, for example {KEA} config-reload"
+        ));
+    };
+    let call = async {
+        let mut stream = tokio::net::UnixStream::connect(socket)
+            .await
+            .map_err(|e| format!("the Kea socket {}: {e}", socket.display()))?;
+        let request = serde_json::json!({ "command": name }).to_string();
+        stream
+            .write_all(request.as_bytes())
+            .await
+            .map_err(|e| format!("the Kea socket {}: {e}", socket.display()))?;
+        // Kea closes the connection after the answer. Stop at the end of
+        // the first complete JSON value too.
+        let mut answer = Vec::new();
+        let mut buffer = [0u8; 8192];
+        loop {
+            let read = stream
+                .read(&mut buffer)
+                .await
+                .map_err(|e| format!("the Kea socket {}: {e}", socket.display()))?;
+            if read == 0 {
+                break;
+            }
+            answer.extend_from_slice(&buffer[..read]);
+            if serde_json::from_slice::<Value>(&answer).is_ok() {
+                break;
+            }
+        }
+        Ok::<_, String>(answer)
+    };
+    let answer = tokio::time::timeout(COMMAND_TIMEOUT, call)
+        .await
+        .map_err(|_| format!("Kea takes longer than {COMMAND_TIMEOUT:?} for {name}"))??;
+    let answer: Value = serde_json::from_slice(&answer)
+        .map_err(|e| format!("Kea answers {name} with no JSON: {e}"))?;
+    let answers: Vec<&Value> = match &answer {
+        Value::Array(list) => list.iter().collect(),
+        one => vec![one],
+    };
+    if answers.is_empty() {
+        return Err(format!("Kea answers {name} with an empty list"));
+    }
+    for one in answers {
+        let result = one.get("result").and_then(Value::as_i64);
+        if result != Some(0) {
+            let text = one.get("text").and_then(Value::as_str).unwrap_or_default();
+            let text: String = text.chars().take(2000).collect();
+            let result = result.map_or_else(|| "none".to_owned(), |r| r.to_string());
+            return Err(format!("Kea answers {name} with result {result}: {text}"));
+        }
+    }
+    Ok(())
+}
+
 /// Runs the steps in order. The first failure stops them.
 pub async fn run(steps: &[Step], cx: &StepContext) -> Result<(), String> {
     for step in steps {
@@ -134,13 +203,105 @@ pub async fn run(steps: &[Step], cx: &StepContext) -> Result<(), String> {
                 .collect(),
         };
         for (view, zone, file) in calls {
-            let words = step
+            let words: Vec<String> = step
                 .run
                 .iter()
                 .map(|w| fill(w, cx, &view, &zone, &file))
                 .collect();
-            command(words, &cx.release).await?;
+            match words.split_first() {
+                Some((first, rest)) if first == KEA => kea(&cx.kea_socket, rest).await?,
+                _ => command(words, &cx.release).await?,
+            }
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A fake Kea: it reads one command and sends the answer.
+    async fn fake_kea(socket: &Path, answer: &'static str) -> tokio::task::JoinHandle<String> {
+        let listener = tokio::net::UnixListener::bind(socket).unwrap();
+        tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let mut request = Vec::new();
+            let mut buffer = [0u8; 1024];
+            while serde_json::from_slice::<Value>(&request).is_err() {
+                let read = stream.read(&mut buffer).await.unwrap();
+                request.extend_from_slice(&buffer[..read]);
+            }
+            stream.write_all(answer.as_bytes()).await.unwrap();
+            String::from_utf8(request).unwrap()
+        })
+    }
+
+    fn context(dir: &Path) -> StepContext {
+        StepContext {
+            release: dir.to_owned(),
+            current: dir.join("current"),
+            main: None,
+            kea_socket: dir.join("kea.sock"),
+            views: Vec::new(),
+            zones: Vec::new(),
+            changed: Vec::new(),
+        }
+    }
+
+    fn reload() -> Vec<Step> {
+        vec![Step {
+            run: vec![KEA.into(), "config-reload".into()],
+            each: Each::Once,
+        }]
+    }
+
+    #[tokio::test]
+    async fn a_kea_step_passes_when_kea_answers_result_0() {
+        let dir = tempfile::tempdir().unwrap();
+        let cx = context(dir.path());
+        let kea = fake_kea(
+            &cx.kea_socket,
+            r#"{ "result": 0, "text": "Configuration successful." }"#,
+        )
+        .await;
+        run(&reload(), &cx).await.unwrap();
+        let request: Value = serde_json::from_str(&kea.await.unwrap()).unwrap();
+        assert_eq!(request, serde_json::json!({"command": "config-reload"}));
+    }
+
+    #[tokio::test]
+    async fn a_kea_step_fails_when_kea_refuses_the_config() {
+        let dir = tempfile::tempdir().unwrap();
+        let cx = context(dir.path());
+        // The answer of kea-dhcp4 2.4 to a subnet with a bad option.
+        let _kea = fake_kea(
+            &cx.kea_socket,
+            r#"{ "result": 1, "text": "Config reload failed: subnet configuration failed" }"#,
+        )
+        .await;
+        let error = run(&reload(), &cx).await.unwrap_err();
+        assert_eq!(
+            error,
+            "Kea answers config-reload with result 1: Config reload failed: subnet configuration failed"
+        );
+
+        // The control agent answers with a list.
+        let dir = tempfile::tempdir().unwrap();
+        let cx = context(dir.path());
+        let _kea = fake_kea(
+            &cx.kea_socket,
+            r#"[{ "result": 0 }, { "result": 1, "text": "no" }]"#,
+        )
+        .await;
+        let error = run(&reload(), &cx).await.unwrap_err();
+        assert!(error.contains("result 1: no"), "{error}");
+    }
+
+    #[tokio::test]
+    async fn a_kea_step_fails_without_a_socket() {
+        let dir = tempfile::tempdir().unwrap();
+        let error = run(&reload(), &context(dir.path())).await.unwrap_err();
+        assert!(error.starts_with("the Kea socket"), "{error}");
+    }
 }
