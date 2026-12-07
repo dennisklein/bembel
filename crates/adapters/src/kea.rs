@@ -327,7 +327,7 @@ mod tests {
         };
         assert!(check(|s| s.id = 0).contains("kea-id"));
         assert!(check(|s| s.subnet = "192.0.2.1/24".into()).contains("host bits"));
-        assert!(check(|s| s.pools[0].1 = "192.0.3.1".into()).contains("pool"));
+        assert!(check(|s| s.pools[0].1 = "198.51.100.1".into()).contains("pool"));
         assert!(check(|s| s.reservations[0].hw_address = Some("zz".into())).contains("hex"));
         assert!(check(|s| s.reservations[1].ip = "192.0.2.17".into()).contains("two"));
         assert!(

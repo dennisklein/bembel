@@ -810,7 +810,7 @@ mod tests {
     fn the_parser_refuses_foreign_text() {
         for text in [
             "$ORIGIN example.org.\n$TTL 1\n$INCLUDE x\n",
-            "$ORIGIN example.org.\n$TTL 1\n@ 1 IN SOA a. b. 1 2 3 4 5\n@ 1 IN NS ns.example.net. ; x\n",
+            "$ORIGIN example.org.\n$TTL 1\n@ 1 IN SOA a. b. 1 2 3 4 5\n@ 1 IN NS ns.example.org. ; x\n",
             "$ORIGIN example.org.\n$TTL 1\n@ 1 IN SOA a. b. 1 2 3 4 5\n@ 1 IN TXT \"open\n",
             "$ORIGIN example.org.\n$TTL 1\n@ 1 IN SOA ( a. b. 1 2 3 4 5 )\n",
         ] {
