@@ -32,6 +32,11 @@ mod tests {
     fn each_pack_type_has_its_pack() {
         let packs = registry();
         assert_eq!(packs.names().collect::<Vec<_>>(), ["network", "physical"]);
+        assert_eq!(packs.functions().len(), 9);
+        assert!(packs.export_source("bind").is_some());
+        assert!(packs.export_source("kea-dhcp4").is_some());
+        assert!(packs.export_source("kea-dhcp6").is_some());
+        assert!(packs.export_source("git").is_none());
         for ty in FieldType::ALL {
             if let Some(name) = ty.pack() {
                 let pack = packs.get(name).expect("pack");

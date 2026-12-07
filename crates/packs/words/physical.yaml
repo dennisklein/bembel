@@ -1,0 +1,165 @@
+# The words of the Physical pack. `spaces.create` loads them, published.
+# See design/primitives#physical-pack.
+
+- word: list
+  name: physical/mount
+  description: How a device is mounted. Only rack takes rack units.
+  published: true
+  values: [rack, zero-u, none]
+
+- word: list
+  name: physical/face
+  description: The face of a rack. A rack has a unit pool for each face.
+  published: true
+  values: [front, rear]
+
+- word: list
+  name: physical/side
+  description: The side of a zero-U device in a rack.
+  published: true
+  values: [left, right]
+
+- word: list
+  name: physical/port-media
+  description: The media of a port. A PDU outlet is a power-outlet port; a device inlet is a power-inlet port.
+  published: true
+  values:
+    - 1000base-t
+    - 10gbase-t
+    - 10gbase-x-sfpp
+    - 25gbase-x-sfp28
+    - 100gbase-x-qsfp28
+    - 400gbase-x-qsfpdd
+    - infiniband-hdr
+    - infiniband-ndr
+    - fiber-lc
+    - fiber-mpo
+    - console
+    - power-inlet
+    - power-outlet
+
+- word: list
+  name: physical/cable-media
+  description: The media of a cable.
+  published: true
+  values: [cat6, cat6a, dac, aoc, smf, mmf, power]
+
+- word: kind
+  name: physical/site
+  description: A site, for example a building or a campus.
+  published: true
+  fields:
+    name: {type: string, required: true, unique: space}
+
+- word: kind
+  name: physical/room
+  description: A room in a site.
+  published: true
+  fields:
+    name: {type: string, required: true}
+    site: {type: ref, target: physical/site, required: true, parent: true}
+
+- word: kind
+  name: physical/row
+  description: A row of racks in a room.
+  published: true
+  fields:
+    name: {type: string, required: true}
+    room: {type: ref, target: physical/room, required: true, parent: true}
+
+- word: kind
+  name: physical/rack
+  description: A rack. It has two unit pools, front and rear, with the units 1 to height; unit 1 is at the bottom.
+  published: true
+  fields:
+    name: {type: string, required: true}
+    room: {type: ref, target: physical/room, parent: true}
+    row: {type: ref, target: physical/row}
+    height: {type: integer, min: 1, max: 100, required: true}
+    depth: {type: integer, min: 1, description: The depth in mm.}
+    power-capacity: {type: quantity, unit: kW}
+
+- word: kind
+  name: physical/device-type
+  description: A model of a device. Devices take height, full-depth and power from it.
+  published: true
+  fields:
+    vendor: {type: string, required: true}
+    model: {type: string, required: true}
+    height: {type: integer, min: 0, max: 100, description: The height in rack units.}
+    depth: {type: integer, min: 1, description: The depth in mm.}
+    full-depth: {type: boolean}
+    power: {type: quantity, unit: W}
+    ports:
+      type: json
+      description: 'The ports of the type by name, for example {"eth0": {"media": "1000base-t"}}.'
+      schema:
+        type: object
+        additionalProperties:
+          type: object
+          additionalProperties: false
+          properties:
+            media: {type: string}
+            speed:
+              type: object
+              required: [value, unit]
+              properties:
+                value: {type: string}
+                unit: {type: string}
+
+- word: kind
+  name: physical/device
+  description: A device. In a rack it takes the units of its position.
+  published: true
+  keys: [serial]
+  fields:
+    name: {type: string, required: true}
+    role: {type: string}
+    type: {type: ref, target: physical/device-type}
+    rack: {type: ref, target: physical/rack, parent: true}
+    mount: {type: enum, list: physical/mount}
+    side: {type: enum, list: physical/side, description: The side of a zero-U device.}
+    position: {type: units}
+    face: {type: enum, list: physical/face}
+    height: {type: integer, min: 0, max: 100, from: type}
+    full-depth: {type: boolean, from: type}
+    power: {type: quantity, unit: W, from: type}
+    serial: {type: string, key: serial}
+    asset-tag: {type: string, unique: space}
+  life_cycle:
+    states: [planned, delivered, installed, active, removed]
+    initial: planned
+    transitions:
+      planned: [delivered, removed]
+      delivered: [installed, removed]
+      installed: [active, removed]
+      active: [removed]
+
+- word: kind
+  name: physical/port
+  description: A port of a device. A port takes at most one cable.
+  published: true
+  fields:
+    device: {type: ref, target: physical/device, required: true, parent: true}
+    name: {type: string, required: true}
+    media: {type: enum, list: physical/port-media}
+    speed: {type: quantity, unit: Gbit/s}
+    mac: {type: mac}
+    rear: {type: ref, target: physical/port, description: The rear port of a front port of a patch panel.}
+
+- word: kind
+  name: physical/cable
+  description: A cable between two ports. Each end takes one port; a port takes one cable.
+  published: true
+  fields:
+    a: {type: ref, target: physical/port, required: true, end: a}
+    b: {type: ref, target: physical/port, required: true, end: b}
+    media: {type: enum, list: physical/cable-media}
+    length: {type: quantity, unit: m}
+    label: {type: string}
+  life_cycle:
+    states: [planned, installed, removed]
+    initial: planned
+    transitions:
+      planned: [installed, removed]
+      installed: [removed]
