@@ -210,13 +210,17 @@ Every change to records goes to a branch first. The space owner checks the forec
 1. Open `http://localhost:8080/spaces/net`. The space page lists the open branches.
 2. Open the branch `add-web-subnet`. The tab **Changes** shows each record with its new values.
 
-   ![The tab Changes of the branch add-web-subnet: the added VRF and the added prefix with base, ours and theirs for each field](../../../assets/screens/branch-changes.png)
+   ![The tab Changes of the branch add-web-subnet: the added VRF default and the added prefix 192.0.2.0/24 with base, ours and theirs for each field](../../../assets/screens/branch-changes.png)
 
 3. On the tab **Review**, select **Ask for a review**.
 4. The section **Forecast** shows the counts. Under **New findings**, select the box of each new warning.
 5. Select **Approve**, then **Join**.
 
 To start a change in the UI, open a kind, for example `network/prefix`, and select **New prefix**, or edit a cell on main. The UI asks you to open a branch first.
+
+Select **Work in this branch** to read the records in the context of the branch. In this context, the views mark each record that the branch adds, moves, changes or removes. Each mark has a text and a colour, for example on the devices of a rack in a physical space:
+
+![The rack R01 in the context of a branch: srv-03 has the mark Added, srv-02 has the mark Moved and srv-01 has the mark Removed, with a legend under the rack](../../../assets/screens/rack-marks.png)
 
 :::caution
 A join fails with `409 join.stale` when the branch or main changed after the forecast. Run the forecast again and approve the new hash.
