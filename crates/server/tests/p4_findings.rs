@@ -160,7 +160,13 @@ async fn tasks_list_and_close(pool: PgPool) {
     )
     .await;
     assert_eq!(status, StatusCode::GONE);
-    let (status, _) = close(&s.state, &id.to_string(), "key-00000003", r#"{"state": "late"}"#).await;
+    let (status, _) = close(
+        &s.state,
+        &id.to_string(),
+        "key-00000003",
+        r#"{"state": "late"}"#,
+    )
+    .await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
 
     let (status, page): (_, Page<Task>) = get(&s.state, "/v1/spaces/cfg/tasks?state=open").await;

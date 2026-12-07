@@ -70,26 +70,15 @@ impl Worker for ExportBuilder {
             if !lease::hold(state, &lease_name, PERIOD).await? {
                 continue;
             }
-            let engine = state.engine.clone();
-            let signer = signer.clone();
-            let handle = tokio::runtime::Handle::current();
-            let (space_name, target_name) = (space.clone(), target.clone());
-            // Send workaround: see Engine::write
-            let outcome = tokio::task::spawn_blocking(move || {
-                handle.block_on(async move {
-                    build::run(
-                        &engine,
-                        &StoredQuery,
-                        &signer,
-                        &space_name,
-                        &target_name,
-                        Mode::Auto,
-                    )
-                    .await
-                })
-            })
-            .await
-            .map_err(|e| Problem::internal(format!("the build task fails: {e}")))?;
+            let outcome = build::run(
+                &state.engine,
+                &StoredQuery,
+                &signer,
+                &space,
+                &target,
+                Mode::Auto,
+            )
+            .await;
             match outcome {
                 Ok(outcome) => {
                     if let Some(build) = outcome.build {

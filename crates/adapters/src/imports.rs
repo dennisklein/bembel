@@ -3,18 +3,18 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use bembel_core::dto::branches::BranchCreate;
 use bembel_core::dto::exports::ImportResult;
 use bembel_core::event::EventType;
-use bembel_core::id::{BranchId, FieldPath, ThingId, WordName, to_uuid};
+use bembel_core::id::{BranchId, FieldPath, ThingId, WordName};
 use bembel_core::{Actor, BranchSel, Problem, Result, SpaceName};
-use bembel_engine::{Engine, WordSet, WriteCx};
+use bembel_engine::{Engine, WordSet};
 use bembel_store::sqlx;
-use bembel_store::state::{self, BranchRow};
+use bembel_store::state;
 use bembel_store::{Conn, DbResultExt};
 use serde_json::{Value, json};
 
 use crate::command_file::{self, CommandFile};
-use crate::detach::detached;
 
 /// The field of each kind of the file that holds the key of the file.
 fn key_fields(words: &WordSet, file: &CommandFile) -> BTreeMap<WordName, FieldPath> {
@@ -63,82 +63,19 @@ async fn existing(
     Ok(out)
 }
 
-/// Opens the import branch with its `branch.opened` event.
+/// Opens the import branch.
 async fn open_branch(
     engine: &Engine,
     actor: &Actor,
     space: &SpaceName,
     name: &str,
 ) -> Result<BranchId> {
-    let (engine, actor, space, name) = (
-        engine.clone(),
-        actor.clone(),
-        space.clone(),
-        name.to_owned(),
-    );
-    // Send workaround: see Engine::write
-    detached(move || async move {
-        engine
-            .write(&actor, &space, &BranchSel::Main, false, async |cx| {
-                let taken: Option<(uuid::Uuid,)> =
-                    sqlx::query_as("SELECT id FROM branch WHERE space = $1 AND name = $2")
-                        .bind(cx.space.id)
-                        .bind(&name)
-                        .fetch_optional(&mut *cx.conn)
-                        .await
-                        .db()?;
-                if taken.is_some() {
-                    return Err(Problem::validation(
-                        "/branch",
-                        format!("a branch of {space} has the name {name}"),
-                    ));
-                }
-                let mut row = BranchRow {
-                    id: to_uuid(cx.engine.ids.ulid()),
-                    space: cx.space.id,
-                    name: name.clone(),
-                    is_main: false,
-                    author: Some(cx.actor.subject.uuid()),
-                    acts_for: cx.actor.acts_for.map(|s| s.uuid()),
-                    change_set: None,
-                    visibility: "space".into(),
-                    state: "open".into(),
-                    opened_seq: 0,
-                    joined_seq: None,
-                    head_seq: 0,
-                    head_at: None,
-                };
-                let payload = json!({"name": name, "visibility": "space", "change_set": null});
-                let (seq, at) = {
-                    let mut on = WriteCx {
-                        engine: cx.engine,
-                        conn: &mut *cx.conn,
-                        actor: cx.actor,
-                        space: cx.space,
-                        space_name: cx.space_name.clone(),
-                        branch: &row,
-                        main: cx.main,
-                        lock: &mut *cx.lock,
-                        words: &mut *cx.words,
-                        command: None,
-                        events: Vec::new(),
-                        touched: BTreeSet::new(),
-                        words_touched: BTreeSet::new(),
-                    };
-                    let seq = on
-                        .emit(EventType::BranchOpened, None, None, payload)
-                        .await?;
-                    (seq, on.now())
-                };
-                row.opened_seq = seq;
-                row.head_seq = seq;
-                row.head_at = Some(at);
-                state::insert_branch(cx.conn, &row).await.db()?;
-                Ok(BranchId::from_uuid(row.id))
-            })
-            .await
-    })
-    .await
+    let input = BranchCreate {
+        name: name.to_owned(),
+        visibility: None,
+        change_set: None,
+    };
+    Ok(engine.branch_create(actor, space, input).await?.id)
 }
 
 /// The things of the `record.created` events of a batch answer, in order.
@@ -188,12 +125,11 @@ pub async fn run(
         updates += batch.updates;
         let (engine, actor, space) = (engine.clone(), actor.clone(), space.clone());
         let commands_of = batch.batch;
-        // Send workaround: see Engine::write
-        let answer = detached(move || async move {
+        let answer = async move {
             engine
                 .submit(&actor, &space, &BranchSel::Id(branch), commands_of)
                 .await
-        })
+        }
         .await?;
         let things = created_things(&answer.events);
         if things.len() != batch.creates.len() {

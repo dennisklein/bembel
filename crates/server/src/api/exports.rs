@@ -88,18 +88,14 @@ fn accepted(op: &OperationAnswer) -> Result<Answer> {
 fn spawn_operation<F, Fut>(engine: Engine, id: OperationId, work: F)
 where
     F: FnOnce(Engine) -> Fut + Send + 'static,
-    Fut: Future<Output = Result<Value>>,
+    Fut: Future<Output = Result<Value>> + Send,
 {
-    let handle = tokio::runtime::Handle::current();
-    // Send workaround: see Engine::write
-    tokio::task::spawn_blocking(move || {
-        handle.block_on(async move {
-            let pool = engine.pool.clone();
-            let outcome = work(engine).await;
-            if let Err(problem) = operation::finish(&pool, id, &outcome).await {
-                tracing::warn!(%problem, %id, "the end of an operation is not stored");
-            }
-        });
+    tokio::spawn(async move {
+        let pool = engine.pool.clone();
+        let outcome = work(engine).await;
+        if let Err(problem) = operation::finish(&pool, id, &outcome).await {
+            tracing::warn!(%problem, %id, "the end of an operation is not stored");
+        }
     });
 }
 

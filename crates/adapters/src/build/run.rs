@@ -18,7 +18,6 @@ use serde_json::{Value, json};
 
 use super::{Content, Context, Rendered, render, repin};
 use crate::bundle::{self, Files, Signer, Unsealed};
-use crate::detach::detached;
 use crate::query::{QueryRows, builder_actor};
 use crate::targets::{self, BuildRow, TargetRow};
 
@@ -269,54 +268,55 @@ async fn fail(
         target.clone(),
         snapshot.clone(),
     );
-    // Send workaround: see Engine::write
-    detached(move || async move {
+    async move {
         let actor = builder_actor();
         engine
-            .write(&actor, &space, &BranchSel::Main, false, async |cx| {
-                let row = targets::target_for_update(cx.conn, cx.space.id, target.as_str())
+            .write(&actor, &space, &BranchSel::Main, false, |cx| {
+                Box::pin(async {
+                    let row = targets::target_for_update(cx.conn, cx.space.id, target.as_str())
+                        .await
+                        .db()?
+                        .ok_or_else(|| Problem::not_found(format!("no export target {target}")))?;
+                    let generation = row.generation + 1;
+                    targets::insert_build(
+                        cx.conn,
+                        &BuildRow {
+                            id: id.uuid(),
+                            space: cx.space.id,
+                            target: target.to_string(),
+                            generation,
+                            snapshot: snapshot.clone(),
+                            state: BuildState::Failed.to_string(),
+                            manifest: None,
+                            signature: None,
+                            bundle: None,
+                            report: report_value.clone(),
+                            paths: json!({}),
+                            created_at: cx.now(),
+                        },
+                    )
                     .await
-                    .db()?
-                    .ok_or_else(|| Problem::not_found(format!("no export target {target}")))?;
-                let generation = row.generation + 1;
-                targets::insert_build(
-                    cx.conn,
-                    &BuildRow {
-                        id: id.uuid(),
-                        space: cx.space.id,
-                        target: target.to_string(),
-                        generation,
-                        snapshot: snapshot.clone(),
-                        state: BuildState::Failed.to_string(),
-                        manifest: None,
-                        signature: None,
-                        bundle: None,
-                        report: report_value.clone(),
-                        paths: json!({}),
-                        created_at: cx.now(),
-                    },
-                )
-                .await
-                .db()?;
-                targets::set_built(
-                    cx.conn,
-                    cx.space.id,
-                    target.as_str(),
-                    &snapshot,
-                    Some(generation),
-                )
-                .await
-                .db()?;
-                let payload = json!({
-                    "target": target, "build": id, "generation": generation,
-                    "errors": errors,
-                });
-                cx.emit(EventType::ExportFailed, None, None, payload)
-                    .await?;
-                Ok(())
+                    .db()?;
+                    targets::set_built(
+                        cx.conn,
+                        cx.space.id,
+                        target.as_str(),
+                        &snapshot,
+                        Some(generation),
+                    )
+                    .await
+                    .db()?;
+                    let payload = json!({
+                        "target": target, "build": id, "generation": generation,
+                        "errors": errors,
+                    });
+                    cx.emit(EventType::ExportFailed, None, None, payload)
+                        .await?;
+                    Ok(())
+                })
             })
             .await
-    })
+    }
     .await?;
     Ok(BuildOutcome {
         build: Some(id),
@@ -372,8 +372,7 @@ async fn store(engine: &Engine, signer: &Arc<Signer>, s: Store) -> Result<BuildO
     let report = s.rendered.report.clone();
     let target = s.target.clone();
     let (engine, signer) = (engine.clone(), Arc::clone(signer));
-    // Send workaround: see Engine::write
-    let generation = detached(move || async move {
+    let generation = async move {
         let actor = builder_actor();
         let Store {
             space,
@@ -384,91 +383,93 @@ async fn store(engine: &Engine, signer: &Arc<Signer>, s: Store) -> Result<BuildO
             ..
         } = s;
         engine
-            .write(&actor, &space, &BranchSel::Main, false, async |cx| {
-                let row = targets::target_for_update(cx.conn, cx.space.id, target.as_str())
-                    .await
-                    .db()?
-                    .ok_or_else(|| Problem::not_found(format!("no export target {target}")))?;
-                if pin.is_none() && row.pinned_build.is_some() {
-                    return Err(Problem::new(Code::SpaceBusy).detail("the target was pinned"));
-                }
-                let generation = row.generation + 1;
-                let mut manifest = manifest.clone();
-                manifest.generation = generation;
-                let sealed = bundle::seal(
-                    Unsealed {
-                        manifest,
-                        files: rendered.files.clone(),
-                    },
-                    &signer,
-                )
-                .map_err(Problem::internal)?;
-                let manifest_value =
-                    serde_json::to_value(&sealed.manifest).map_err(Problem::internal)?;
-                targets::insert_build(
-                    cx.conn,
-                    &BuildRow {
-                        id: id.uuid(),
-                        space: cx.space.id,
-                        target: target.to_string(),
-                        generation,
-                        snapshot: snapshot_value.clone(),
-                        state: BuildState::Built.to_string(),
-                        manifest: Some(manifest_value),
-                        signature: Some(sealed.signature),
-                        bundle: Some(sealed.tar),
-                        report: report_value.clone(),
-                        paths: paths_value.clone(),
-                        created_at: cx.now(),
-                    },
-                )
-                .await
-                .db()?;
-                targets::put_serials(cx.conn, cx.space.id, target.as_str(), &rendered.serials)
-                    .await
-                    .db()?;
-                targets::set_built(
-                    cx.conn,
-                    cx.space.id,
-                    target.as_str(),
-                    &snapshot_value,
-                    Some(generation),
-                )
-                .await
-                .db()?;
-                if let Some((build, reason)) = &pin {
-                    targets::set_pin(
+            .write(&actor, &space, &BranchSel::Main, false, |cx| {
+                Box::pin(async {
+                    let row = targets::target_for_update(cx.conn, cx.space.id, target.as_str())
+                        .await
+                        .db()?
+                        .ok_or_else(|| Problem::not_found(format!("no export target {target}")))?;
+                    if pin.is_none() && row.pinned_build.is_some() {
+                        return Err(Problem::new(Code::SpaceBusy).detail("the target was pinned"));
+                    }
+                    let generation = row.generation + 1;
+                    let mut manifest = manifest.clone();
+                    manifest.generation = generation;
+                    let sealed = bundle::seal(
+                        Unsealed {
+                            manifest,
+                            files: rendered.files.clone(),
+                        },
+                        &signer,
+                    )
+                    .map_err(Problem::internal)?;
+                    let manifest_value =
+                        serde_json::to_value(&sealed.manifest).map_err(Problem::internal)?;
+                    targets::insert_build(
                         cx.conn,
-                        cx.space.id,
-                        target.as_str(),
-                        Some((build.uuid(), reason.as_str())),
+                        &BuildRow {
+                            id: id.uuid(),
+                            space: cx.space.id,
+                            target: target.to_string(),
+                            generation,
+                            snapshot: snapshot_value.clone(),
+                            state: BuildState::Built.to_string(),
+                            manifest: Some(manifest_value),
+                            signature: Some(sealed.signature),
+                            bundle: Some(sealed.tar),
+                            report: report_value.clone(),
+                            paths: paths_value.clone(),
+                            created_at: cx.now(),
+                        },
                     )
                     .await
                     .db()?;
-                }
-                for thing in &held {
-                    let title = format!("{thing} stays out of the export {target}");
-                    let dedupe = format!("export:{target}:{thing}");
-                    let task = tasks::NewTask {
-                        space: cx.space.id,
-                        thing: Some(thing.uuid()),
-                        cause: "export.held-back",
-                        owner_team: cx.space.owner_team,
-                        title: &title,
-                        dedupe: &dedupe,
-                        due: None,
-                    };
-                    tasks::open(cx.conn, cx.engine.ids.as_ref(), &task).await?;
-                }
-                let payload = json!({
-                    "target": target, "build": id, "generation": generation,
-                    "kind": kind,
-                });
-                cx.emit(EventType::ExportBuilt, None, None, payload).await?;
-                Ok(generation)
+                    targets::put_serials(cx.conn, cx.space.id, target.as_str(), &rendered.serials)
+                        .await
+                        .db()?;
+                    targets::set_built(
+                        cx.conn,
+                        cx.space.id,
+                        target.as_str(),
+                        &snapshot_value,
+                        Some(generation),
+                    )
+                    .await
+                    .db()?;
+                    if let Some((build, reason)) = &pin {
+                        targets::set_pin(
+                            cx.conn,
+                            cx.space.id,
+                            target.as_str(),
+                            Some((build.uuid(), reason.as_str())),
+                        )
+                        .await
+                        .db()?;
+                    }
+                    for thing in &held {
+                        let title = format!("{thing} stays out of the export {target}");
+                        let dedupe = format!("export:{target}:{thing}");
+                        let task = tasks::NewTask {
+                            space: cx.space.id,
+                            thing: Some(thing.uuid()),
+                            cause: "export.held-back",
+                            owner_team: cx.space.owner_team,
+                            title: &title,
+                            dedupe: &dedupe,
+                            due: None,
+                        };
+                        tasks::open(cx.conn, cx.engine.ids.as_ref(), &task).await?;
+                    }
+                    let payload = json!({
+                        "target": target, "build": id, "generation": generation,
+                        "kind": kind,
+                    });
+                    cx.emit(EventType::ExportBuilt, None, None, payload).await?;
+                    Ok(generation)
+                })
             })
             .await
-    })
+    }
     .await?;
     tracing::info!(%target, build = %id, generation, "export build");
     Ok(BuildOutcome {

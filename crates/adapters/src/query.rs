@@ -18,7 +18,6 @@ use serde::Deserialize;
 use serde_json::Value;
 use uuid::Uuid;
 
-use crate::detach::detached;
 use crate::git::GitRow;
 
 /// Reads the rows of a git target.
@@ -299,20 +298,21 @@ async fn gate_rows(
 ) -> Result<()> {
     let things: Vec<ThingId> = rows.iter().map(|r| r.thing.clone()).collect();
     let (engine, space, gate) = (engine.clone(), space.clone(), gate.clone());
-    // Send workaround: see Engine::write
-    let reasons = detached(move || async move {
+    let reasons = async move {
         let actor = builder_actor();
         engine
-            .write(&actor, &space, &BranchSel::Main, true, async |cx| {
-                let mut reasons = Vec::new();
-                for thing in &things {
-                    let gap = profiles::gap(cx, thing, &gate).await?;
-                    reasons.push((!gap.passes).then(|| gap_reason(&gap)));
-                }
-                Ok(reasons)
+            .write(&actor, &space, &BranchSel::Main, true, |cx| {
+                Box::pin(async {
+                    let mut reasons = Vec::new();
+                    for thing in &things {
+                        let gap = profiles::gap(cx, thing, &gate).await?;
+                        reasons.push((!gap.passes).then(|| gap_reason(&gap)));
+                    }
+                    Ok(reasons)
+                })
             })
             .await
-    })
+    }
     .await?;
     for (row, reason) in rows.iter_mut().zip(reasons) {
         row.held = reason;

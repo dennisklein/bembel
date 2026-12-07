@@ -23,7 +23,6 @@ use uuid::Uuid;
 
 use crate::build::{self, Mode};
 use crate::bundle::{self, Sealed, Signer};
-use crate::detach::detached;
 use crate::git;
 use crate::query::QueryRows;
 use crate::targets::{self, BuildRow, TargetRow};
@@ -454,37 +453,38 @@ pub async fn report(
     let detail = serde_json::to_value(&body.detail).map_err(Problem::internal)?;
     let (engine, actor, space, name) = (engine.clone(), actor.clone(), space.clone(), name.clone());
     let served: BTreeMap<String, u32> = body.detail.serials.clone();
-    // Send workaround: see Engine::write
-    detached(move || async move {
+    async move {
         engine
-            .write(&actor, &space, &BranchSel::Main, false, async |cx| {
-                targets::insert_report(
-                    cx.conn,
-                    cx.space.id,
-                    name.as_str(),
-                    build.id,
-                    cx.actor.subject.uuid(),
-                    body.result.as_str(),
-                    &detail,
-                )
-                .await
-                .db()?;
-                if !served.is_empty() {
-                    targets::see_serials(cx.conn, cx.space.id, name.as_str(), &served)
-                        .await
-                        .db()?;
-                }
-                let payload = json!({
-                    "target": name, "build": body.build, "generation": build.generation,
-                    "result": body.result, "puller": cx.actor.subject,
-                    "step": body.detail.step,
-                });
-                cx.emit(EventType::ExportDeployed, None, None, payload)
-                    .await?;
-                Ok(())
+            .write(&actor, &space, &BranchSel::Main, false, |cx| {
+                Box::pin(async {
+                    targets::insert_report(
+                        cx.conn,
+                        cx.space.id,
+                        name.as_str(),
+                        build.id,
+                        cx.actor.subject.uuid(),
+                        body.result.as_str(),
+                        &detail,
+                    )
+                    .await
+                    .db()?;
+                    if !served.is_empty() {
+                        targets::see_serials(cx.conn, cx.space.id, name.as_str(), &served)
+                            .await
+                            .db()?;
+                    }
+                    let payload = json!({
+                        "target": name, "build": body.build, "generation": build.generation,
+                        "result": body.result, "puller": cx.actor.subject,
+                        "step": body.detail.step,
+                    });
+                    cx.emit(EventType::ExportDeployed, None, None, payload)
+                        .await?;
+                    Ok(())
+                })
             })
             .await
-    })
+    }
     .await
 }
 
