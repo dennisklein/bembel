@@ -8,7 +8,7 @@ use axum::Router;
 use axum::extract::{OriginalUri, RawPathParams, Request, State};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{MethodFilter, on};
-use bembel_contract::{Body, Client, Method, Operation};
+use bembel_contract::{Body, Client, Header, Idempotency, Method, Operation};
 use bembel_core::id::CallId;
 use bembel_core::{Actor, Code, Origin, Problem};
 use http::{HeaderMap, HeaderName, HeaderValue, StatusCode, header};
@@ -219,12 +219,22 @@ async fn call(
     outcome.actor = Some(actor.clone());
     limits::check(state, &actor, &operation)?;
 
-    let (bytes, stream) = match (operation.body, limit) {
-        (Body::Json(_), Some(limit)) => (read(body, limit).await?, None),
-        (Body::Multipart | Body::Stream(_), Some(limit)) => {
-            (bytes::Bytes::new(), Some(limits::limit_stream(body, limit)))
+    let keyed = operation.idempotency != Idempotency::None
+        && parts.headers.contains_key(Header::IdempotencyKey.as_str());
+    // `raw`: a multipart body that the fingerprint of the key reads.
+    let (bytes, raw, stream) = match (operation.body, limit) {
+        (Body::Json(_), Some(limit)) => (read(body, limit).await?, None, None),
+        (Body::Multipart, Some(limit)) if keyed => {
+            let raw = read(body, limit).await?;
+            let stream = axum::body::Body::from(raw.clone());
+            (bytes::Bytes::new(), Some(raw), Some(stream))
         }
-        _ => (bytes::Bytes::new(), None),
+        (Body::Multipart | Body::Stream(_), Some(limit)) => (
+            bytes::Bytes::new(),
+            None,
+            Some(limits::limit_stream(body, limit)),
+        ),
+        _ => (bytes::Bytes::new(), None, None),
     };
     outcome.body = match operation.body {
         Body::Json(_) => Some(
@@ -250,8 +260,14 @@ async fn call(
     let claim = match idempotency::key_of(&operation, &parts.headers, json)? {
         None => None,
         Some(key) => {
-            let fingerprint =
-                idempotency::fingerprint(&operation, instance, query, &parts.headers, json);
+            let fingerprint = idempotency::fingerprint(
+                &operation,
+                instance,
+                query,
+                &parts.headers,
+                json,
+                raw.as_deref(),
+            );
             match idempotency::begin(state, &actor, &operation, &key, &fingerprint).await? {
                 Begin::Run(claim) => Some(claim),
                 Begin::Replay(answer) => {

@@ -430,7 +430,10 @@ async fn a_build_operation_runs_in_the_background(pool: PgPool) {
 }
 
 fn multipart(part: &str, content: &str) -> Request<Body> {
-    let boundary = "p9-boundary";
+    keyed_multipart(part, content, &key(), "p9-boundary")
+}
+
+fn keyed_multipart(part: &str, content: &str, key: &str, boundary: &str) -> Request<Body> {
     let body = format!(
         "--{boundary}\r\nContent-Disposition: form-data; name=\"{part}\"; filename=\"import.json\"\r\n\
          Content-Type: application/json\r\n\r\n{content}\r\n--{boundary}--\r\n"
@@ -440,7 +443,7 @@ fn multipart(part: &str, content: &str) -> Request<Body> {
             "content-type",
             format!("multipart/form-data; boundary={boundary}"),
         )
-        .header("idempotency-key", key())
+        .header("idempotency-key", key)
         .body(Body::from(body))
         .unwrap()
 }
@@ -490,9 +493,18 @@ async fn an_import_takes_one_command_file(pool: PgPool) {
 
     // The kind has no field with the key: the operation fails with the
     // pointer of the item.
-    let reply = send(state, multipart("file", &file.to_string())).await;
+    let retry_key = key();
+    let first = keyed_multipart("file", &file.to_string(), &retry_key, "p9-a");
+    let reply = send(state, first).await;
     assert_eq!(reply.status, StatusCode::ACCEPTED, "{}", reply.json());
     let op = reply.json()["id"].as_str().unwrap().to_owned();
+    // A retry with the same file in a new multipart boundary gets the
+    // first answer.
+    let retry = keyed_multipart("file", &file.to_string(), &retry_key, "p9-bb");
+    let again = send(state, retry).await;
+    assert_eq!(again.status, StatusCode::ACCEPTED, "{}", again.json());
+    assert_eq!(again.headers["idempotent-replayed"], "true");
+    assert_eq!(again.json()["id"], json!(op));
     let (end, problem) = wait_for(&pool, &op).await;
     assert_eq!(end, "failed");
     let problem = problem.unwrap();

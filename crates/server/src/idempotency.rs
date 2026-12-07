@@ -68,13 +68,16 @@ pub fn key_of(
 }
 
 /// The SHA-256 fingerprint of method, path, query and canonical body. A
-/// body that the dispatch does not read counts by its type and length.
+/// multipart body counts with its parts, without its random boundary, so
+/// that a retry of a client with a new boundary fits. A body that the
+/// dispatch does not read counts by its type and length.
 pub fn fingerprint(
     operation: &Operation,
     path: &str,
     query: Option<&str>,
     headers: &HeaderMap,
     body: Option<&Value>,
+    raw: Option<&[u8]>,
 ) -> Vec<u8> {
     let mut hash = Sha256::new();
     hash.update(operation.method.as_str());
@@ -85,6 +88,13 @@ pub fn fingerprint(
     hash.update(b"\n");
     match (operation.body, body) {
         (Body::Json(_), Some(body)) => hash.update(canonical(body)),
+        (Body::Multipart, _) if raw.is_some() => {
+            let content_type = headers
+                .get(http::header::CONTENT_TYPE)
+                .and_then(|v| v.to_str().ok())
+                .unwrap_or_default();
+            hash.update(without_boundary(raw.unwrap_or_default(), content_type));
+        }
         (Body::Multipart | Body::Stream(_), _) => {
             for name in [http::header::CONTENT_TYPE, http::header::CONTENT_LENGTH] {
                 hash.update(headers.get(&name).map(|v| v.as_bytes()).unwrap_or(b""));
@@ -94,6 +104,33 @@ pub fn fingerprint(
         _ => {}
     }
     hash.finalize().to_vec()
+}
+
+/// A multipart body with each delimiter `--<boundary>` as `--boundary`.
+fn without_boundary(raw: &[u8], content_type: &str) -> Vec<u8> {
+    let boundary = content_type.split(';').find_map(|param| {
+        let (name, value) = param.split_once('=')?;
+        name.trim()
+            .eq_ignore_ascii_case("boundary")
+            .then(|| value.trim().trim_matches('"'))
+    });
+    let Some(boundary) = boundary.filter(|b| !b.is_empty()) else {
+        return raw.to_vec();
+    };
+    let delimiter = format!("--{boundary}");
+    let delimiter = delimiter.as_bytes();
+    let mut out = Vec::with_capacity(raw.len());
+    let mut rest = raw;
+    while !rest.is_empty() {
+        if rest.starts_with(delimiter) {
+            out.extend_from_slice(b"--boundary");
+            rest = &rest[delimiter.len()..];
+        } else {
+            out.push(rest[0]);
+            rest = &rest[1..];
+        }
+    }
+    out
 }
 
 /// What the dispatch does with a keyed call.
@@ -349,5 +386,31 @@ pub async fn sweep(state: &AppState) -> Result<()> {
         if removed < SWEEP_BATCH as u64 {
             return Ok(());
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_new_boundary_keeps_the_fingerprint() {
+        let body = |b: &str| {
+            format!(
+                "--{b}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"net.json\"\r\n\
+                 \r\n{{\"space\": \"net\"}}\r\n--{b}--\r\n"
+            )
+        };
+        let first = without_boundary(body("x1").as_bytes(), "multipart/form-data; boundary=x1");
+        let retry = without_boundary(
+            body("y22").as_bytes(),
+            "multipart/form-data; boundary=\"y22\"",
+        );
+        assert_eq!(first, retry);
+        let other = body("x1").replace("net", "phy");
+        let other = without_boundary(other.as_bytes(), "multipart/form-data; boundary=x1");
+        assert_ne!(first, other);
+        // Without a boundary the bytes stay.
+        assert_eq!(without_boundary(b"--a", "text/plain"), b"--a");
     }
 }
