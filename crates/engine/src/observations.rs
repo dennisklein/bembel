@@ -41,6 +41,7 @@ use crate::query::PageToken;
 use crate::read::observed_rows;
 use crate::tasks::{self, NewTask};
 use crate::wordset::WordSet;
+use crate::write::WriteCx;
 
 /// The most items of one `observations.post`.
 pub const ITEMS_PER_POST: usize = 1000;
@@ -332,7 +333,7 @@ async fn refresh_drift(
 
 /// The finding `drift` of a thing in main: one finding for all reported
 /// fields at the highest level. No reported field removes it.
-async fn put_drift_finding(
+pub(crate) async fn put_drift_finding(
     conn: &mut Conn,
     space: i16,
     main: Uuid,
@@ -387,6 +388,102 @@ async fn put_drift_finding(
     .await
     .db()?;
     Ok(())
+}
+
+/// Brings the drift rows of fields of things up to date in a write on
+/// main: it reports due drift with an event, a task when the field asks
+/// for one, and the finding `drift`; it clears ended drift. It returns
+/// the things with a new event and the `seq` of their first event.
+pub(crate) async fn apply_drift(
+    cx: &mut WriteCx<'_>,
+    pending: &[(Uuid, FieldPath)],
+) -> Result<BTreeMap<Uuid, i64>> {
+    let now = cx.engine.clock.now();
+    let mut changed: BTreeMap<Uuid, i64> = BTreeMap::new();
+    for (thing, path) in pending {
+        let Some(def) = WordLookup::field(&*cx.words, path).cloned() else {
+            continue;
+        };
+        let found = drift_now(cx.conn, cx.space.id, cx.main, &def, *thing, path, now).await?;
+        let step = refresh_row(
+            cx.conn,
+            cx.space.id,
+            *thing,
+            path,
+            &def,
+            found.as_ref(),
+            now,
+            true,
+        )
+        .await?;
+        let etype = match step {
+            DriftStep::None => continue,
+            DriftStep::Report => EventType::DriftDetected,
+            DriftStep::Clear => EventType::DriftCleared,
+        };
+        let Some(row) = state::thing(cx.conn, *thing).await.db()? else {
+            continue;
+        };
+        let id: ThingId = row.id_text.parse().map_err(Problem::internal)?;
+        let payload = drift_payload(&def, path, found.as_ref());
+        let seq = cx.emit(etype, Some(&id), None, payload).await?;
+        changed.entry(*thing).or_insert(seq);
+        let task = def.drift.as_ref().is_some_and(|d| d.task);
+        if step == DriftStep::Report && task {
+            let owner = owner_team(cx.conn, &path.word, cx.space).await?;
+            let title = format!("Drift of {path} on {id}");
+            let dedupe = format!("drift:{}:{path}", id.ulid);
+            let task = NewTask {
+                space: cx.space.id,
+                thing: Some(*thing),
+                cause: finding_rule::DRIFT,
+                owner_team: owner,
+                title: &title,
+                dedupe: &dedupe,
+                due: None,
+            };
+            tasks::open_in(cx, &task, Some(&id)).await?;
+        }
+    }
+    for (thing, seq) in &changed {
+        put_drift_finding(cx.conn, cx.space.id, cx.main, cx.words, *thing, *seq).await?;
+    }
+    Ok(changed)
+}
+
+/// The fields of mode `both` of the words, and the (thing, field) pairs
+/// of a space that have observed values or a drift row for them.
+pub(crate) async fn drift_pairs(
+    conn: &mut Conn,
+    space: i16,
+    words: &WordSet,
+) -> Result<BTreeSet<(Uuid, FieldPath)>> {
+    let both: Vec<String> = words
+        .iter()
+        .flat_map(|word| {
+            word.declaration
+                .fields()
+                .into_iter()
+                .flatten()
+                .filter(|(_, def)| def.mode == Mode::Both)
+                .filter_map(|(name, _)| FieldPath::new(word.name.clone(), name).ok())
+                .map(|p| p.to_string())
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    let rows: Vec<(Uuid, String)> = sqlx::query_as(
+        "SELECT DISTINCT thing, field FROM observed_value WHERE space = $1 AND field = ANY($2) \
+         UNION SELECT thing, field FROM drift WHERE space = $1",
+    )
+    .bind(space)
+    .bind(&both)
+    .fetch_all(conn)
+    .await
+    .db()?;
+    Ok(rows
+        .into_iter()
+        .filter_map(|(thing, field)| Some((thing, field.parse().ok()?)))
+        .collect())
 }
 
 /// The team that owns a field: the team of its word, else the owner of
@@ -695,62 +792,7 @@ impl Engine {
     ) -> Result<usize> {
         self.write(actor, space, &BranchSel::Main, false, |cx| {
             Box::pin(async {
-                let now = cx.engine.clock.now();
-                let mut changed: BTreeMap<Uuid, i64> = BTreeMap::new();
-                for (thing, path) in pending {
-                    let Some(def) = WordLookup::field(&*cx.words, path).cloned() else {
-                        continue;
-                    };
-                    let found =
-                        drift_now(cx.conn, cx.space.id, cx.main, &def, *thing, path, now).await?;
-                    let step = refresh_row(
-                        cx.conn,
-                        cx.space.id,
-                        *thing,
-                        path,
-                        &def,
-                        found.as_ref(),
-                        now,
-                        true,
-                    )
-                    .await?;
-                    let etype = match step {
-                        DriftStep::None => continue,
-                        DriftStep::Report => EventType::DriftDetected,
-                        DriftStep::Clear => EventType::DriftCleared,
-                    };
-                    let Some(row) = state::thing(cx.conn, *thing).await.db()? else {
-                        continue;
-                    };
-                    let id: ThingId = row.id_text.parse().map_err(Problem::internal)?;
-                    let payload = drift_payload(&def, path, found.as_ref());
-                    let seq = cx.emit(etype, Some(&id), None, payload).await?;
-                    changed.entry(*thing).or_insert(seq);
-                    let task = def.drift.as_ref().is_some_and(|d| d.task);
-                    if step == DriftStep::Report && task {
-                        let owner = owner_team(cx.conn, &path.word, cx.space).await?;
-                        let title = format!("Drift of {path} on {id}");
-                        let dedupe = format!("drift:{}:{path}", id.ulid);
-                        tasks::open(
-                            cx.conn,
-                            &*cx.engine.ids,
-                            &NewTask {
-                                space: cx.space.id,
-                                thing: Some(*thing),
-                                cause: finding_rule::DRIFT,
-                                owner_team: owner,
-                                title: &title,
-                                dedupe: &dedupe,
-                                due: None,
-                            },
-                        )
-                        .await?;
-                    }
-                }
-                for (thing, seq) in &changed {
-                    put_drift_finding(cx.conn, cx.space.id, cx.main, cx.words, *thing, *seq)
-                        .await?;
-                }
+                let changed = apply_drift(cx, pending).await?;
                 Ok(changed.len())
             })
         })
@@ -783,32 +825,7 @@ impl Engine {
         let mut tx = self.pool.begin().await.db()?;
         let row = self.space(&mut tx, space).await?;
         let (main, words) = self.main_words(&mut tx, space, &row).await?;
-        let both: Vec<String> = words
-            .iter()
-            .flat_map(|word| {
-                word.declaration
-                    .fields()
-                    .into_iter()
-                    .flatten()
-                    .filter(|(_, def)| def.mode == Mode::Both)
-                    .filter_map(|(name, _)| FieldPath::new(word.name.clone(), name).ok())
-                    .map(|p| p.to_string())
-                    .collect::<Vec<_>>()
-            })
-            .collect();
-        let rows: Vec<(Uuid, String)> = sqlx::query_as(
-            "SELECT DISTINCT thing, field FROM observed_value WHERE space = $1 AND field = ANY($2) \
-             UNION SELECT thing, field FROM drift WHERE space = $1",
-        )
-        .bind(row.id)
-        .bind(&both)
-        .fetch_all(&mut *tx)
-        .await
-        .db()?;
-        let pairs: BTreeSet<(Uuid, FieldPath)> = rows
-            .into_iter()
-            .filter_map(|(thing, field)| Some((thing, field.parse().ok()?)))
-            .collect();
+        let pairs = drift_pairs(&mut tx, row.id, &words).await?;
         let now = self.clock.now();
         let pending = refresh_drift(&mut tx, row.id, main, &words, &pairs, now).await?;
         tx.commit().await.db()?;

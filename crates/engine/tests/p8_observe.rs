@@ -281,6 +281,64 @@ async fn drift_gives_a_finding_after_its_time(pool: PgPool) {
     assert!(list.items.is_empty());
 }
 
+#[sqlx::test(migrator = "bembel_store::MIGRATOR")]
+async fn the_full_rule_run_reports_drift_and_repairs_its_finding(pool: PgPool) {
+    let s = seed(pool).await;
+    let h = setup(&s).await;
+    let cfg = name("cfg");
+    let post = batch(
+        "ansible",
+        json!([{"thing": h.to_string(), "field": "config/host.os-image",
+                "value": "rocky-9.5", "as_of": hours_ago(&s, 0)}]),
+    );
+    s.engine
+        .observations_post(&s.actor, &cfg, &post)
+        .await
+        .unwrap();
+    s.clock.advance(TimeDelta::minutes(61));
+    let system = Actor::system(bembel_core::id::Ulid::nil(), "rules.full_run");
+    // The full run reports the due drift without a sweep.
+    let delta = s.engine.rules_full_run(&system, &cfg).await.unwrap();
+    let added: Vec<&str> = delta.added.iter().map(|f| f.rule.as_str()).collect();
+    assert_eq!(added, ["drift"]);
+    let drift = "SELECT count(*) FROM finding WHERE rule = 'drift'";
+    assert_eq!(count(&s, drift).await, 1);
+    assert_eq!(
+        count(
+            &s,
+            "SELECT count(*) FROM event WHERE type = 'drift.detected'"
+        )
+        .await,
+        1
+    );
+    assert_eq!(
+        count(&s, "SELECT count(*) FROM task WHERE cause = 'drift'").await,
+        1
+    );
+    assert_eq!(
+        count(&s, "SELECT count(*) FROM event WHERE type = 'task.opened'").await,
+        1
+    );
+
+    // A lost finding comes back with the next full run, without an event.
+    sqlx::query("DELETE FROM finding WHERE rule = 'drift'")
+        .execute(&s.pool)
+        .await
+        .unwrap();
+    s.engine.rules_full_run(&system, &cfg).await.unwrap();
+    assert_eq!(count(&s, drift).await, 1);
+    assert_eq!(
+        count(
+            &s,
+            "SELECT count(*) FROM event WHERE type = 'drift.detected'"
+        )
+        .await,
+        1
+    );
+    let delta = s.engine.rules_full_run(&system, &cfg).await.unwrap();
+    assert!(delta.added.is_empty() && delta.cleared.is_empty());
+}
+
 fn run_message(node: &str, status: &str, updated: i64) -> Vec<u8> {
     serde_json::to_vec(&json!({
         "message_type": "run_converge",

@@ -4,6 +4,7 @@
 pub(crate) mod compile;
 pub(crate) mod impact;
 pub(crate) mod loader;
+mod standing;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -475,7 +476,10 @@ impl Engine {
     ) -> Result<FindingsDelta> {
         self.write(actor, space, &bembel_core::BranchSel::Main, false, |cx| {
             Box::pin(async {
-                let delta = run(cx, &Impact::full()).await?;
+                let mut delta = run(cx, &Impact::full()).await?;
+                let standing = standing::run(cx).await?;
+                delta.added.extend(standing.added);
+                delta.cleared.extend(standing.cleared);
                 sqlx::query(
                     "INSERT INTO rule_run (space, full_at, seq) VALUES ($1, $2, $3) \
                  ON CONFLICT (space) DO UPDATE SET full_at = EXCLUDED.full_at, seq = EXCLUDED.seq",

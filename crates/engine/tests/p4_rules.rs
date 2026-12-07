@@ -1372,3 +1372,150 @@ async fn backrefs_read_a_published_kind_of_another_space(pool: PgPool) {
         [("network/vlan-in-use@1".to_owned(), "warning".to_owned())]
     );
 }
+
+async fn tasks_of(pool: &PgPool, thing: &ThingId) -> Vec<(String, String)> {
+    sqlx::query_as("SELECT cause, title FROM task WHERE thing = $1 ORDER BY cause, title")
+        .bind(thing.uuid())
+        .fetch_all(pool)
+        .await
+        .unwrap()
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn the_full_run_finds_orphan_facets_and_retired_references(pool: PgPool) {
+    let s = setup(pool.clone(), Config::default(), &[PORT]).await;
+    let net: SpaceName = "net".parse().unwrap();
+    {
+        let mut conn = pool.acquire().await.unwrap();
+        db::space(&mut conn, "net", &s.team, &[]).await;
+    }
+    let vlan = s
+        .engine
+        .write(&s.actor, &net, &BranchSel::Main, false, |cx| {
+            Box::pin(async {
+                word_commands::put_word(cx, fixtures::word(VLAN, 1)).await?;
+                Ok(put(cx, "network/vlan", None, json!({"network/vlan.vid": 10})).await)
+            })
+        })
+        .await
+        .unwrap();
+    let port = s
+        .engine
+        .write(&s.actor, &s.space, &BranchSel::Main, false, |cx| {
+            Box::pin(async {
+                let port = put(
+                    cx,
+                    "config/port",
+                    None,
+                    json!({"config/port.name": "eth0", "config/port.vlan": vlan.to_string()}),
+                )
+                .await;
+                // A facet of the VLAN in this space.
+                let seq = cx
+                    .emit(EventType::RecordCreated, Some(&vlan), None, json!({}))
+                    .await?;
+                state::put_record(
+                    cx.conn,
+                    &RecordRow {
+                        space: cx.space.id,
+                        branch: cx.branch.id,
+                        thing: vlan.uuid(),
+                        is_home: false,
+                        vals: json!({}),
+                        estimates: Vec::new(),
+                        sketch: false,
+                        lc_state: None,
+                        deleted: false,
+                        base: None,
+                        base_seq: None,
+                        seq,
+                    },
+                )
+                .await
+                .unwrap();
+                Ok(port)
+            })
+        })
+        .await
+        .unwrap();
+    let system = Actor::system(Ulid::nil(), "rules.full_run");
+    let delta = s.engine.rules_full_run(&system, &s.space).await.unwrap();
+    assert!(delta.added.is_empty());
+
+    // The home retires the VLAN.
+    {
+        let mut conn = pool.acquire().await.unwrap();
+        state::set_thing_state(&mut conn, vlan.uuid(), "retired")
+            .await
+            .unwrap();
+    }
+    let delta = s.engine.rules_full_run(&system, &s.space).await.unwrap();
+    let mut added: Vec<(ThingId, String)> = delta
+        .added
+        .iter()
+        .map(|f| (f.thing.clone(), f.rule.clone()))
+        .collect();
+    added.sort();
+    let mut want = vec![
+        (vlan.clone(), "facet.orphan".to_owned()),
+        (port.clone(), "ref.retired".to_owned()),
+    ];
+    want.sort();
+    assert_eq!(added, want);
+    assert_eq!(
+        finding_rows(&pool, &port).await,
+        [("ref.retired".to_owned(), "warning".to_owned())]
+    );
+    assert_eq!(
+        tasks_of(&pool, &port).await,
+        [(
+            "ref.retired".to_owned(),
+            format!("Retired reference in config/port.vlan of {port}")
+        )]
+    );
+    assert_eq!(
+        tasks_of(&pool, &vlan).await,
+        [("facet.orphan".to_owned(), format!("Orphan facet of {vlan}"))]
+    );
+    let opened: i64 = sqlx::query_scalar("SELECT count(*) FROM event WHERE type = 'task.opened'")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(opened, 2);
+
+    // A second run changes nothing and opens no task again.
+    let delta = s.engine.rules_full_run(&system, &s.space).await.unwrap();
+    assert!(delta.added.is_empty() && delta.cleared.is_empty());
+    assert_eq!(tasks_of(&pool, &port).await.len(), 1);
+
+    // The team deletes the facet and drops the reference: the findings clear.
+    s.engine
+        .write(&s.actor, &s.space, &BranchSel::Main, false, |cx| {
+            Box::pin(async {
+                put(
+                    cx,
+                    "config/port",
+                    Some(&port),
+                    json!({"config/port.name": "eth0"}),
+                )
+                .await;
+                sqlx::query("UPDATE record SET deleted = true WHERE thing = $1 AND NOT is_home")
+                    .bind(vlan.uuid())
+                    .execute(&mut *cx.conn)
+                    .await
+                    .unwrap();
+                Ok(())
+            })
+        })
+        .await
+        .unwrap();
+    let delta = s.engine.rules_full_run(&system, &s.space).await.unwrap();
+    let mut cleared: Vec<(ThingId, String)> = delta
+        .cleared
+        .iter()
+        .map(|f| (f.thing.clone(), f.rule.clone()))
+        .collect();
+    cleared.sort();
+    assert_eq!(cleared, want);
+    assert!(finding_rows(&pool, &port).await.is_empty());
+}

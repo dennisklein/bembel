@@ -2,7 +2,7 @@
 
 use bembel_core::dto::rules::{TaskClose, TasksQuery};
 use bembel_core::event::EventType;
-use bembel_core::id::{SpaceName, TaskId};
+use bembel_core::id::{SpaceName, TaskId, ThingId};
 use bembel_core::record::{Task, TaskState};
 use bembel_core::{Actor, BranchSel, Code, IdSource, Page, PageParams, Problem, Result, Timestamp};
 use bembel_store::{Conn, DbResultExt};
@@ -11,6 +11,7 @@ use uuid::Uuid;
 
 use crate::engine::Engine;
 use crate::findings::{token, untoken};
+use crate::write::WriteCx;
 
 /// A task to open.
 #[derive(Debug, Clone, Copy)]
@@ -52,6 +53,20 @@ pub async fn open(
     .await
     .db()?;
     Ok(inserted.map(|_| id))
+}
+
+/// Opens a task in a write and emits `task.opened` for a new task.
+pub async fn open_in(
+    cx: &mut WriteCx<'_>,
+    task: &NewTask<'_>,
+    thing: Option<&ThingId>,
+) -> Result<Option<TaskId>> {
+    let opened = open(cx.conn, &*cx.engine.ids, task).await?;
+    if let Some(id) = opened {
+        let payload = json!({"task": id.to_string(), "cause": task.cause, "title": task.title});
+        cx.emit(EventType::TaskOpened, thing, None, payload).await?;
+    }
+    Ok(opened)
 }
 
 type Row = (
