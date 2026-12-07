@@ -10,6 +10,7 @@ CREATE TABLE outbox (
   done_at   timestamptz                 -- set when the workers processed the row
 );
 CREATE INDEX outbox_open ON outbox (id) WHERE done_at IS NULL;
+CREATE INDEX outbox_done ON outbox (done_at) WHERE done_at IS NOT NULL;
 
 -- Keys live 24 hours. See design/contract#idempotency.
 CREATE TABLE idempotency_key (
@@ -45,4 +46,5 @@ CREATE TABLE operation (
   created_at  timestamptz NOT NULL DEFAULT now(),
   updated_at  timestamptz NOT NULL DEFAULT now()
 );
-CREATE INDEX operation_open ON operation (created_at) WHERE state IN ('pending', 'running');
+CREATE INDEX operation_open ON operation (updated_at) WHERE state IN ('pending', 'running');
+CREATE INDEX operation_ended ON operation (updated_at) WHERE state IN ('done', 'failed');
