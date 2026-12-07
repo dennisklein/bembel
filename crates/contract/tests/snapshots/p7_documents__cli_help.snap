@@ -3239,7 +3239,7 @@ Operation tokens.create: POST /v1/tokens
 $ bembel tokens enroll --help
 Create record-bound tokens for hosts of the space.
 
-One token for each host in state `provisioning` or `active`, with the scopes `read` and `observe`. The answer shows each secret one time.
+One token for each host in state `provisioning`, `active` or `maintenance`, with the scopes `read` and `observe`. The answer shows each secret one time.
 
 Usage: bembel tokens enroll [OPTIONS] --space <SPACE>
 

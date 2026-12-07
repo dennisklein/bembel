@@ -2106,7 +2106,7 @@ Operation `tokens.create`: `POST /v1/tokens`.
 
 Create record-bound tokens for hosts of the space.
 
-One token for each host in state `provisioning` or `active`, with the scopes `read` and `observe`. The answer shows each secret one time.
+One token for each host in state `provisioning`, `active` or `maintenance`, with the scopes `read` and `observe`. The answer shows each secret one time.
 
 ```text
 bembel tokens enroll [OPTIONS] --space <SPACE>

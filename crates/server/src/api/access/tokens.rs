@@ -386,7 +386,7 @@ pub async fn enroll(call: Call) -> Result<Answer> {
         {
             skipped.push(EnrollSkip {
                 record: id_text,
-                reason: "the host is not provisioning or active".into(),
+                reason: "the host is not provisioning, active or in maintenance".into(),
             });
             continue;
         }

@@ -64,11 +64,12 @@ Every client passes one access check in the engine: the web UI, the CLI, MCP, th
 ### Node tokens
 
 - A provisioning pipeline holds the token of a service with the role `enroller` in `cfg`.
-- `tokens.enroll` makes one record-bound token for each host in state `provisioning` or `active`. The token has the scopes `read` and `observe`.
+- `tokens.enroll` makes one record-bound token for each host in state `provisioning`, `active` or `maintenance`. The token has the scopes `read` and `observe`.
 - A record-bound token calls only `inventory.chef-node`, `chef.data-collector` and `tokens.rotate`, each for its own record. Every other operation answers `403 permission.denied`.
 - The server builds the node JSON with the read grants of the service of the token. That service needs `viewer` in `cfg`, `net` and `phy`.
 - `tokens.rotate` gives a new token. The old token stays valid for 7 days. The Ohai plugin rotates when less than 30 days remain.
-- A record-bound token works while its record on main is in state `provisioning` or `active`. A command on main or a join that moves the record to another state revokes its tokens in the same transaction. The end of the thing (`retired`, `discarded`, `merged`) revokes them too.
+- A record-bound token works while its record on main is in state `provisioning`, `active` or `maintenance`. A host in maintenance still runs Ansible or Cinc and reports facts, so it keeps its token.
+- A command on main or a join that moves the record to another state revokes its tokens in the same transaction. The end of the thing (`retired`, `discarded`, `merged`) revokes them too.
 - Rate limits count for each record-bound token.
 - Each service has a `sources` list. `observations.post` refuses other sources with `403 observe.source`.
 

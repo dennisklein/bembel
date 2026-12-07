@@ -295,6 +295,49 @@ async fn service_tokens_rotate_and_enroll(pool: PgPool) {
     )
     .await;
     assert_eq!(reply.status, StatusCode::FORBIDDEN, "{:?}", reply.body);
+    // A host in `maintenance` enrols: its configuration runs go on. A
+    // planned host does not.
+    let mut c = conn(s).await;
+    let main = bembel_store::state::main_branch(&mut c, w.cfg)
+        .await
+        .unwrap()
+        .id;
+    let mut hosts = Vec::new();
+    for (n, life) in [(11, "maintenance"), (12, "planned")] {
+        let id = host(s, ("cfg", w.cfg), n).await;
+        let row = bembel_store::state::RecordRow {
+            space: w.cfg,
+            branch: main,
+            thing: id.parse::<bembel_core::ThingId>().unwrap().uuid(),
+            is_home: true,
+            vals: json!({}),
+            estimates: Vec::new(),
+            sketch: false,
+            lc_state: Some(life.into()),
+            deleted: false,
+            base: None,
+            base_seq: None,
+            seq: 1,
+        };
+        bembel_store::state::put_record(&mut c, &row).await.unwrap();
+        hosts.push(id);
+    }
+    let reply = post(
+        s,
+        "/v1/spaces/cfg/tokens/enroll",
+        &bearer,
+        json!({"records": hosts}),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::CREATED, "{:?}", reply.body);
+    let items = reply.body["items"].as_array().unwrap();
+    assert_eq!(items.len(), 1, "{:?}", reply.body);
+    assert_eq!(items[0]["record"], json!(hosts[0]), "{:?}", reply.body);
+    assert_eq!(
+        reply.body["skipped"],
+        json!([{"record": hosts[1], "reason": "the host is not provisioning, active or in maintenance"}])
+    );
+    drop(c);
 
     // Rotation: a new token; the old one ends within 7 days.
     let reply = post(s, "/v1/tokens/self/rotate", &bearer, json!({})).await;

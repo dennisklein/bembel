@@ -199,8 +199,9 @@ pub fn operations() -> Vec<Operation> {
             body: Body::Json(schema_of::<EnrollRequest>),
             agents: false,
             summary: "Create record-bound tokens for hosts of the space.",
-            description: "One token for each host in state `provisioning` or `active`, with the \
-                          scopes `read` and `observe`. The answer shows each secret one time.",
+            description: "One token for each host in state `provisioning`, `active` or \
+                          `maintenance`, with the scopes `read` and `observe`. The answer shows \
+                          each secret one time.",
             ..Operation::new(
                 "tokens.enroll",
                 Method::Post,

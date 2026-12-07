@@ -1392,7 +1392,7 @@ export interface paths {
         put?: never;
         /**
          * Create record-bound tokens for hosts of the space.
-         * @description One token for each host in state `provisioning` or `active`, with the scopes `read` and `observe`. The answer shows each secret one time.
+         * @description One token for each host in state `provisioning`, `active` or `maintenance`, with the scopes `read` and `observe`. The answer shows each secret one time.
          */
         post: operations["tokens.enroll"];
         delete?: never;

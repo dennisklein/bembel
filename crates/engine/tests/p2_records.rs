@@ -208,7 +208,7 @@ async fn a_record_that_leaves_the_token_states_loses_its_tokens(pool: PgPool) {
     .await
     .unwrap();
     assert!(!revoked(&direct).await);
-    // The state leaves `provisioning` and `active` on main: the token stops.
+    // The state leaves the token states on main: the token stops.
     // The thing itself stays.
     submit(json!([{"op": "record.set-state", "thing": direct.to_string(), "state": "retired"}]))
         .await
@@ -240,6 +240,69 @@ async fn a_record_that_leaves_the_token_states_loses_its_tokens(pool: PgPool) {
         .await
         .unwrap();
     assert!(revoked(&joined).await);
+}
+
+/// A host whose life cycle has a maintenance state.
+const HOST: &str = "
+word: kind
+name: lab/host
+description: A host that a configuration team runs.
+fields:
+  name: {type: string}
+life_cycle:
+  states: [planned, provisioning, active, maintenance, retired]
+  initial: planned
+  transitions:
+    planned: [provisioning]
+    provisioning: [active]
+    active: [maintenance, retired]
+    maintenance: [active, retired]
+";
+
+#[sqlx::test(migrator = "bembel_store::MIGRATOR")]
+async fn a_host_in_maintenance_keeps_its_tokens(pool: PgPool) {
+    let w = world(pool).await;
+    w.seed_words(&lab(), &[HOST]).await;
+    let service = w.service("chef", &["lab/host"]).await;
+    let space = lab();
+    let submit = |commands| w.submit(&service, &space, &BranchSel::Main, commands);
+    let made = submit(json!([
+        {"op": "record.create", "kind": "lab/host", "set": {"lab/host.name": "web-1"}}
+    ]))
+    .await
+    .unwrap();
+    let host = things(&made)[0].to_string();
+    let set_state =
+        |state: &str| json!([{"op": "record.set-state", "thing": host.clone(), "state": state}]);
+    submit(set_state("provisioning")).await.unwrap();
+    sqlx::query(
+        "INSERT INTO token (id, subject, kind, hash, scopes, record, expires_at) \
+         VALUES ($1, $2, 'service', $3, '{read,observe}', $4, now() + interval '1 day')",
+    )
+    .bind(uuid::Uuid::new_v4())
+    .bind(service.subject.uuid())
+    .bind(host.as_bytes())
+    .bind(&host)
+    .execute(&w.pool)
+    .await
+    .unwrap();
+    let revoked = || async {
+        sqlx::query_scalar::<_, bool>("SELECT revoked_at IS NOT NULL FROM token WHERE record = $1")
+            .bind(&host)
+            .fetch_one(&w.pool)
+            .await
+            .unwrap()
+    };
+
+    // The host goes into maintenance and back: its configuration runs go
+    // on, so the token stays.
+    for state in ["active", "maintenance", "active", "maintenance"] {
+        submit(set_state(state)).await.unwrap();
+        assert!(!revoked().await, "{state}");
+    }
+    // The host retires: the token stops.
+    submit(set_state("retired")).await.unwrap();
+    assert!(revoked().await);
 }
 
 #[sqlx::test(migrator = "bembel_store::MIGRATOR")]

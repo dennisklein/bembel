@@ -87,7 +87,7 @@ A provisioning pipeline makes one record-bound token for each new host. Cinc cli
 
 2. Create its service token with `--scopes enroll --spaces cfg`.
 
-3. In the pipeline, enrol the host. It must be in state `provisioning` or `active`.
+3. In the pipeline, enrol the host. It must be in state `provisioning`, `active` or `maintenance`.
 
    ```sh
    export BEMBEL_URL=https://bembel.example.org BEMBEL_TOKEN=bmb_svc_…
@@ -100,7 +100,7 @@ A provisioning pipeline makes one record-bound token for each new host. Cinc cli
 
 4. Copy the token to the host: `install -m 0600 node-token /etc/bembel/node-token`.
 
-A node token calls only `inventory.chef-node`, `chef.data-collector` and `tokens.rotate`, for its own host. It stops when the host on main leaves the states `provisioning` and `active`, for example at the join that retires the host. Enrol the host again when it comes back.
+A node token calls only `inventory.chef-node`, `chef.data-collector` and `tokens.rotate`, for its own host. It works while the host on main is in state `provisioning`, `active` or `maintenance`, so a host in maintenance still reports facts. The token stops when the host leaves these states, for example at the join that retires the host. Enrol the host again when it comes back.
 
 ## Rotate and revoke
 
