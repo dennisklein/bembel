@@ -142,6 +142,36 @@ pub fn observe_call(route: &str, method: &str, status: u16, duration: Duration) 
 }
 
 /// Samples the connections of the pool.
+/// Counts one export build of a target. The result is `built`, `failed`,
+/// `unchanged` or `error`.
+pub fn observe_build(
+    space: &bembel_core::SpaceName,
+    target: &str,
+    outcome: &bembel_core::Result<bembel_core::dto::exports::BuildOutcome>,
+) {
+    use bembel_core::dto::exports::BuildState;
+    let result = match outcome {
+        Ok(outcome) => match outcome.state {
+            Some(BuildState::Built) => "built",
+            Some(BuildState::Failed) => "failed",
+            None => "unchanged",
+        },
+        Err(_) => "error",
+    };
+    metrics()
+        .export_builds
+        .with_label_values(&[&format!("{space}/{target}"), result])
+        .inc();
+}
+
+/// Notes the time of a pull of an export target.
+pub fn observe_pull(space: &bembel_core::SpaceName, target: &str, at: bembel_core::Timestamp) {
+    metrics()
+        .export_last_pull
+        .with_label_values(&[&format!("{space}/{target}")])
+        .set(at.timestamp());
+}
+
 pub fn observe_pool(pool: &Pool) {
     let m = metrics();
     let size = i64::from(pool.size());

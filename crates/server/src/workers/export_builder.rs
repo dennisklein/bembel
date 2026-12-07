@@ -79,6 +79,7 @@ impl Worker for ExportBuilder {
                 Mode::Auto,
             )
             .await;
+            crate::metrics::observe_build(&space, target.as_str(), &outcome);
             match outcome {
                 Ok(outcome) => {
                     if let Some(build) = outcome.build {

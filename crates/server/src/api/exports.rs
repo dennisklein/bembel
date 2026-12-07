@@ -121,8 +121,9 @@ async fn build(call: Call) -> Result<Answer> {
             &target,
             Mode::Manual,
         )
-        .await?;
-        serde_json::to_value(outcome).map_err(Problem::internal)
+        .await;
+        crate::metrics::observe_build(&space, target.as_str(), &outcome);
+        serde_json::to_value(outcome?).map_err(Problem::internal)
     });
     accepted(&op)
 }
@@ -147,6 +148,8 @@ async fn bundle_get(call: Call) -> Result<Answer> {
         call.header("if-none-match"),
     )
     .await?;
+    let now = call.state.engine.clock.now();
+    crate::metrics::observe_pull(&path.space, path.target.as_str(), now);
     Ok(match answer {
         BundleAnswer::NotModified { .. } => Answer::Empty(304),
         BundleAnswer::Envelope { etag, bytes } => {
