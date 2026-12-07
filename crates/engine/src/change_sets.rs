@@ -15,7 +15,7 @@ use bembel_core::dto::branches::{ChangeSetAddSpace, ChangeSetCreate, ChangeSetsQ
 use bembel_core::event::EventType;
 use bembel_core::id::{ChangeSetId, SpaceName, from_uuid, to_uuid};
 use bembel_core::page::{Page, PageParams};
-use bembel_core::{Actor, Permission, Problem, Result, SubjectId, SubjectKind, Timestamp};
+use bembel_core::{Actor, Permission, Problem, Result, Scope, SubjectId, SubjectKind, Timestamp};
 use bembel_store::error::{Outcome, TxError, settle};
 use bembel_store::state::{self, BranchRow};
 use bembel_store::{Conn, ConnFuture, DbResultExt, SeqLock};
@@ -71,6 +71,25 @@ fn not_found(cs: Uuid) -> Problem {
 fn is_own(actor: &Actor, row: &ChangeSetRow) -> bool {
     let me = actor.subject.uuid();
     row.author == me || row.acts_for == Some(me)
+}
+
+/// The stop of a change set by its author needs no grant, but the scopes
+/// and the space list of a token still apply: the token allows
+/// `join.request` and names each space of the set. See
+/// `design/access#permissions`.
+fn author_reaches(actor: &Actor, spaces: &[SpaceName]) -> Result<()> {
+    if !Scope::any_allows(&actor.scopes, Permission::JoinRequest) {
+        return Err(Problem::denied(Permission::JoinRequest)
+            .detail("the scopes of the token do not allow the stop of a change set"));
+    }
+    if let Some(list) = &actor.spaces
+        && let Some(space) = spaces.iter().find(|s| !list.contains(s))
+    {
+        return Err(Problem::denied(Permission::JoinRequest).detail(format!(
+            "the token does not name the space {space} of the change set"
+        )));
+    }
+    Ok(())
 }
 
 /// The derived state of a change set.
@@ -592,12 +611,16 @@ impl Engine {
             let row = load_change_set(&mut conn, id)
                 .await?
                 .ok_or_else(|| not_found(id))?;
-            if !is_own(actor, &row) {
+            let own = is_own(actor, &row);
+            if !own {
                 self.access
                     .require(&mut conn, actor, None, Permission::LandscapeAdmin)
                     .await?;
             }
             let spaces = spaces_of_change_set(&mut conn, id).await?;
+            if own {
+                author_reaches(actor, &spaces)?;
+            }
             (row, spaces)
         };
         if row.stopped_at.is_some() {
@@ -616,6 +639,9 @@ impl Engine {
                 .map_err(|_| Problem::internal("a poisoned lock"))?;
             if more.is_empty() {
                 return result;
+            }
+            if is_own(actor, &row) {
+                author_reaches(actor, &more)?;
             }
             spaces.extend(more);
             spaces.sort();

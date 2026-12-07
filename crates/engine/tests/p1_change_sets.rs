@@ -2,11 +2,11 @@
 
 mod p1_support;
 
-use bembel_core::BranchSel;
 use bembel_core::branch::{BranchState, ChangeSetState, HoldState};
 use bembel_core::dto::branches::{
     BranchCreate, ChangeSetAddSpace, ChangeSetCreate, ChangeSetsQuery, Reason,
 };
+use bembel_core::{Actor, AuthKind, BranchSel, Scope, TokenKind};
 use bembel_store::MIGRATOR;
 use p1_support::Fx;
 use serde_json::json;
@@ -236,6 +236,55 @@ async fn stop_closes_the_branches_and_releases_the_holds(pool: PgPool) {
         .await
         .unwrap();
     assert!(none.items.is_empty());
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn the_stop_by_the_author_keeps_to_the_token(pool: PgPool) {
+    let cfg = Fx::new(pool.clone(), "cfg").await;
+    let net = Fx::new(pool.clone(), "net").await;
+    let ada = &cfg.ada;
+    let set = cfg
+        .engine
+        .change_set_create(
+            ada,
+            ChangeSetCreate {
+                title: "Rack 12".into(),
+                external_ref: None,
+                spaces: vec![cfg.name.clone(), net.name.clone()],
+                branches: Vec::new(),
+            },
+        )
+        .await
+        .unwrap();
+    let token = |scopes: &[Scope], spaces: Option<Vec<bembel_core::SpaceName>>| Actor {
+        auth: AuthKind::Token(TokenKind::Personal),
+        scopes: scopes.iter().copied().collect(),
+        spaces,
+        ..ada.clone()
+    };
+    let stop = |actor: Actor| {
+        let engine = cfg.engine.clone();
+        let id = set.id;
+        async move { engine.change_set_stop(&actor, &id, Reason::default()).await }
+    };
+    let state = || async { cfg.engine.change_set_get(ada, &set.id).await.unwrap().state };
+
+    // A read token does not stop the set.
+    let refused = stop(token(&[Scope::Read], None)).await.unwrap_err();
+    assert_eq!(refused.code.as_str(), "permission.denied");
+    assert_eq!(state().await, ChangeSetState::Open);
+    // A write token for one of the two spaces does not stop it either.
+    let one = Some(vec![cfg.name.clone()]);
+    let refused = stop(token(&[Scope::Read, Scope::Write], one))
+        .await
+        .unwrap_err();
+    assert_eq!(refused.code.as_str(), "permission.denied");
+    assert!(refused.detail.unwrap_or_default().contains("net"));
+    assert_eq!(state().await, ChangeSetState::Open);
+    // A write token for both spaces stops it.
+    let both = Some(vec![cfg.name.clone(), net.name.clone()]);
+    let stopped = stop(token(&[Scope::Write], both)).await.unwrap();
+    assert_eq!(stopped.state, ChangeSetState::Stopped);
 }
 
 #[sqlx::test(migrator = "MIGRATOR")]
