@@ -10,11 +10,12 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use bembel_core::event::{Event, EventType};
 use bembel_core::id::{ChangeSetId, CommandId, ThingId, Ulid, WordName};
 use bembel_core::{Actor, BranchSel, Result, SpaceName, Timestamp, limits};
-use bembel_store::error::{Outcome, TxError, settle};
+use bembel_store::error::{Outcome, TxError, is_retryable, is_retryable_problem, settle};
 use bembel_store::landscape::SpaceRow;
 use bembel_store::state::{self, BranchRow, EventRow};
 use bembel_store::{Bounded, Conn, DbResultExt, SeqLock};
@@ -162,6 +163,15 @@ impl<'a> WriteCx<'a> {
     }
 }
 
+/// True when the attempt ended in a serialisation failure or a deadlock.
+fn repeats<T>(result: &std::result::Result<Outcome<T>, TxError>) -> bool {
+    match result {
+        Err(TxError::Db(error)) => is_retryable(error),
+        Err(TxError::Problem(problem)) => is_retryable_problem(problem),
+        Ok(_) => false,
+    }
+}
+
 /// The boxed future of a write body. It borrows the context for `'c` and
 /// the variables of the caller for `'env`.
 pub type WriteFuture<'env, 'w, 'c, T> =
@@ -200,6 +210,11 @@ impl Engine {
     }
 
     /// `write` with a mode.
+    ///
+    /// A snapshot transaction reads from a snapshot that is older than
+    /// its wait for the sequence lock. So a wait ends in a serialisation
+    /// failure when the holder commits. The transaction then starts again
+    /// with a new snapshot, as long as the lock wait lasts.
     pub async fn write_with<'env, T: Any + Send + Sync>(
         &self,
         actor: &Actor,
@@ -208,20 +223,36 @@ impl Engine {
         mode: TxMode,
         mut body: impl for<'c, 'w> FnMut(&'c mut WriteCx<'w>) -> WriteFuture<'env, 'w, 'c, T> + Send,
     ) -> Result<T> {
+        let lock_wait = self.config.limits.lock_wait;
+        let deadline = Instant::now() + lock_wait;
         let mut attempt = 0;
         loop {
             attempt += 1;
+            let wait = if mode.snapshot {
+                // A lock timeout of 0 waits for ever.
+                deadline
+                    .saturating_duration_since(Instant::now())
+                    .max(Duration::from_millis(1))
+            } else {
+                lock_wait
+            };
             let mut tx = self.pool.begin().await.db()?;
             let result = self
-                .write_once(&mut tx, actor, space, branch, mode, &mut body)
+                .write_once(&mut tx, actor, space, branch, mode, wait, &mut body)
                 .await;
+            if mode.snapshot && Instant::now() < deadline && repeats(&result) {
+                let _ = tx.rollback().await;
+                continue;
+            }
             if let Some(value) = settle(tx, result, attempt).await? {
                 return Ok(value);
             }
         }
     }
 
-    /// One attempt of `write` on the connection of a transaction.
+    /// One attempt of `write` on the connection of a transaction. It waits
+    /// at most `wait` for the sequence lock.
+    #[allow(clippy::too_many_arguments)]
     async fn write_once<'env, T: Any + Send + Sync>(
         &self,
         conn: &mut Conn,
@@ -229,6 +260,7 @@ impl Engine {
         space: &SpaceName,
         branch: &BranchSel,
         mode: TxMode,
+        wait: Duration,
         body: &mut (impl for<'c, 'w> FnMut(&'c mut WriteCx<'w>) -> WriteFuture<'env, 'w, 'c, T> + Send),
     ) -> std::result::Result<Outcome<T>, TxError> {
         if mode.snapshot {
@@ -238,7 +270,6 @@ impl Engine {
                 .await?;
         }
         let space_row = self.space(conn, space).await?;
-        let wait = self.config.limits.lock_wait;
         let mut lock = SeqLock::acquire(conn, space_row.id, wait).await?;
         let branch_row = self.branch(conn, &space_row, branch).await?;
         let main = if branch_row.is_main {

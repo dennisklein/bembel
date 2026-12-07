@@ -144,9 +144,9 @@ pub type ConnFuture<'env, 'c, T> = Pin<Box<dyn Bounded<&'c &'env (), Output = T>
 /// The boxed future of a transaction body.
 pub type TxFuture<'env, 'c, T> = ConnFuture<'env, 'c, Result<Outcome<T>, TxError>>;
 
-/// Runs `body` on the connection of one transaction. It repeats the
-/// transaction up to 3 times after a serialisation failure. The body is
-/// `|conn| Box::pin(async { .. })`.
+/// Runs `body` on the connection of one transaction. It runs the
+/// transaction again after a serialisation failure, at most 3 times in
+/// all. The body is `|conn| Box::pin(async { .. })`.
 pub async fn transact<'env, T>(
     pool: &Pool,
     mut body: impl for<'c> FnMut(&'c mut Conn) -> TxFuture<'env, 'c, T> + Send,

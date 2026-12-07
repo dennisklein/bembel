@@ -141,7 +141,7 @@ A hold is a span of a pool on main that an open branch or a change set takes. Ot
 
 ### Forecast
 
-`branches.forecast` runs the join steps in one `REPEATABLE READ` transaction. It changes no record and no word.
+`branches.forecast` runs the join steps in one `REPEATABLE READ` transaction under the sequence lock of the space. It changes no record and no word.
 
 1. **Words step.** Combine the word changes of the branch with main.
 2. **Data step.** Merge each changed record, field by field, with three versions.
@@ -244,9 +244,10 @@ The transaction runs with `SET LOCAL statement_timeout` set to `join.timeout`. A
 
 - Command calls, `branches.join`, `holds.create`, `change-sets.create` and imports need an `Idempotency-Key`; see [contract](/bembel/design/contract/#idempotency).
 - A second `branches.join` on a joined branch returns the stored join result with `200`.
-- Commands and joins of one space serialise on its sequence lock. Their events are in commit order, gap-free.
-- Commands wait at most 5 s for the sequence lock, then get `409 space.busy` with `Retry-After`.
-- A transaction that meets a serialisation failure or a deadlock runs again, at most 3 times. Then the caller gets `409 space.busy` with `Retry-After`.
+- Commands, forecasts and joins of one space serialise on its sequence lock. The events are in commit order, gap-free.
+- Commands, forecasts and joins wait at most 5 s for the sequence lock, then get `409 space.busy` with `Retry-After`.
+- A transaction that meets a serialisation failure or a deadlock runs again. It runs at most 3 times in all. Then the caller gets `409 space.busy` with `Retry-After`.
+- The snapshot of a forecast starts before its wait for the lock. So the wait ends in a serialisation failure when the holder commits. The forecast then starts again with a new snapshot while its 5 s last; these runs do not count.
 - Joins of different spaces run in parallel. There is no lock across spaces. Only order gates (Later) order them.
 
 ## Limits

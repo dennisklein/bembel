@@ -179,7 +179,7 @@ Durations use the form `50ms`, `15s`, `5m`, `30d`. A key that ends in `_file` na
 | `join.timeout` | `25s` | The time limit of one join. It stays below the call limit of 30 s and the drain of 30 s. |
 | `join.rules_timeout` | `20s` | The time limit of the rules step. Then `409 join.rules-timeout`. |
 | `join.bulk_threshold` | `50` | With more retired or deleted records, the `four-eyes` policy applies. |
-| `limits.lock_wait` | `5s` | The wait of a command or a join for the sequence lock. Then `409 space.busy`. |
+| `limits.lock_wait` | `5s` | The wait of a command, a forecast or a join for the sequence lock. Then `409 space.busy`. |
 | `agents.max_open_branches` | `20` | The most open branches of one agent. |
 | `agents.branch_idle` | `30d` | After this idle time, the reaper closes the agent branch. |
 

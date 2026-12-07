@@ -161,7 +161,7 @@ section! {
         body_bytes: usize = 4 * 1024 * 1024,
         collector_body_bytes: usize = 16 * 1024 * 1024,
         import_body_bytes: usize = 64 * 1024 * 1024,
-        /// Wait of a command or a join for the sequence lock.
+        /// Wait of a command, a forecast or a join for the sequence lock.
         #[serde(with = "duration")]
         lock_wait: Duration = secs(5),
     }

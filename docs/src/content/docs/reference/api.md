@@ -254,7 +254,7 @@ An error is `application/problem+json` with a stable `code`. See [errors](/bembe
 | `graph.end-full` | 409 | An edge end is full |
 | `hold.expired` | 409 | Allocation in an expired hold |
 | `gate.cycle` | 409 | An order gate closes a cycle (Later) |
-| `space.busy` | 409 | The sequence lock of the space stays taken for 5 s. `Retry-After`. |
+| `space.busy` | 409 | The sequence lock of the space stays taken for 5 s, or the third run of a transaction meets a serialisation failure or a deadlock. `Retry-After`. |
 | `join.conflicts` | 409 | The forecast has open conflicts |
 | `join.stop-findings` | 409 | The forecast has new `stop` findings |
 | `join.gate-closed` | 409 | A gate does not pass |
