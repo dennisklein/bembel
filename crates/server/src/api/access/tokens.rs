@@ -206,6 +206,7 @@ pub async fn create(call: Call) -> Result<Answer> {
     let person = actor
         .person()
         .filter(|_| actor.kind() == SubjectKind::Person);
+    let mut record = None;
     let subject = match body.kind {
         TokenKind::Personal => {
             let person = person.ok_or_else(|| {
@@ -249,6 +250,9 @@ pub async fn create(call: Call) -> Result<Answer> {
                 .ok_or_else(|| Problem::not_found(format!("no service {id}")))?
                 .parse()
                 .map_err(Problem::internal)?;
+            if let Some(asked) = &body.record {
+                record = Some(own_record(&mut tx, asked, &home).await?);
+            }
             let mut needed = vec![home];
             needed.extend(body.spaces.iter().flatten().cloned());
             for space in &needed {
@@ -266,14 +270,6 @@ pub async fn create(call: Call) -> Result<Answer> {
                     ));
                 }
             }
-            if let Some(record) = &body.record
-                && bembel_store::state::thing(&mut tx, record.uuid())
-                    .await
-                    .db()?
-                    .is_none()
-            {
-                return Err(Problem::validation("/record", "no such thing"));
-            }
             id.uuid()
         }
     };
@@ -286,13 +282,34 @@ pub async fn create(call: Call) -> Result<Answer> {
             name: &body.name,
             scopes: &scopes,
             spaces: body.spaces.is_some().then_some(spaces.as_slice()),
-            record: body.record.as_ref(),
+            record: record.as_ref(),
             expires_at,
         },
     )
     .await?;
     tx.commit().await.db()?;
     Answer::created(&new)
+}
+
+/// The record of a record-bound token: a live thing whose home is the
+/// space of the service. The answer is the stored id of the thing.
+async fn own_record(conn: &mut Conn, asked: &ThingId, home: &SpaceName) -> Result<ThingId> {
+    let found: Option<(String, String)> = sqlx::query_as(
+        "SELECT t.id_text, s.name FROM thing t JOIN space s ON s.id = t.home_space \
+         WHERE t.ulid = $1 AND t.state = 'active'",
+    )
+    .bind(asked.uuid())
+    .fetch_optional(conn)
+    .await
+    .db()?;
+    match found {
+        Some((id, space)) if space == home.as_str() => id.parse().map_err(Problem::internal),
+        Some(_) => Err(Problem::validation(
+            "/record",
+            format!("the record is not in {home}, the space of the service"),
+        )),
+        None => Err(Problem::validation("/record", "no such live thing")),
+    }
 }
 
 pub async fn enroll(call: Call) -> Result<Answer> {

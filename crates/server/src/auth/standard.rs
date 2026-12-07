@@ -262,6 +262,10 @@ impl Standard {
         if row.subject_disabled {
             return Err(invalid("the subject is disabled"));
         }
+        // A record-bound token works only while its thing is live.
+        if row.record.is_some() && row.record_state.as_deref() != Some("active") {
+            return Err(invalid("the record of the token is not live"));
+        }
         if matches!(kind, TokenKind::Personal | TokenKind::Agent) {
             if row.person_disabled != Some(false) {
                 return Err(invalid("the person is disabled"));

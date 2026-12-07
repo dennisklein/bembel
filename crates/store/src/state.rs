@@ -134,7 +134,9 @@ pub async fn insert_thing(conn: &mut Conn, row: &ThingRow) -> Result<(), sqlx::E
     .map(|_| ())
 }
 
-/// Sets the state of a thing. Only `proposed` keeps the branch.
+/// Sets the state of a thing. Only `proposed` keeps the branch. A thing
+/// that ends (`retired`, `discarded`, `merged`) loses its record-bound
+/// tokens in the same transaction. See `design/access#node-tokens`.
 pub async fn set_thing_state(conn: &mut Conn, ulid: Uuid, state: &str) -> Result<(), sqlx::Error> {
     sqlx::query(
         "UPDATE thing SET state = $2, \
@@ -142,9 +144,24 @@ pub async fn set_thing_state(conn: &mut Conn, ulid: Uuid, state: &str) -> Result
     )
     .bind(ulid)
     .bind(state)
+    .execute(&mut *conn)
+    .await?;
+    if matches!(state, "retired" | "discarded" | "merged") {
+        revoke_record_tokens(conn, ulid).await?;
+    }
+    Ok(())
+}
+
+/// Revokes the record-bound tokens of a thing.
+pub async fn revoke_record_tokens(conn: &mut Conn, ulid: Uuid) -> Result<u64, sqlx::Error> {
+    sqlx::query(
+        "UPDATE token SET revoked_at = now() WHERE revoked_at IS NULL \
+         AND record = (SELECT id_text FROM thing WHERE ulid = $1)",
+    )
+    .bind(ulid)
     .execute(conn)
     .await
-    .map(|_| ())
+    .map(|done| done.rows_affected())
 }
 
 /// A row of `record`: the values of one thing on one branch. On a branch

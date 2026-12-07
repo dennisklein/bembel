@@ -16,6 +16,8 @@ pub struct TokenAuth {
     /// Space names. `None`: no limit.
     pub spaces: Option<Vec<String>>,
     pub record: Option<String>,
+    /// The state of the thing of `record`. `None`: no such thing.
+    pub record_state: Option<String>,
     pub expires_at: Timestamp,
     pub revoked_at: Option<Timestamp>,
     pub last_used_at: Option<Timestamp>,
@@ -35,7 +37,8 @@ pub async fn token_by_hash(conn: &mut Conn, hash: &[u8]) -> Result<Option<TokenA
            CASE WHEN t.spaces IS NULL THEN NULL ELSE COALESCE( \
              (SELECT array_agg(sp.name ORDER BY sp.name) FROM space sp WHERE sp.id = ANY (t.spaces)), \
              '{}') END AS spaces, \
-           t.record, t.expires_at, t.revoked_at, t.last_used_at, \
+           t.record, (SELECT th.state FROM thing th WHERE th.id_text = t.record) AS record_state, \
+           t.expires_at, t.revoked_at, t.last_used_at, \
            s.kind AS subject_kind, s.handle AS subject_handle, s.disabled AS subject_disabled, \
            s.acts_for, p.disabled AS person_disabled, p.last_login AS person_last_login \
          FROM token t JOIN subject s ON s.id = t.subject \

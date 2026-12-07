@@ -332,6 +332,108 @@ async fn service_tokens_rotate_and_enroll(pool: PgPool) {
     assert!(left <= 7.0 * 86_400.0 + 5.0, "{left}");
 }
 
+/// Adds a live thing `config/host` in a space and returns its id.
+async fn host(s: &bembel_server::AppState, space: (&str, i16), ulid: u128) -> String {
+    let ulid = bembel_core::id::Ulid::from_parts(9, ulid);
+    let id = s
+        .engine
+        .thing_id(
+            &space.0.parse().unwrap(),
+            &"config/host".parse().unwrap(),
+            ulid,
+        )
+        .unwrap();
+    let row = bembel_store::state::ThingRow {
+        ulid: id.uuid(),
+        id_text: id.to_string(),
+        home_space: space.1,
+        kind: "config/host".into(),
+        state: "active".into(),
+        branch: None,
+        merged_into: None,
+    };
+    let mut c = conn(s).await;
+    bembel_store::state::insert_thing(&mut c, &row)
+        .await
+        .unwrap();
+    id.to_string()
+}
+
+#[sqlx::test(migrator = "bembel_store::MIGRATOR")]
+async fn record_bound_tokens_follow_their_record(pool: PgPool) {
+    let w = world(pool).await;
+    let s = &w.state;
+    let mut c = conn(s).await;
+    let chef = service(&mut c, "chef", w.cfg).await;
+    db::grant(&mut c, chef, "viewer", Some(w.cfg)).await;
+    let alice = session(s, w.alice, Kind::Cli).await;
+    let web1 = host(s, ("cfg", w.cfg), 1).await;
+    let web2 = host(s, ("cfg", w.cfg), 2).await;
+    let switch = host(s, ("net", w.net), 3).await;
+    let create = |record: &str| {
+        json!({"kind": "service", "subject": chef.to_string(), "name": "node",
+               "scopes": ["read"], "spaces": ["cfg"], "record": record})
+    };
+
+    // The record of a node token is in the space of its service.
+    let reply = post(s, "/v1/tokens", &alice, create(&switch)).await;
+    assert_eq!(reply.code(), "validation.failed", "{:?}", reply.body);
+    assert_eq!(
+        reply.body["errors"][0]["pointer"], "/record",
+        "{:?}",
+        reply.body
+    );
+    // The token keeps the real id of the record, whatever space the call
+    // names.
+    let elsewhere = web1.replace("/cfg:", "/net:");
+    let reply = post(s, "/v1/tokens", &alice, create(&elsewhere)).await;
+    assert_eq!(reply.status, StatusCode::CREATED, "{:?}", reply.body);
+    assert_eq!(reply.body["record"], json!(web1), "{:?}", reply.body);
+    let node1 = Cred::Bearer(reply.body["token"].as_str().unwrap().to_owned());
+    let reply = post(s, "/v1/tokens", &alice, create(&web2)).await;
+    assert_eq!(reply.status, StatusCode::CREATED, "{:?}", reply.body);
+    let node2 = Cred::Bearer(reply.body["token"].as_str().unwrap().to_owned());
+    // A live node token authenticates; it calls only its node operations.
+    assert_eq!(get(s, "/v1/me", &node1).await.status, StatusCode::FORBIDDEN);
+    assert_eq!(get(s, "/v1/me", &node2).await.status, StatusCode::FORBIDDEN);
+    // The audit row names the space of the body.
+    let space: Option<i16> = sqlx::query_scalar(
+        "SELECT space FROM audit WHERE operation = 'tokens.create' AND outcome = 'ok' LIMIT 1",
+    )
+    .fetch_one(&mut *c)
+    .await
+    .unwrap();
+    assert_eq!(space, Some(w.cfg));
+
+    // The write that retires a host revokes its tokens.
+    let ulid = |id: &str| id.parse::<bembel_core::ThingId>().unwrap().uuid();
+    bembel_store::state::set_thing_state(&mut c, ulid(&web1), "retired")
+        .await
+        .unwrap();
+    let revoked: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM token WHERE record = $1 AND revoked_at IS NOT NULL",
+    )
+    .bind(&web1)
+    .fetch_one(&mut *c)
+    .await
+    .unwrap();
+    assert_eq!(revoked, 1);
+    assert_eq!(
+        get(s, "/v1/me", &node1).await.status,
+        StatusCode::UNAUTHORIZED
+    );
+    // A token of a record that is not live does not authenticate.
+    sqlx::query("UPDATE thing SET state = 'retired' WHERE ulid = $1")
+        .bind(ulid(&web2))
+        .execute(&mut *c)
+        .await
+        .unwrap();
+    assert_eq!(
+        get(s, "/v1/me", &node2).await.status,
+        StatusCode::UNAUTHORIZED
+    );
+}
+
 #[sqlx::test(migrator = "bembel_store::MIGRATOR")]
 async fn agents_get_403_on_each_dagger_entry(pool: PgPool) {
     let w = world(pool).await;

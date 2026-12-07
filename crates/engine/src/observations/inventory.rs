@@ -814,7 +814,8 @@ impl Engine {
     }
 
     /// `inventory.chef-node`: the node data of one host. A record-bound
-    /// token reads only its own record.
+    /// token reads only its own record, in the space of the record, with
+    /// the read grants of its service.
     pub async fn inventory_chef_node(
         &self,
         actor: &Actor,
@@ -832,16 +833,13 @@ impl Engine {
         let not_found = || Problem::not_found(format!("no node {name}"));
         let thing = self.thing_by_key(conn, "fqdn", name).await?;
         let mut rx = self.read_cx(conn, actor, Some(space), params).await?;
-        let view = match &actor.record {
-            Some(own) => {
-                if thing.as_ref().is_none_or(|t| t.ulid != own.uuid()) {
-                    return Err(Problem::denied(Permission::SpaceRead)
-                        .detail("a record-bound token reads only its own record"));
-                }
-                self.view_trusted(conn, &mut rx, space).await?
-            }
-            None => self.call_view(conn, &mut rx, space).await?,
-        };
+        if let Some(own) = &actor.record
+            && (own.space != *space || thing.as_ref().is_none_or(|t| t.ulid != own.uuid()))
+        {
+            return Err(Problem::denied(Permission::SpaceRead)
+                .detail("a record-bound token reads only its own record"));
+        }
+        let view = self.call_view(conn, &mut rx, space).await?;
         let thing = thing.ok_or_else(not_found)?;
         let hosts = self.read_records(conn, &rx, &view, &[thing.ulid]).await?;
         if hosts.is_empty() {

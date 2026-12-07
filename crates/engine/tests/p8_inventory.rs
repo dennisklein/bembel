@@ -401,11 +401,12 @@ async fn the_chef_node_matches_the_example(pool: PgPool) {
         .unwrap();
     assert!(plain.bembel.get("secret_refs").is_none());
 
-    // A node token reads its own record, without a grant in the space.
+    // A node token reads its own record with the read grants of its
+    // service.
     let hidden = s
         .engine
         .clone()
-        .with_access(Arc::new(HideSpaces(vec!["cfg", "phy"])));
+        .with_access(Arc::new(HideSpaces(vec!["phy"])));
     let token = Actor {
         record: Some(host.clone()),
         ..s.actor.clone()
@@ -446,16 +447,37 @@ async fn the_chef_node_matches_the_example(pool: PgPool) {
         .await
         .unwrap_err();
     assert!(problem.is(Code::PermissionDenied));
+    // A record of another space with the same ULID is not the own record.
+    let elsewhere = Actor {
+        record: Some(ThingId {
+            space: name("phy"),
+            ..host.clone()
+        }),
+        ..s.actor.clone()
+    };
     let problem = hidden
         .inventory_chef_node(
-            &s.actor,
+            &elsewhere,
             &cfg,
             "cn-017.example.org",
             &ChefNodeQuery::default(),
         )
         .await
         .unwrap_err();
-    assert!(problem.is(Code::NotFound));
+    assert!(problem.is(Code::PermissionDenied));
+
+    // Without a read grant in the space, the own record is not found.
+    let blind = s
+        .engine
+        .clone()
+        .with_access(Arc::new(HideSpaces(vec!["cfg", "phy"])));
+    for actor in [&token, &s.actor] {
+        let problem = blind
+            .inventory_chef_node(actor, &cfg, "cn-017.example.org", &ChefNodeQuery::default())
+            .await
+            .unwrap_err();
+        assert!(problem.is(Code::NotFound), "{problem}");
+    }
 }
 
 #[sqlx::test(migrator = "bembel_store::MIGRATOR")]
