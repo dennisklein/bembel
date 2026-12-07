@@ -265,3 +265,91 @@ async fn a_cursor_in_a_restore_gap_is_gone(pool: PgPool) {
         .unwrap();
     assert!(ahead.items.is_empty());
 }
+
+/// A box with a pin. `sensitive` marks the pin.
+fn pinbox(sensitive: bool) -> serde_json::Value {
+    json!({"word": "kind", "name": "lab/pinbox", "description": "A box with a pin.",
+           "fields": {"name": {"type": "string"},
+                      "pin": {"type": "string", "sensitive": sensitive}}})
+}
+
+/// The values that the `record.created` events of a list set, in order.
+fn created(items: &[bembel_core::event::CloudEvent], path: &str) -> Vec<serde_json::Value> {
+    items
+        .iter()
+        .filter(|e| e.etype == "bembel.record.created")
+        .map(|e| e.data["set"][path].clone())
+        .collect()
+}
+
+/// An agent reads the events of a branch with the stricter words of main
+/// and the branch: a field that one of them marks `sensitive` or
+/// `secret-ref` gives `[redacted]`.
+#[sqlx::test(migrator = "bembel_store::MIGRATOR")]
+async fn agents_read_branch_events_with_the_stricter_words(pool: PgPool) {
+    let w = world(pool).await;
+    let yaml = "word: kind\nname: lab/pinbox\ndescription: A box with a pin.\nfields:\n  \
+                name: {type: string}\n  pin: {type: string, sensitive: false}\n";
+    w.seed_words(&lab(), &[yaml]).await;
+    let agent = w.agent(&w.person).await;
+    let pin = |name: &str, pin: &str| {
+        json!([{"op": "record.create", "kind": "lab/pinbox",
+                "set": {"lab/pinbox.name": name, "lab/pinbox.pin": pin}}])
+    };
+    // Only the branch `marked` makes the pin sensitive. Main hides the
+    // token of a device.
+    let marked = w.branch(&w.lab, &w.person).await;
+    w.lab_ok(
+        &marked,
+        json!([{"op": "word.put", "declaration": pinbox(true)}]),
+    )
+    .await;
+    w.lab_ok(&marked, pin("a", "4711")).await;
+    w.lab_ok(
+        &marked,
+        json!([{"op": "record.create", "kind": "lab/device",
+                "set": {"lab/device.name": "d", "lab/device.token": "vault://kv/d"}}]),
+    )
+    .await;
+    let plain = w.branch(&w.lab, &w.person).await;
+    w.lab_ok(&plain, pin("b", "1234")).await;
+
+    let feed = |actor, branch: &BranchSel| {
+        let BranchSel::Id(id) = branch else {
+            panic!("a branch")
+        };
+        let query = query(json!({"branch": id.to_string()}));
+        let engine = w.engine.clone();
+        async move {
+            engine
+                .events_list(actor, &lab(), &query)
+                .await
+                .unwrap()
+                .items
+        }
+    };
+    let shown = feed(&agent, &marked).await;
+    assert_eq!(created(&shown, "lab/pinbox.pin")[0], "[redacted]");
+    assert_eq!(created(&shown, "lab/pinbox.name")[0], "a");
+    assert_eq!(created(&shown, "lab/device.token")[1], "[redacted]");
+    let real = feed(&w.person, &marked).await;
+    assert_eq!(created(&real, "lab/pinbox.pin")[0], "4711");
+    assert_eq!(created(&real, "lab/device.token")[1], "vault://kv/d");
+    // The other branch keeps the words of main.
+    let other = feed(&agent, &plain).await;
+    assert_eq!(created(&other, "lab/pinbox.pin")[0], "1234");
+    // The feed of all branches applies the words of each branch.
+    let all = w
+        .engine
+        .events_list(&agent, &lab(), &query(json!({})))
+        .await
+        .unwrap()
+        .items;
+    assert_eq!(
+        created(&all, "lab/pinbox.pin")
+            .into_iter()
+            .filter(|p| p.is_string())
+            .collect::<Vec<_>>(),
+        ["[redacted]", "1234"]
+    );
+}

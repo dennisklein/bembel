@@ -1,6 +1,8 @@
 //! `events.list`: the event log of a space after a cursor.
 //! See `design/contract#events`.
 
+use std::collections::{BTreeSet, HashMap};
+
 use bembel_core::access::{Origin, SubjectId, SubjectKind};
 use bembel_core::dto::commands::{EventList, EventsQuery};
 use bembel_core::event::{Event, EventType};
@@ -9,15 +11,75 @@ use bembel_core::page::PageParams;
 use bembel_core::problem::{Code, Problem};
 use bembel_core::value::REDACTED;
 use bembel_core::{Actor, Permission, Result, SpaceName, Timestamp};
-use bembel_store::DbResultExt;
+use bembel_store::{Conn, DbResultExt};
 use serde_json::Value;
 use sqlx::FromRow;
 use uuid::Uuid;
 
-use super::redact;
+use super::redact_by;
 use crate::branches;
 use crate::engine::Engine;
 use crate::wordset::WordSet;
+
+/// The words that redact the events of a space for an agent: the words of
+/// main, and the words of each branch with word changes of its own. An
+/// event of a branch takes the stricter of both, as a read of the branch
+/// does. See `design/access#agents-that-act-for-a-person`.
+pub(crate) struct EventWords {
+    words: WordSet,
+    /// The words of the branches with word changes, by branch.
+    branches: HashMap<Uuid, WordSet>,
+}
+
+impl EventWords {
+    /// The words of main, and of each branch of `branches` with word
+    /// changes of its own.
+    pub(crate) async fn load(
+        conn: &mut Conn,
+        space: &SpaceName,
+        id: i16,
+        branches: impl IntoIterator<Item = Uuid>,
+    ) -> Result<Self> {
+        let main = bembel_store::state::main_branch(conn, id).await.db()?.id;
+        let words = WordSet::load(conn, space, id, main, main).await?;
+        let wanted: Vec<Uuid> = branches
+            .into_iter()
+            .filter(|b| *b != main)
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .collect();
+        let own: Vec<Uuid> = if wanted.is_empty() {
+            Vec::new()
+        } else {
+            sqlx::query_scalar(
+                "SELECT DISTINCT branch FROM word WHERE space = $1 AND branch = ANY($2)",
+            )
+            .bind(id)
+            .bind(&wanted)
+            .fetch_all(&mut *conn)
+            .await
+            .db()?
+        };
+        let mut branches = HashMap::new();
+        for branch in own {
+            branches.insert(branch, WordSet::load(conn, space, id, branch, main).await?);
+        }
+        Ok(Self { words, branches })
+    }
+
+    /// Replaces the `sensitive` and `secret-ref` values in the payload of
+    /// an event of `branch`, and its `forecast_hash`: the hash of a
+    /// forecast lets an agent test guesses of redacted values.
+    pub(crate) fn redact(&self, branch: Uuid, data: &mut Value) {
+        match self.branches.get(&branch) {
+            Some(own) => redact_by(data, &[&self.words, own]),
+            None => redact_by(data, &[&self.words]),
+        }
+        if let Some(hash) = data.get_mut("forecast_hash") {
+            *hash = Value::String(REDACTED.into());
+        }
+    }
+}
 
 /// One event with the data of its branch, thing and actor.
 #[derive(Debug, FromRow)]
@@ -181,10 +243,8 @@ impl Engine {
         .await
         .db()?;
         let words = if actor.is_agent() {
-            let main = bembel_store::state::main_branch(&mut conn, row.id)
-                .await
-                .db()?;
-            Some(WordSet::load(&mut conn, space, row.id, main.id, main.id).await?)
+            let branches = lines.iter().map(|l| l.branch);
+            Some(EventWords::load(&mut conn, space, row.id, branches).await?)
         } else {
             None
         };
@@ -193,14 +253,10 @@ impl Engine {
         let items = lines
             .into_iter()
             .map(|line| {
+                let branch = line.branch;
                 let mut cloud = to_event(space, line)?.to_cloud_event(instance, url);
                 if let Some(words) = &words {
-                    redact(&mut cloud.data, words);
-                    // The hash of a forecast lets an agent test guesses of
-                    // redacted values.
-                    if let Some(hash) = cloud.data.get_mut("forecast_hash") {
-                        *hash = Value::String(REDACTED.into());
-                    }
+                    words.redact(branch, &mut cloud.data);
                 }
                 Ok(cloud)
             })

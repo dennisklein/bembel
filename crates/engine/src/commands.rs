@@ -347,22 +347,28 @@ fn cloud_events(cx: &WriteCx<'_>) -> Vec<CloudEvent> {
 /// Replaces the values of `sensitive` and `secret-ref` fields in a payload:
 /// each member whose name is a field path of such a field.
 pub(crate) fn redact(value: &mut Value, words: &WordSet) {
+    redact_by(value, &[words]);
+}
+
+/// [`redact`] with the stricter of some word sets: a field that one of
+/// them marks `sensitive` or `secret-ref` gives `[redacted]`.
+pub(crate) fn redact_by(value: &mut Value, words: &[&WordSet]) {
     match value {
         Value::Object(map) => {
             for (key, member) in map.iter_mut() {
-                let hidden = key
-                    .parse::<FieldPath>()
-                    .ok()
-                    .and_then(|path| WordLookup::field(words, &path))
-                    .is_some_and(FieldDef::is_redacted_for_agents);
+                let hidden = key.parse::<FieldPath>().ok().is_some_and(|path| {
+                    words.iter().any(|w| {
+                        WordLookup::field(*w, &path).is_some_and(FieldDef::is_redacted_for_agents)
+                    })
+                });
                 if hidden {
                     *member = Value::String(REDACTED.into());
                 } else {
-                    redact(member, words);
+                    redact_by(member, words);
                 }
             }
         }
-        Value::Array(items) => items.iter_mut().for_each(|item| redact(item, words)),
+        Value::Array(items) => items.iter_mut().for_each(|item| redact_by(item, words)),
         _ => {}
     }
 }
