@@ -1,6 +1,8 @@
 //! The generated parts of the reference pages. The CLI page comes from the
-//! command tree, the defaults of `bembel.yaml` from the config struct and
-//! the Helm values from the chart. Each test compares a page with the code.
+//! command tree, the operation rows of the API page from the registry, the
+//! defaults of `bembel.yaml` from the config struct, the metrics table from
+//! the metrics of the server and the Helm values from the chart. Each test
+//! compares a page with the code.
 //! With `BEMBEL_DOCS_WRITE=1` the tests write the pages instead
 //! (`mise run docs:gen`).
 
@@ -11,7 +13,8 @@ use std::time::Duration;
 use clap::{Arg, ArgAction, Command};
 use serde_json::{Map, Value};
 
-use bembel_contract::Registry;
+use bembel_contract::openapi::input::{Input, Location};
+use bembel_contract::{Client, Idempotency, Registry};
 use bembel_core::{Code, Config, Problem};
 
 use crate::cmd::Failure;
@@ -488,6 +491,152 @@ fn same_default(cell: &str, value: &Value) -> bool {
     }
 }
 
+/// The metrics table: each metric of the server with type, labels and
+/// meaning.
+fn metrics_table() -> String {
+    let mut out = String::from("| Metric | Type | Labels | Meaning |\n|---|---|---|---|\n");
+    for about in bembel_server::metrics::about() {
+        let labels: Vec<String> = about.labels.iter().map(|l| format!("`{l}`")).collect();
+        let _ = writeln!(
+            out,
+            "| `{}` | {} | {} | {} |",
+            about.name,
+            about.kind,
+            labels.join(", "),
+            escape(&sentence(about.help), true)
+        );
+    }
+    out
+}
+
+// ---------------------------------------------------------------------------
+// API
+
+/// The header of each operation table of the API page.
+const OPS_HEADER: &str = "| Operation | Method and path | Input | Output | Access | Key |";
+
+/// The `Key` word of an idempotency rule.
+fn key_word(rule: Idempotency) -> &'static str {
+    match rule {
+        Idempotency::Required => "required",
+        Idempotency::Optional => "optional",
+        Idempotency::None => "none",
+    }
+}
+
+/// The API page with the registry columns of each operation row written
+/// from the registry: the name with `†` for an entry that is closed to
+/// agents, the method and path, and the key rule. The input, output and
+/// access cells stay as written; a key cell keeps a note after `;`. A row
+/// without a registry entry must say `(Later)`, or its section must have
+/// the aside `:::note[Later]`. The faults are the rows
+/// that disagree with the registry in a way that only a person can fix.
+fn api_page(page: &str, registry: &Registry) -> (String, Vec<String>) {
+    let mut faults = Vec::new();
+    let mut seen: Vec<&str> = Vec::new();
+    let mut out = String::new();
+    let mut in_table = false;
+    // A section with the aside `:::note[Later]` holds only later rows.
+    let mut later = false;
+    for line in page.lines() {
+        if line.starts_with("## ") {
+            later = false;
+        } else if line.starts_with(":::note[Later]") {
+            later = true;
+        }
+        if line == OPS_HEADER {
+            in_table = true;
+        } else if !line.starts_with('|') {
+            in_table = false;
+        }
+        let row = in_table && line.starts_with("| `");
+        let Some(row) = row.then(|| api_row(line, later, registry, &mut seen, &mut faults)) else {
+            out.push_str(line);
+            out.push('\n');
+            continue;
+        };
+        out.push_str(&row);
+        out.push('\n');
+    }
+    for op in registry.for_client(Client::Rest) {
+        if !seen.contains(&op.name) {
+            faults.push(format!("{}: no row on the page", op.name));
+        }
+    }
+    (out, faults)
+}
+
+/// One operation row of the API page, written again from the registry.
+fn api_row<'r>(
+    line: &str,
+    later_section: bool,
+    registry: &'r Registry,
+    seen: &mut Vec<&'r str>,
+    faults: &mut Vec<String>,
+) -> String {
+    let cells: Vec<&str> = line
+        .trim_start_matches("| ")
+        .trim_end_matches(" |")
+        .split(" | ")
+        .collect();
+    let name = cells[0].split('`').nth(1).unwrap_or_default();
+    let later = later_section || cells[0].contains("(Later)");
+    let Some(op) = registry.for_client(Client::Rest).find(|op| op.name == name) else {
+        if !later {
+            faults.push(format!("{name}: no registry entry and no (Later) mark"));
+        }
+        return line.to_owned();
+    };
+    if later {
+        faults.push(format!("{name}: in the registry, but marked (Later)"));
+    }
+    if cells.len() != 6 {
+        faults.push(format!("{name}: the row has {} cells, not 6", cells.len()));
+        return line.to_owned();
+    }
+    if seen.contains(&op.name) {
+        faults.push(format!("{name}: more than one row"));
+    }
+    seen.push(op.name);
+    let (input, access) = (cells[2], cells[4]);
+    if access.contains("session only") != op.session_only() {
+        faults.push(format!(
+            "{name}: the access cell must say `session only` exactly when the entry takes only sessions"
+        ));
+    }
+    for field in Input::of(op).fields {
+        if field.location != Location::Query {
+            continue;
+        }
+        let shown = match field.name.as_str() {
+            "page_size" | "page_token" => {
+                input.contains("page") || input.contains(&format!("`{}`", field.name))
+            }
+            other => input.contains(&format!("`{other}`")),
+        };
+        if !shown {
+            faults.push(format!(
+                "{name}: the input cell lacks the query parameter `{}`",
+                field.name
+            ));
+        }
+    }
+    let dagger = if op.agents { "" } else { " †" };
+    let note = cells[5].split_once(';').map(|(_, n)| n).unwrap_or_default();
+    let key = match note {
+        "" => key_word(op.idempotency).to_owned(),
+        note => format!("{};{note}", key_word(op.idempotency)),
+    };
+    format!(
+        "| `{name}`{dagger} | `{} /v1{}` | {} | {} | {} | {key} |",
+        op.method.as_str(),
+        op.route,
+        cells[2],
+        cells[3],
+        cells[4]
+    )
+}
+
 // ---------------------------------------------------------------------------
 // Helm values
 
@@ -671,10 +820,48 @@ mod tests {
     }
 
     #[test]
+    fn the_api_page_follows_the_registry() {
+        let path = reference("api.md");
+        let page = std::fs::read_to_string(&path).expect("api.md");
+        let (page, faults) = api_page(&page, &Registry::standard());
+        assert!(faults.is_empty(), "api.md:\n{}", faults.join("\n"));
+        check(&path, &page);
+    }
+
+    #[test]
+    fn api_rows_follow_their_entries() {
+        let registry = Registry::standard();
+        let page = format!(
+            "{OPS_HEADER}\n|---|---|---|---|---|---|\n\
+             | `records.get` † | `GET /v1/x` | `context` | Record | `space.read` | required; a note |\n\
+             | `records.fly` | `GET /v1/fly` | — | — | `space.read` | none |\n\
+             | `records.walk` (Later) | `GET /v1/walk` | — | — | `space.read` | none |\n\
+             \n## Later\n\n:::note[Later]\nLater.\n:::\n\n{OPS_HEADER}\n|---|---|---|---|---|---|\n\
+             | `records.run` | `GET /v1/run` | — | — | `space.read` | none |\n"
+        );
+        let (out, faults) = api_page(&page, &registry);
+        let row = out.lines().nth(2).expect("row");
+        assert!(
+            row.starts_with("| `records.get` | `GET /v1/spaces/{space}/records/{thing}` |"),
+            "{row}"
+        );
+        assert!(row.ends_with("| none; a note |"), "{row}");
+        assert!(out.contains("| `records.walk` (Later) |"));
+        let has = |text: &str| faults.iter().any(|f| f.contains(text));
+        assert!(has("records.fly: no registry entry"), "{faults:?}");
+        assert!(has(
+            "records.get: the input cell lacks the query parameter `as_of`"
+        ));
+        assert!(has("records.query: no row on the page"));
+        assert!(!has("records.walk") && !has("records.run"));
+    }
+
+    #[test]
     fn the_config_page_follows_the_config_struct() {
         let path = reference("config.md");
         let page = std::fs::read_to_string(&path).expect("config.md");
         let page = splice(&page, "defaults", &config_defaults());
+        let page = splice(&page, "metrics", &metrics_table());
         let mut keys = Vec::new();
         flatten(
             &serde_json::to_value(Config::default()).expect("JSON"),

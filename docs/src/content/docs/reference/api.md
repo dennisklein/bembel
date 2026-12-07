@@ -5,6 +5,8 @@ sidebar:
   order: 1
 ---
 
+<!-- The operation names, methods, paths and keys come from the registry. Run `mise run docs:gen` after a change. -->
+
 This page lists each operation of the contract. The server serves the full OpenAPI 3.1 document at `/v1/openapi.json`. The [contract](/bembel/design/contract/) gives the rules, and the [CLI](/bembel/reference/cli/) calls the operations from a shell.
 
 | Mark | Meaning |

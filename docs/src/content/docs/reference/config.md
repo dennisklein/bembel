@@ -187,21 +187,28 @@ Durations use the form `50ms`, `15s`, `5m`, `30d`. A key that ends in `_file` na
 
 The server serves Prometheus metrics on `metrics_listen` at `/metrics`. Alerts: see [operations](/bembel/design/operations/#observability).
 
+<!-- generated: metrics -->
+| Metric | Type | Labels | Meaning |
+|---|---|---|---|
+| `bembel_http_requests_total` | counter | `route`, `method`, `code` | Calls of the contract. |
+| `bembel_http_request_duration_seconds` | histogram | `route` | The duration of the calls of the contract. |
+| `bembel_commands_total` | counter | `space`, `op`, `result` | Commands, one for each command of a batch. `result`: `ok`, `dry_run`, `failed` (an answer with a 4xx status) or `error`. |
+| `bembel_joins_total` | counter | `space`, `result` | Joins. `result`: `ok`, `failed` (an answer with a 4xx status) or `error`. |
+| `bembel_join_duration_seconds` | histogram | `space` | The duration of the joins. |
+| `bembel_rule_evaluations_total` | counter | `result` | Evaluations of a rule for one record. `result`: `pass`, `finding`, `error` or `cost` (over the cost limit). |
+| `bembel_open_branches` | gauge | `space` | Branches in the state `open`, `review` or `approved`. |
+| `bembel_active_holds` | gauge | `space` | Active holds. |
+| `bembel_observations_total` | counter | `space`, `source`, `result` | Observed values. `result`: `accepted` or `rejected`. |
+| `bembel_export_builds_total` | counter | `target`, `result` | Export builds. `result`: `built`, `failed`, `unchanged` or `error`. |
+| `bembel_export_last_pull_timestamp_seconds` | gauge | `target` | The time of the last pull of an export target. |
+| `bembel_db_pool_connections` | gauge | `state` | Connections of the database pool. `state`: `active` or `idle`. |
+| `bembel_dependency_up` | gauge | `dependency` | 1 when the last check of a dependency passed, else 0. `dependency`: `database` or `oidc`. |
+<!-- end: metrics -->
+
+These metrics come after the first release:
+
 | Metric | Type | Labels |
 |---|---|---|
-| `bembel_http_requests_total` | counter | `route`, `method`, `code` |
-| `bembel_http_request_duration_seconds` | histogram | `route` |
-| `bembel_commands_total` | counter | `space`, `op`, `result` |
-| `bembel_joins_total` | counter | `space`, `result` |
-| `bembel_join_duration_seconds` | histogram | `space` |
-| `bembel_rule_evaluations_total` | counter | `result` (`pass`, `finding`, `error`, `cost`) |
-| `bembel_open_branches` | gauge | `space` |
-| `bembel_active_holds` | gauge | `space` |
-| `bembel_observations_total` | counter | `space`, `source`, `result` |
-| `bembel_export_builds_total` | counter | `target`, `result` |
-| `bembel_export_last_pull_timestamp_seconds` | gauge | `target` |
-| `bembel_db_pool_connections` | gauge | `state` |
-| `bembel_dependency_up` | gauge | `dependency` |
 | `bembel_webhook_deliveries_total` (Later) | counter | `result` |
 | `bembel_adapter_lag_seconds` (Later) | gauge | `adapter` |
 | `bembel_chat_tokens_total` (Later) | counter | `kind` |

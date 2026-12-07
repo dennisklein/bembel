@@ -69,7 +69,7 @@ dir = "{{config_root}}/docs"
 run = "npm ci && npm run build"
 
 [tasks."docs:gen"]
-description = "Write the generated parts of the reference pages (CLI, configuration, Helm values) from the code"
+description = "Write the generated parts of the reference pages (CLI, API, configuration, metrics, Helm values) from the code"
 run = "BEMBEL_DOCS_WRITE=1 cargo test -p bembel --bin bembel docs::"
 
 [tasks."docs:dev"]
