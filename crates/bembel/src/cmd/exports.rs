@@ -67,8 +67,25 @@ pub struct Counts {
     pub deleted: usize,
 }
 
+/// Fails unless `dir` is below `base` after the links resolve.
+fn inside(base: &Path, dir: &Path) -> Result<(), String> {
+    let real = std::fs::canonicalize(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    if real.starts_with(base) {
+        Ok(())
+    } else {
+        Err(format!(
+            "{} leads outside {}",
+            dir.display(),
+            base.display()
+        ))
+    }
+}
+
 /// Writes the files of a bundle into a work tree. The target owns all
 /// files under `root`: a file there that the bundle does not hold goes.
+///
+/// A symbolic link in the root or below it stops the sync before it
+/// writes or deletes a file, so the sync never reaches outside the root.
 pub fn sync_files(into: &Path, root: &str, files: &Files) -> Result<Counts, String> {
     if !root.ends_with('/') || !verify::is_safe_path(root.trim_end_matches('/')) {
         return Err(format!("the root {root} is not a relative directory"));
@@ -78,9 +95,27 @@ pub fn sync_files(into: &Path, root: &str, files: &Files) -> Result<Counts, Stri
             "the bundle holds {outside} outside the root {root}"
         ));
     }
-    let base = into.join(root);
+    let mut base = into.to_path_buf();
+    for part in root.trim_end_matches('/').split('/') {
+        base.push(part);
+        match std::fs::symlink_metadata(&base) {
+            Ok(meta) if meta.file_type().is_symlink() => {
+                return Err(format!(
+                    "{} is a symbolic link; the sync writes nothing through it",
+                    base.display()
+                ));
+            }
+            Ok(meta) if !meta.is_dir() => {
+                return Err(format!("{} is not a directory", base.display()));
+            }
+            Ok(_) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(format!("{}: {e}", base.display())),
+        }
+    }
     let old: Files = if base.is_dir() {
-        read_tree(&base)?
+        read_tree(&base)
+            .map_err(|e| format!("{e}; the sync writes nothing through it"))?
             .into_iter()
             .map(|(path, data)| (format!("{root}{path}"), data))
             .collect()
@@ -88,16 +123,26 @@ pub fn sync_files(into: &Path, root: &str, files: &Files) -> Result<Counts, Stri
         Files::new()
     };
     let mut counts = Counts::default();
+    if files.is_empty() && old.is_empty() {
+        return Ok(counts);
+    }
+    std::fs::create_dir_all(&base).map_err(|e| format!("{}: {e}", base.display()))?;
+    let real_base = std::fs::canonicalize(&base).map_err(|e| format!("{}: {e}", base.display()))?;
     for (path, data) in files {
         match old.get(path) {
             Some(before) if before == data => continue,
             Some(_) => counts.changed += 1,
             None => counts.added += 1,
         }
-        write_atomic(&into.join(path), data)?;
+        let full = into.join(path);
+        let parent = full.parent().unwrap_or(&base);
+        std::fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
+        inside(&real_base, parent)?;
+        write_atomic(&full, data)?;
     }
     for path in old.keys().filter(|p| !files.contains_key(*p)) {
         let full = into.join(path);
+        inside(&real_base, full.parent().unwrap_or(&base))?;
         std::fs::remove_file(&full).map_err(|e| format!("{}: {e}", full.display()))?;
         counts.deleted += 1;
         // Empty directories below the root go too.
@@ -279,6 +324,64 @@ mod tests {
         let outside = files(&[("other/x.yaml", "x")]);
         assert!(sync_files(dir.path(), "facts/hosts/", &outside).is_err());
         assert!(sync_files(dir.path(), "../", &second).is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_in_the_work_tree_stops_the_sync_before_a_change() {
+        use std::os::unix::fs::symlink;
+        let dir = tempfile::tempdir().unwrap();
+        let tree = dir.path().join("tree");
+        let outside = dir.path().join("outside");
+        std::fs::create_dir_all(tree.join("facts/hosts")).unwrap();
+        std::fs::create_dir_all(&outside).unwrap();
+        std::fs::write(outside.join("victim.txt"), "kept").unwrap();
+        std::fs::write(tree.join("facts/hosts/a.example.org.yaml"), "a: 1\n").unwrap();
+        let bundle = files(&[
+            ("facts/hosts/a.example.org.yaml", "a: 2\n"),
+            ("facts/hosts/evil/planted.yaml", "x"),
+        ]);
+        let unchanged = |tree: &Path| {
+            assert_eq!(
+                std::fs::read_to_string(outside.join("victim.txt")).unwrap(),
+                "kept"
+            );
+            assert!(!outside.join("planted.yaml").exists());
+            assert_eq!(
+                std::fs::read_to_string(tree.join("facts/hosts/a.example.org.yaml")).unwrap(),
+                "a: 1\n"
+            );
+        };
+
+        // A link to a directory below the root.
+        symlink(&outside, tree.join("facts/hosts/evil")).unwrap();
+        let error = sync_files(&tree, "facts/hosts/", &bundle).unwrap_err();
+        assert!(error.contains("evil is a symbolic link"), "{error}");
+        unchanged(&tree);
+
+        // A link to a file below the root, or at a temporary path.
+        std::fs::remove_file(tree.join("facts/hosts/evil")).unwrap();
+        symlink(
+            outside.join("victim.txt"),
+            tree.join("facts/hosts/.a.example.org.yaml.tmp"),
+        )
+        .unwrap();
+        let error = sync_files(&tree, "facts/hosts/", &bundle).unwrap_err();
+        assert!(error.contains("is a symbolic link"), "{error}");
+        unchanged(&tree);
+        std::fs::remove_file(tree.join("facts/hosts/.a.example.org.yaml.tmp")).unwrap();
+
+        // A link as a part of the root.
+        let linked = dir.path().join("linked");
+        std::fs::create_dir_all(&linked).unwrap();
+        symlink(tree.join("facts"), linked.join("facts")).unwrap();
+        let error = sync_files(&linked, "facts/hosts/", &bundle).unwrap_err();
+        assert!(error.contains("facts is a symbolic link"), "{error}");
+        unchanged(&tree);
+
+        // Without links the same bundle syncs.
+        let counts = sync_files(&tree, "facts/hosts/", &bundle).unwrap();
+        assert_eq!((counts.added, counts.changed, counts.deleted), (1, 1, 0));
     }
 
     #[test]

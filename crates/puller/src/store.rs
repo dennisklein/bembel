@@ -60,13 +60,23 @@ fn io(what: &Path, e: std::io::Error) -> String {
     format!("{}: {e}", what.display())
 }
 
-/// Writes a file through a temporary file, `fsync` and `rename`.
+/// Writes a file through a temporary file, `fsync` and `rename`. A link
+/// at the path or at the temporary path is replaced, never followed.
 pub fn write_atomic(path: &Path, data: &[u8]) -> Result<(), String> {
     let parent = path.parent().unwrap_or(Path::new("."));
     fs::create_dir_all(parent).map_err(|e| io(parent, e))?;
     let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("file");
     let temp = parent.join(format!(".{name}.tmp"));
-    let mut file = File::create(&temp).map_err(|e| io(&temp, e))?;
+    match fs::remove_file(&temp) {
+        Ok(()) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => return Err(io(&temp, e)),
+    }
+    let mut file = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&temp)
+        .map_err(|e| io(&temp, e))?;
     file.write_all(data).map_err(|e| io(&temp, e))?;
     file.sync_all().map_err(|e| io(&temp, e))?;
     fs::rename(&temp, path).map_err(|e| io(path, e))?;
@@ -79,12 +89,18 @@ fn sync_dir(dir: &Path) -> Result<(), String> {
         .map_err(|e| io(dir, e))
 }
 
-/// The regular files under a directory, by relative path.
+/// The regular files under a directory, by relative path. A symbolic
+/// link below the directory fails: the walk never leaves the directory.
 pub fn read_tree(root: &Path) -> Result<Files, String> {
     fn walk(root: &Path, dir: &Path, out: &mut Files) -> Result<(), String> {
         for entry in fs::read_dir(dir).map_err(|e| io(dir, e))? {
-            let path = entry.map_err(|e| io(dir, e))?.path();
-            if path.is_dir() {
+            let entry = entry.map_err(|e| io(dir, e))?;
+            let path = entry.path();
+            let kind = entry.file_type().map_err(|e| io(&path, e))?;
+            if kind.is_symlink() {
+                return Err(format!("{} is a symbolic link", path.display()));
+            }
+            if kind.is_dir() {
                 walk(root, &path, out)?;
             } else {
                 let relative = path
@@ -257,5 +273,42 @@ impl Store {
             }
         }
         out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn write_atomic_replaces_links_and_never_follows_them() {
+        let dir = tempfile::tempdir().unwrap();
+        let victim = dir.path().join("victim.txt");
+        fs::write(&victim, "kept").unwrap();
+        let tree = dir.path().join("tree");
+        fs::create_dir(&tree).unwrap();
+        std::os::unix::fs::symlink(&victim, tree.join(".a.yaml.tmp")).unwrap();
+        std::os::unix::fs::symlink(&victim, tree.join("b.yaml")).unwrap();
+
+        write_atomic(&tree.join("a.yaml"), b"a").unwrap();
+        write_atomic(&tree.join("b.yaml"), b"b").unwrap();
+        assert_eq!(fs::read_to_string(&victim).unwrap(), "kept");
+        assert_eq!(fs::read_to_string(tree.join("a.yaml")).unwrap(), "a");
+        assert!(!tree.join("b.yaml").is_symlink());
+        assert_eq!(fs::read_to_string(tree.join("b.yaml")).unwrap(), "b");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn read_tree_refuses_a_link() {
+        let dir = tempfile::tempdir().unwrap();
+        let tree = dir.path().join("tree");
+        fs::create_dir_all(tree.join("sub")).unwrap();
+        fs::write(tree.join("sub/a.yaml"), "a").unwrap();
+        assert_eq!(read_tree(&tree).unwrap().len(), 1);
+        std::os::unix::fs::symlink(dir.path(), tree.join("sub/out")).unwrap();
+        let error = read_tree(&tree).unwrap_err();
+        assert!(error.ends_with("sub/out is a symbolic link"), "{error}");
     }
 }

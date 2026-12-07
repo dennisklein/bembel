@@ -75,6 +75,8 @@ Bembel-Change-Set: cs_01JF5B2X…
 
 With no new build the command prints `cluster-facts: no new build` and writes nothing. It keeps its state in `.bembel-export-cluster-facts.json` in the work tree; commit this file too, or set `--state`.
 
+The sync never follows a symbolic link. When the root, or a path below it, is a link, the command fails before it writes or deletes a file. Remove the link from the repository.
+
 ## 4. Commit and open the merge request
 
 ```sh
