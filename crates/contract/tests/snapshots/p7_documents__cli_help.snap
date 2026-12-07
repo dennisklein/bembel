@@ -874,6 +874,7 @@ Commands:
   create          Open a branch in a space.
   list            List the branches of a space.
   get             Get a branch.
+  get-by-id       Get a branch by its id, in the space that holds it.
   diff            List the changed records and words of a branch.
   evidence-add    Add a file or a link to a branch.
   evidence-list   List the evidence of a branch.
@@ -971,6 +972,37 @@ Options:
   -h, --help             Print help
 
 Operation branches.get: GET /v1/spaces/{space}/branches/{branch}
+
+$ bembel branches get-by-id --help
+Get a branch by its id, in the space that holds it.
+
+A branch in a space that the actor cannot read gives `404`, as an unknown id does.
+
+Usage: bembel branches get-by-id [OPTIONS] --branch <BRANCH>
+
+Options:
+      --branch <BRANCH>
+          The branch in the path.
+
+  -o, --output <FORM>
+          The output form. Default: table on a terminal, else json.
+          
+          [possible values: table, json, yaml]
+
+      --url <URL>
+          The base URL of the server, for example https://bembel.example.org.
+          
+          [env: BEMBEL_URL]
+
+      --token <TOKEN>
+          A bmb_* token.
+          
+          [env: BEMBEL_TOKEN]
+
+  -h, --help
+          Print help (see a summary with '-h')
+
+Operation branches.get-by-id: GET /v1/branches/{branch}
 
 $ bembel branches diff --help
 List the changed records and words of a branch.

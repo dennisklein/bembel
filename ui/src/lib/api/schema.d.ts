@@ -410,6 +410,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/branches/{branch}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a branch by its id, in the space that holds it.
+         * @description A branch in a space that the actor cannot read gives `404`, as an unknown id does.
+         */
+        get: operations["branches.get-by-id"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/spaces/{space}/branches/{branch}/diff": {
         parameters: {
             query?: never;
@@ -1657,6 +1677,10 @@ export interface components {
             visibility?: components["schemas"]["Visibility"] | null;
             /** @description The change set that the branch joins. */
             change_set?: string | null;
+        };
+        /** @description The path of `branches.get-by-id`: a branch id without its space. */
+        BranchIdPath: {
+            branch: string;
         };
         /** @description The path of an operation of one branch. `main` names the main branch. */
         BranchPath: {
@@ -5269,6 +5293,29 @@ export interface operations {
                 /** @description The name of the space. */
                 space: string;
                 /** @description `main`, or a branch id. */
+                branch: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Branch"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    "branches.get-by-id": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
                 branch: string;
             };
             cookie?: never;

@@ -789,6 +789,24 @@ Operation `branches.get`: `GET /v1/spaces/{space}/branches/{branch}`.
 
 [Common flags](#common-flags): `--output`, `--url`, `--token`.
 
+### bembel branches get-by-id
+
+Get a branch by its id, in the space that holds it.
+
+A branch in a space that the actor cannot read gives `404`, as an unknown id does.
+
+```text
+bembel branches get-by-id [OPTIONS] --branch <BRANCH>
+```
+
+Operation `branches.get-by-id`: `GET /v1/branches/{branch}`.
+
+| Flag | Meaning |
+|---|---|
+| `--branch <BRANCH>` | The branch in the path. Required. |
+
+[Common flags](#common-flags): `--output`, `--url`, `--token`.
+
 ### bembel branches diff
 
 List the changed records and words of a branch.

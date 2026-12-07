@@ -2,7 +2,8 @@
 
 use bembel_core::Result;
 use bembel_core::dto::branches::{
-    ApproveRequest, BranchCreate, BranchesQuery, EvidenceAdd, JoinRequest, Reason, ReviewRequest,
+    ApproveRequest, BranchCreate, BranchIdPath, BranchesQuery, EvidenceAdd, JoinRequest, Reason,
+    ReviewRequest,
 };
 use bembel_core::dto::commands::{BranchPath, SpacePath};
 use bembel_core::page::PageParams;
@@ -14,6 +15,7 @@ pub fn routes() -> Vec<Route> {
         route("branches.create", create),
         route("branches.list", list),
         route("branches.get", get),
+        route("branches.get-by-id", get_by_id),
         route("branches.diff", diff),
         route("branches.evidence-add", evidence_add),
         route("branches.evidence-list", evidence_list),
@@ -51,6 +53,16 @@ async fn get(call: Call) -> Result<Answer> {
         .state
         .engine
         .branch_get(&call.actor, &path.space, &path.branch)
+        .await?;
+    Answer::json(&branch)
+}
+
+async fn get_by_id(call: Call) -> Result<Answer> {
+    let path: BranchIdPath = call.path()?;
+    let branch = call
+        .state
+        .engine
+        .branch_get_by_id(&call.actor, &path.branch)
         .await?;
     Answer::json(&branch)
 }

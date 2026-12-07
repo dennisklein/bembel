@@ -10,7 +10,7 @@
 use async_trait::async_trait;
 use bembel_contract::ops::access::RECORD_BOUND;
 use bembel_contract::{Access, From, Operation};
-use bembel_core::id::{GrantId, TokenId};
+use bembel_core::id::{BranchId, GrantId, TokenId};
 use bembel_core::{
     Actor, Code, Permission, Problem, Result, SpaceName, SubjectKind, ThingId, Ulid,
 };
@@ -130,7 +130,15 @@ impl<'a> Check<'a> {
             match access {
                 Access::Space(permission, from) => {
                     let space = self.space_of(from).await?;
-                    self.need(space.as_ref(), *permission).await
+                    let result = self.need(space.as_ref(), *permission).await;
+                    match (result, from) {
+                        // The space of a stored object stays hidden: the
+                        // answer is the one of an unknown object.
+                        (Err(problem), From::Object(object)) if problem.status == 404 => {
+                            Err(Problem::not_found(format!("no {object}")))
+                        }
+                        (result, _) => result,
+                    }
                 }
                 Access::EachSpace(permission, pointer) => {
                     for space in self.body_spaces(pointer)? {
@@ -268,6 +276,18 @@ impl<'a> Check<'a> {
                      WHERE t.ulid = $1",
                 )
                 .bind(uuid)
+                .fetch_optional(conn)
+                .await
+                .db()?;
+                Some(row.ok_or_else(gone)?)
+            }
+            "branch" => {
+                let id: BranchId = param("branch")?.parse().map_err(|_| gone())?;
+                let conn = self.conn().await?;
+                let row: Option<String> = sqlx::query_scalar(
+                    "SELECT s.name FROM branch b JOIN space s ON s.id = b.space WHERE b.id = $1",
+                )
+                .bind(id.uuid())
                 .fetch_optional(conn)
                 .await
                 .db()?;

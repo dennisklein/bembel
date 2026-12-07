@@ -578,6 +578,82 @@ async fn unreadable_space_gives_404(pool: PgPool) {
 }
 
 #[sqlx::test(migrator = "bembel_store::MIGRATOR")]
+async fn a_branch_by_id_hides_an_unreadable_space(pool: PgPool) {
+    let w = world(pool).await;
+    let s = &w.state;
+    let mut c = conn(s).await;
+    db::grant(&mut c, w.bob, "viewer", Some(w.net)).await;
+    let alice = session(s, w.alice, Kind::Cli).await;
+    let bob = session(s, w.bob, Kind::Cli).await;
+    let reply = post(
+        s,
+        "/v1/spaces/cfg/branches",
+        &alice,
+        json!({"name": "dns/fix-1"}),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::CREATED, "{:?}", reply.body);
+    let id = reply.body["id"].as_str().unwrap().to_owned();
+    let path = format!("/v1/branches/{id}");
+
+    // alice reads cfg: the answer names the space of the branch.
+    let reply = get(s, &path, &alice).await;
+    assert_eq!(reply.status, StatusCode::OK, "{:?}", reply.body);
+    assert_eq!(
+        (reply.body["id"].as_str(), reply.body["space"].as_str()),
+        (Some(id.as_str()), Some("cfg"))
+    );
+    assert_eq!(reply.body["name"], "dns/fix-1");
+
+    // bob cannot read cfg: the same 404 as an unknown id, with no space name.
+    let hidden = get(s, &path, &bob).await;
+    assert_eq!(
+        (hidden.status, hidden.code()),
+        (StatusCode::NOT_FOUND, "not-found")
+    );
+    assert!(
+        !hidden.body.to_string().contains("cfg"),
+        "{:?}",
+        hidden.body
+    );
+    let unknown = get(s, &format!("/v1/branches/br_{ULID}"), &bob).await;
+    assert_eq!(unknown.status, StatusCode::NOT_FOUND);
+    assert_eq!(hidden.body["detail"], unknown.body["detail"]);
+    assert_eq!(
+        get(s, "/v1/branches/nope", &alice).await.status,
+        StatusCode::NOT_FOUND
+    );
+
+    // bob reads net: a branch there answers.
+    let reply = post(
+        s,
+        "/v1/spaces/net/branches",
+        &alice,
+        json!({"name": "vlan"}),
+    )
+    .await;
+    let net = reply.body["id"].as_str().unwrap().to_owned();
+    let reply = get(s, &format!("/v1/branches/{net}"), &bob).await;
+    assert_eq!(reply.status, StatusCode::OK, "{:?}", reply.body);
+    assert_eq!(reply.body["space"], "net");
+
+    // A private branch stays hidden from another reader of the space.
+    let reply = post(
+        s,
+        "/v1/spaces/net/branches",
+        &alice,
+        json!({"name": "draft", "visibility": "private"}),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::CREATED, "{:?}", reply.body);
+    let private = reply.body["id"].as_str().unwrap().to_owned();
+    let reply = get(s, &format!("/v1/branches/{private}"), &bob).await;
+    assert_eq!(reply.status, StatusCode::NOT_FOUND, "{:?}", reply.body);
+    let reply = get(s, &format!("/v1/branches/{private}"), &alice).await;
+    assert_eq!(reply.status, StatusCode::OK, "{:?}", reply.body);
+}
+
+#[sqlx::test(migrator = "bembel_store::MIGRATOR")]
 async fn audit_rows_for_allowed_and_refused_calls(pool: PgPool) {
     let w = world(pool).await;
     let s = &w.state;

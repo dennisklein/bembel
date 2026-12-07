@@ -2347,6 +2347,71 @@ expression: document
         ]
       }
     },
+    "/branches/{branch}": {
+      "get": {
+        "operationId": "branches.get-by-id",
+        "tags": [
+          "branches"
+        ],
+        "summary": "Get a branch by its id, in the space that holds it.",
+        "description": "A branch in a space that the actor cannot read gives `404`, as an unknown id does.",
+        "parameters": [
+          {
+            "name": "branch",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^br_[0-9A-HJKMNP-TV-Z]{26}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Branch"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "x-bembel-access": {
+          "permission": "space.read",
+          "space": {
+            "object": "branch"
+          }
+        },
+        "x-bembel-agents": true,
+        "x-bembel-auth": [
+          "session",
+          "personal",
+          "service",
+          "agent",
+          "jwt"
+        ],
+        "x-bembel-idempotency": "none",
+        "x-bembel-timeout": 30,
+        "x-bembel-clients": [
+          "rest",
+          "cli",
+          "ui"
+        ]
+      }
+    },
     "/spaces/{space}/branches/{branch}/diff": {
       "get": {
         "operationId": "branches.diff",
@@ -8779,6 +8844,19 @@ expression: document
           "name"
         ],
         "description": "The body of `branches.create`."
+      },
+      "BranchIdPath": {
+        "type": "object",
+        "properties": {
+          "branch": {
+            "type": "string",
+            "pattern": "^br_[0-9A-HJKMNP-TV-Z]{26}$"
+          }
+        },
+        "required": [
+          "branch"
+        ],
+        "description": "The path of `branches.get-by-id`: a branch id without its space."
       },
       "BranchPath": {
         "type": "object",

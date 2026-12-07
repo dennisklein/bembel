@@ -4,7 +4,8 @@
 use bembel_core::Permission;
 use bembel_core::branch::{Approval, Branch, DiffItem, Evidence, Forecast, JoinResult};
 use bembel_core::dto::branches::{
-    ApproveRequest, BranchCreate, BranchesQuery, EvidenceAdd, JoinRequest, Reason, ReviewRequest,
+    ApproveRequest, BranchCreate, BranchIdPath, BranchesQuery, EvidenceAdd, JoinRequest, Reason,
+    ReviewRequest,
 };
 use bembel_core::dto::commands::{BranchPath, SpacePath};
 use bembel_core::page::{Page, PageParams};
@@ -88,6 +89,19 @@ pub fn operations() -> Vec<Operation> {
                 Method::Get,
                 "/spaces/{space}/branches/{branch}",
                 Access::Space(Permission::SpaceRead, From::Path),
+                Response::Json(200, schema_of::<Branch>),
+            )
+        },
+        Operation {
+            path: Some(schema_of::<BranchIdPath>),
+            summary: "Get a branch by its id, in the space that holds it.",
+            description: "A branch in a space that the actor cannot read gives `404`, as an \
+                          unknown id does.",
+            ..Operation::new(
+                "branches.get-by-id",
+                Method::Get,
+                "/branches/{branch}",
+                Access::Space(Permission::SpaceRead, From::Object("branch")),
                 Response::Json(200, schema_of::<Branch>),
             )
         },

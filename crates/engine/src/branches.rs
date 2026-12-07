@@ -569,6 +569,29 @@ impl Engine {
         full.answer()
     }
 
+    /// `branches.get-by-id`: a branch by its id, in the space that holds
+    /// it. A branch in a space that the actor cannot read is `404`, as an
+    /// unknown id is, so that the answer does not tell that it exists.
+    pub async fn branch_get_by_id(&self, actor: &Actor, id: &BranchId) -> Result<Branch> {
+        let gone = || Problem::not_found(format!("no branch {id}"));
+        let mut conn = self.pool.acquire().await.db()?;
+        let space: Option<String> = sqlx::query_scalar(
+            "SELECT s.name FROM branch b JOIN space s ON s.id = b.space WHERE b.id = $1",
+        )
+        .bind(id.uuid())
+        .fetch_optional(&mut *conn)
+        .await
+        .db()?;
+        let space: SpaceName = space.ok_or_else(gone)?.parse().map_err(Problem::internal)?;
+        if !self.can_read(&mut conn, actor, &space).await? {
+            return Err(gone());
+        }
+        let (_, full) = self
+            .read_branch(&mut conn, actor, &space, &BranchSel::Id(*id))
+            .await?;
+        full.answer()
+    }
+
     /// `branches.diff`: the changed records, then the changed words, each
     /// with `base`, `ours` and `theirs`. An agent gets `[redacted]` for
     /// `sensitive` and `secret-ref` values.

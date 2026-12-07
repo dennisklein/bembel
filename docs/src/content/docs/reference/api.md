@@ -71,6 +71,7 @@ Word changes are commands: `word.put`, `word.deprecate`, `word.retire`, `word.pu
 | `branches.create` | `POST /v1/spaces/{space}/branches` | `name`, `visibility`, `change_set` | Branch | `branch.write` | required |
 | `branches.list` | `GET /v1/spaces/{space}/branches` | `state`, `author` (only `me`), page | Page of branches | `space.read` | none |
 | `branches.get` | `GET /v1/spaces/{space}/branches/{branch}` | — | Branch | `space.read` | none |
+| `branches.get-by-id` | `GET /v1/branches/{branch}` | — | Branch with its `space`. A branch in a space that the caller cannot read is `404`, as an unknown id is. | `space.read` in the space of the branch | none |
 | `branches.diff` | `GET /v1/spaces/{space}/branches/{branch}/diff` | page | Changed records and words with `base`, `ours`, `theirs` | `space.read` | none |
 | `branches.evidence-add` | `POST /v1/spaces/{space}/branches/{branch}/evidence` | `title`, `media`, `body` | Evidence | `branch.write` | required |
 | `branches.evidence-list` | `GET /v1/spaces/{space}/branches/{branch}/evidence` | page | List | `space.read` | none |

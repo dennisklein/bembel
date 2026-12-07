@@ -23,6 +23,12 @@ pub struct BranchCreate {
     pub change_set: Option<ChangeSetId>,
 }
 
+/// The path of `branches.get-by-id`: a branch id without its space.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct BranchIdPath {
+    pub branch: BranchId,
+}
+
 /// The only author filter of `branches.list`: the actor.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub enum AuthorFilter {
