@@ -38,7 +38,7 @@ Pure properties compare with the reference model. Database properties use a stat
 2. Equal inputs give an equal forecast hash in two processes.
 3. The state after `branches.join` equals the merged result of the forecast.
 4. Two branches with disjoint fields give the same main in either join order.
-5. A clean forecast never meets a unique or exclusion violation in the join transaction.
+5. A clean forecast never meets a unique or exclusion violation in the join transaction. The histories include branches that swap keys between records.
 6. (Later) `spaces.rebuild` gives equal state tables after any history.
 7. A read `as_of` t on main equals the state after the last commit at or before t.
 8. The space JSON Schema accepts a record exactly when the engine accepts it.

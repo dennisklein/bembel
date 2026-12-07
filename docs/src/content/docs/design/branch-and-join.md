@@ -107,6 +107,8 @@ A change set spans spaces: one id, one branch in each space that it touches. Eac
 
 - A record on one branch of the set may refer to a thing that another branch of the set proposes. The data step then gives the conflict `ref.proposed` until that branch joins. So the proposing branch joins first.
 - `change-sets.stop` closes all open branches of the set and releases its holds.
+- The stop takes the sequence locks of the spaces of the set, then a lock on the change set row. When the set has a branch or a hold in another space at that point, the stop starts again with that space.
+- `change-sets.add-space`, `branches.create` with `change_set` and `holds.create` read the change set row with a share lock. So they wait for a running stop and then see the set as stopped.
 
 ## Holds
 
@@ -159,11 +161,14 @@ The words step, the data step, the conflict rules and the hash are pure function
 | Same word, additive changes on both sides | Union: fields, list values (main order first), rules. |
 | Same word, both sides add a field with the same name and other definitions | Conflict `word.both-changed`. |
 | Breaking change on the branch | Refused at the command (`422 word.breaking`). Translations are Later; see [words](/bembel/design/words/#breaking-changes). |
+| Merged word that breaks the main word | Conflict `word.both-changed` at each breaking path. Main never takes a breaking change. |
 | Word retired in main, still used on the branch | Conflict `word.retired`. |
 
 ### Data step
 
 For each record in the overlay: `base` is the main value at first touch, `ours` is the branch value, `theirs` is the current main value.
+
+The retire of a word removes its values from each main record, also from the records that the branch does not change. The result holds these records as changed.
 
 | Condition per field | Result |
 |---|---|
@@ -180,13 +185,17 @@ For each record in the overlay: `base` is the main value at first touch, `ours` 
 | `record.changed-on-main` | The branch deleted a record that main changed. |
 | `key.taken` | A new record has a key or a unique value that main holds. |
 | `graph.end-full` | An edge of the branch meets an end that main has filled. |
-| `ref.retired` | A reference of the branch points to a thing that retired. |
-| `ref.proposed` | A merged record refers to a thing that another branch of the change set still proposes. |
+| `tree.cycle` | The merged parents give a cycle or a depth over 32. The join checks the tree on main after it writes the merged records. |
+| `ref.retired` | A reference of the branch points to a thing that retired. Or a facet of the branch belongs to a thing that is retired or discarded. |
+| `ref.proposed` | A merged record refers to a thing that another branch of the change set still proposes. Or the merged record is a facet of such a thing. |
+| `ref.unknown` | A reference of the merged record points to a thing that the registry does not hold, or to a thing of another kind. Or a facet belongs to a thing that the registry does not hold. |
 | `lifecycle.transition` | The merged state change is not an allowed transition. |
 | `word.both-changed`, `word.retired` | From the words step. |
 
 - `conflict.resolve` on the branch clears a conflict and changes only its field path. `base` at that path becomes the current main value; other paths keep their `base`. The next forecast does not report the conflict again.
 - `take: ours` keeps the branch value. `take: theirs` sets the branch value at that path to the current main value; `value` sets it to the given value.
+- The engine checks a given value like `record.update`: field, type, schema, reference target and tree rule.
+- For a word, the engine merges the result with the main word. A breaking change of the main word gives `422 word.breaking`.
 - The engine notifies the actor of the last main event on that field. That person may work in any space.
 
 ### Rules step
@@ -207,6 +216,7 @@ For each record in the overlay: `base` is the main value at first touch, `ours` 
 | `four-eyes` | A person with `join.approve` who is not the author, not the person the branch acts for, and not an actor of any command on the branch. |
 
 - The `four-eyes` policy applies always, whatever the space setting, when the forecast holds: the retire of a word that has values; more than `join.bulk_threshold` (default 50) retired or deleted records; later, a breaking change of a published word.
+- The join checks four eyes again, because main can get values of a word that the branch retires. When the approver took part in the branch, the join gives `409 join.stale`. The stored forecast then asks for four eyes.
 - Agents and services never approve and never join (`403 join.approver-kind`).
 - An approval binds to the forecast hash. It lists the accepted warnings as (`thing`, `rule`) pairs. Under the policy `owner`, `branches.join` by a valid approver approves and joins in one call.
 
@@ -218,12 +228,15 @@ For each record in the overlay: `base` is the main value at first touch, `ours` 
 2. Compare the read set of the approved forecast with the current `seq` values. Unchanged: use the stored result. Changed: run the forecast again; a hash other than the approved hash gives `409 join.stale` and sets the branch back to `review`.
 3. Apply the translations to main (Later).
 4. Convert the holds of the branch: delete or cut each hold span that the branch allocates.
-5. Write the merged records and words into main, with history. Write the pack rows with `on_main = true` and the rows of `thing_key` and `record_unique`. The database constraints check them.
+5. Write the merged records and words into main, with history, in two phases. First each main record that changes its values or leaves main removes its rows in `thing_key`, `record_unique`, `edge_end`, `pool_span` and the pack tables. Then each merged record writes these rows, and the database constraints check them.
 6. Set the proposed things to `active` and their keys to active.
 7. Append the events of the merged changes, then `branch.joined`. They are contiguous in the event log.
 8. Store each new word release. Increase `words_version` when words changed.
 9. Update the findings and tasks of main.
 10. Set the branch to `joined`. Write the audit row and the outbox rows. Commit.
+
+- A request hash other than the approved hash gives `422 validation.failed` with the member `approved_hash`. The approval stays.
+- With the two phases, a branch can move or swap keys, unique values, spans and edge ends between records. A span on main gets the size of the span of the holder on the branch.
 
 The transaction runs with `SET LOCAL statement_timeout` set to `join.timeout`. After the commit, the workers start what follows from the outbox: export builds; later webhooks and adapter actions.
 
@@ -233,6 +246,7 @@ The transaction runs with `SET LOCAL statement_timeout` set to `join.timeout`. A
 - A second `branches.join` on a joined branch returns the stored join result with `200`.
 - Commands and joins of one space serialise on its sequence lock. Their events are in commit order, gap-free.
 - Commands wait at most 5 s for the sequence lock, then get `409 space.busy` with `Retry-After`.
+- A transaction that meets a serialisation failure or a deadlock runs again, at most 3 times. Then the caller gets `409 space.busy` with `Retry-After`.
 - Joins of different spaces run in parallel. There is no lock across spaces. Only order gates (Later) order them.
 
 ## Limits
