@@ -70,6 +70,12 @@ fn config_check_offline() {
     ]);
     assert_eq!(output.status.code(), Some(2));
     assert!(text(&output.stderr).contains("instance"));
+
+    // The check reads the secret files.
+    std::fs::remove_file(dir.path().join("password")).expect("remove");
+    let output = bembel(&["config", "check", "--offline", "--config", &good]);
+    assert_eq!(output.status.code(), Some(2));
+    assert!(text(&output.stderr).contains("password"));
 }
 
 #[sqlx::test(migrations = false)]

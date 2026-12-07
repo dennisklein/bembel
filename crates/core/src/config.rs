@@ -434,6 +434,60 @@ impl Config {
         }
         Ok(())
     }
+
+    /// The secret files that the configuration uses, each with its key.
+    /// The export key is not in the list: only a build reads it.
+    pub fn secret_files(&self) -> Vec<(String, &str)> {
+        let mut files = vec![
+            ("db.user_file".to_owned(), self.db.user_file.as_str()),
+            (
+                "db.password_file".to_owned(),
+                self.db.password_file.as_str(),
+            ),
+        ];
+        if matches!(self.db.ssl_mode.as_str(), "verify-ca" | "verify-full") {
+            files.push((
+                "db.ssl_root_cert_file".to_owned(),
+                self.db.ssl_root_cert_file.as_str(),
+            ));
+        }
+        if !self.auth.issuer.is_empty() {
+            files.push((
+                "auth.client_secret_file".to_owned(),
+                self.auth.client_secret_file.as_str(),
+            ));
+            files.push((
+                "auth.session_key_file".to_owned(),
+                self.auth.session_key_file.as_str(),
+            ));
+        }
+        for (name, credential) in &self.credentials {
+            files.push((format!("credentials.{name}.file"), credential.file.as_str()));
+        }
+        if self.chat.enabled {
+            let chat = [
+                ("chat.api_key_file", self.chat.api_key_file.as_str()),
+                ("chat.ca_file", self.chat.ca_file.as_str()),
+            ];
+            files.extend(
+                chat.into_iter()
+                    .filter(|(_, path)| !path.is_empty())
+                    .map(|(key, path)| (key.to_owned(), path)),
+            );
+        }
+        files
+    }
+
+    /// Reads each secret file that the configuration uses. A missing or an
+    /// empty file is an error.
+    pub fn check_secret_files(&self) -> Result<(), ConfigError> {
+        for (key, path) in self.secret_files() {
+            if read_secret(path)?.is_empty() {
+                return Err(invalid(&key, format!("the file {path} is empty")));
+            }
+        }
+        Ok(())
+    }
 }
 
 /// The socket address of a `listen` key. `:8080` listens on all addresses.
@@ -463,6 +517,34 @@ mod tests {
             .iter()
             .map(|(k, v)| (k.to_string(), v.to_string()))
             .collect()
+    }
+
+    #[test]
+    fn the_secret_files_follow_the_keys_in_use() {
+        let keys = |yaml: &str| -> Vec<String> {
+            let config = Config::from_yaml(yaml, env(&[])).unwrap();
+            config.secret_files().into_iter().map(|(k, _)| k).collect()
+        };
+        assert_eq!(
+            keys("db: {ssl_mode: disable}"),
+            ["db.user_file", "db.password_file"]
+        );
+        assert_eq!(
+            keys(
+                "auth: {issuer: 'https://id.example.org/realms/main'}\n\
+                 credentials: {git: {file: /run/secrets/cred/git, allowed_hosts: [], spaces: []}}"
+            ),
+            [
+                "db.user_file",
+                "db.password_file",
+                "db.ssl_root_cert_file",
+                "auth.client_secret_file",
+                "auth.session_key_file",
+                "credentials.git.file",
+            ]
+        );
+        let config = Config::from_yaml("db: {ssl_mode: disable}", env(&[])).unwrap();
+        assert!(config.check_secret_files().is_err());
     }
 
     #[test]
