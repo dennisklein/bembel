@@ -20,5 +20,5 @@ mod window;
 pub use engine::{CelRules, NoRules, RuleEngine};
 pub use env::{CelError, CheckEnv, Checked, RelationCall, RuleLimits, Usage, WordLookup};
 pub use function::{FunctionDef, FunctionImpl};
-pub use snapshot::{FindValue, Relation, RuleContext, Snapshot};
+pub use snapshot::{FieldMeta, FindValue, Relation, RuleContext, Snapshot};
 pub use value::{EvalError, EvalInput, Value};

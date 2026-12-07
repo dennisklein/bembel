@@ -8,6 +8,8 @@ use bembel_core::id::{FieldPath, WordName};
 use bembel_core::time::parse_iso_duration;
 use chrono::TimeDelta;
 
+use crate::snapshot::Snapshot;
+
 /// The members of a record value. An alias with one of these names is
 /// hidden.
 pub(crate) const MEMBERS: &[&str] = &["id", "kind", "space", "state", "sketch", "estimates"];
@@ -68,9 +70,35 @@ pub(crate) struct Program {
     pub aliases: BTreeMap<String, WordName>,
     /// The fields of the words of all shapes.
     pub fields: HashMap<FieldPath, FieldInfo>,
+    /// True: an agent wrote the expression. The evaluation hides the
+    /// `sensitive` and `secret-ref` values of all records from it.
+    pub agent: bool,
 }
 
 impl Program {
+    /// True when the evaluation hides the values of a field: the program
+    /// is of an agent, and the field is redacted or no word describes it.
+    pub(crate) fn hides(&self, path: &FieldPath, snapshot: &Snapshot) -> bool {
+        if !self.agent {
+            return false;
+        }
+        let known = self.fields.get(path).map(|info| info.sensitive);
+        let described = snapshot.field(path).map(|meta| meta.redacted);
+        match (known, described) {
+            (None, None) => true,
+            (known, described) => known.unwrap_or(false) || described.unwrap_or(false),
+        }
+    }
+
+    /// The type of a field: from the words of the check, else from the
+    /// description of the snapshot.
+    pub(crate) fn field_type(&self, path: &FieldPath, snapshot: &Snapshot) -> Option<FieldType> {
+        self.fields
+            .get(path)
+            .map(|info| info.ty)
+            .or_else(|| snapshot.field(path).map(|meta| meta.ty))
+    }
+
     /// The shape of a record of a kind. `is_self`: fall back to the shape
     /// of `on`.
     pub(crate) fn shape_of(&self, kind: &WordName, is_self: bool) -> Option<&Shape> {

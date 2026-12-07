@@ -357,6 +357,41 @@ impl Fixture {
         self.rules.eval(&checked, &input)
     }
 
+    /// Checks and evaluates an expression as an agent or a person.
+    fn eval_as(
+        &self,
+        on: &str,
+        thing: u128,
+        usage: Usage,
+        agent: bool,
+        source: &str,
+    ) -> Result<Value, EvalError> {
+        let checked = self
+            .check_as(on, usage, agent, source)
+            .unwrap_or_else(|e| panic!("{source}: {e:?}"));
+        let this = self.snapshot.record(u(thing)).unwrap().clone();
+        let params = BTreeMap::new();
+        let input = EvalInput {
+            this: &this,
+            now: now(),
+            ctx: &self.ctx,
+            params: usage.has_params().then_some(&params),
+            snapshot: &self.snapshot,
+        };
+        self.rules.eval(&checked, &input)
+    }
+
+    /// Describes the fields of all words in the snapshot, as the loader
+    /// does.
+    fn describe(&mut self) {
+        for word in self.words.0.values() {
+            for (name, def) in word.declaration.fields().into_iter().flatten() {
+                let path = FieldPath::new(word.name.clone(), name).unwrap();
+                self.snapshot.describe(path, def);
+            }
+        }
+    }
+
     fn yes(&self, on: &str, thing: u128, source: &str) {
         assert_eq!(
             self.eval(on, thing, source),
@@ -1117,6 +1152,263 @@ fn the_check_lists_fields_and_relations() {
         Relation::Ref("phys/device.rack".parse().unwrap())
     );
     assert!(!checked.impacts_all);
+}
+
+// Agents, typed relation records and the bounds of one evaluation.
+
+#[test]
+fn an_agent_cannot_name_a_sensitive_field_of_a_relation_record() {
+    let fx = Fixture::new();
+    for (on, source) in [
+        (
+            DEVICE,
+            "ancestors(self).filter(a, a.kind == 'phys/rack').map(a, a.rack.notes)",
+        ),
+        (
+            DEVICE,
+            "ancestors(self).exists(a, a.rack.notes.startsWith('a n'))",
+        ),
+        (
+            "phys/pool",
+            "members(self).exists(m, m.device.secret != '')",
+        ),
+        (
+            DEVICE,
+            "groups(self).exists(g, has(g.pool.name)) && parent(self).rack.notes == ''",
+        ),
+    ] {
+        fx.refused_as(on, Usage::Filter, true, source, "sensitive");
+    }
+    // The aspect other/pool has no word `device` in its team: the check
+    // cannot see the fields, so an agent cannot read the alias.
+    fx.refused_as(
+        "other/pool",
+        Usage::Filter,
+        true,
+        "members(self).exists(m, m.device.name == 'd1')",
+        "an agent cannot read the alias device",
+    );
+    assert!(
+        fx.check_as(
+            "other/pool",
+            Usage::Filter,
+            false,
+            "members(self).exists(m, m.device.name == 'd1')"
+        )
+        .is_ok()
+    );
+    assert!(
+        fx.check_as(
+            DEVICE,
+            Usage::Filter,
+            true,
+            "ancestors(self).exists(a, a.rack.name == 'r1')"
+        )
+        .is_ok()
+    );
+}
+
+#[test]
+fn an_agent_never_sees_a_redacted_value() {
+    let mut fx = Fixture::new();
+    fx.describe();
+    let Ok(Value::Map(rack)) = fx.eval_as(DEVICE, D1, Usage::Column, true, "parent(self).rack")
+    else {
+        panic!("not a map");
+    };
+    assert!(
+        rack.contains_key("name") && !rack.contains_key("notes"),
+        "{rack:?}"
+    );
+    let Ok(Value::Map(rack)) =
+        fx.eval_as(DEVICE, D1, Usage::Column, true, "ancestors(self)[0].rack")
+    else {
+        panic!("not a map");
+    };
+    assert!(
+        rack.contains_key("name") && !rack.contains_key("notes"),
+        "{rack:?}"
+    );
+    assert_eq!(
+        fx.eval_as(RACK_KIND, RACK, Usage::Filter, true, "'notes' in self.rack"),
+        Ok(Value::Bool(false))
+    );
+    // A person reads the value.
+    assert_eq!(
+        fx.eval_as(
+            RACK_KIND,
+            RACK,
+            Usage::Filter,
+            false,
+            "'notes' in self.rack"
+        ),
+        Ok(Value::Bool(true))
+    );
+}
+
+#[test]
+fn relation_records_of_any_kind_have_typed_values() {
+    let mut fx = Fixture::new();
+    for (on, thing, source) in [
+        (
+            "phys/pool",
+            POOL,
+            "members(self).all(m, m.device.weight > 1.0)",
+        ),
+        (
+            "phys/pool",
+            POOL,
+            "members(self).all(m, m.device.installed < now)",
+        ),
+        (
+            DEVICE,
+            D1,
+            "ancestors(self).exists(a, a.kind == 'phys/rack' && quantity(a.rack.power, 'kW') > 1.0)",
+        ),
+    ] {
+        fx.yes(on, thing, source);
+    }
+    // The team of other/pool has no word `device`: the snapshot gives the
+    // values their type.
+    let source = "members(self).all(m, m.device.weight > 1.0 && m.device.installed < now)";
+    assert!(matches!(
+        fx.eval("other/pool", POOL, source),
+        Err(EvalError::Error(_))
+    ));
+    fx.describe();
+    fx.yes("other/pool", POOL, source);
+}
+
+#[test]
+fn plus_bounds_the_strings_and_lists_that_it_builds() {
+    let fx = Fixture::new();
+    let stage = format!("map(a, {})", vec!["a"; 30].join(" + "));
+    let strings = format!("size(['x'].{stage}.{stage}.{stage}.{stage}.{stage}[0]) > 0");
+    let started = std::time::Instant::now();
+    assert!(matches!(
+        fx.eval(RACK_KIND, RACK, &strings),
+        Err(EvalError::Error(message)) if message.contains("64 KiB")
+    ));
+    let lists = format!("size([[1]].{stage}.{stage}.{stage}[0]) > 0");
+    assert!(matches!(
+        fx.eval(RACK_KIND, RACK, &lists),
+        Err(EvalError::Error(message)) if message.contains("10000 items")
+    ));
+    assert!(started.elapsed() < Duration::from_secs(2));
+    // Small values work as before.
+    fx.yes(RACK_KIND, RACK, "self.rack.name + '-' + 'x' == 'r1-x'");
+    fx.yes(RACK_KIND, RACK, "[1] + [2] == [1, 2] && 1 + 2 == 3");
+    fx.yes(
+        RACK_KIND,
+        RACK,
+        "now + duration('1h') > now && duration('1h') + duration('1h') == duration('2h')",
+    );
+    fx.yes(
+        RACK_KIND,
+        RACK,
+        "['a', 'b'].map(x, x + '!') == ['a!', 'b!']",
+    );
+    assert!(matches!(
+        fx.eval(RACK_KIND, RACK, "9223372036854775807 + 1 > 0"),
+        Err(EvalError::Error(_))
+    ));
+}
+
+#[test]
+fn large_strings_charge_the_budget() {
+    let mut fx = Fixture::with(CelRules::new(
+        RuleLimits {
+            max_runtime_cost: 100,
+            ..RuleLimits::default()
+        },
+        Vec::new(),
+    ));
+    let mut rack = (**fx.snapshot.record(u(RACK)).unwrap()).clone();
+    rack.values.insert(
+        "phys/rack.notes".parse().unwrap(),
+        json!("x".repeat(20 * 1024)),
+    );
+    fx.snapshot.insert(Arc::new(rack));
+    for source in [
+        "size(self.rack.notes + self.rack.notes) > 0",
+        "size(upper(self.rack.notes)) > 0",
+        "size(join([self.rack.notes, self.rack.notes], '')) > 0",
+        "size(bytes(self.rack.notes)) > 0",
+    ] {
+        assert_eq!(
+            fx.eval(RACK_KIND, RACK, source),
+            Err(EvalError::CostExceeded),
+            "{source}"
+        );
+    }
+    fx.yes(
+        RACK_KIND,
+        RACK,
+        "string(1) == '1' && string(b'ab') == 'ab' && bytes('ab') == b'ab'",
+    );
+    // split() counts the parts before it builds them.
+    assert!(matches!(
+        fx.eval(RACK_KIND, RACK, "size(split(self.rack.notes, '')) > 0"),
+        Err(EvalError::Error(message)) if message.contains("more than 1000 items")
+    ));
+}
+
+#[test]
+fn window_rules_are_bounded() {
+    let fx = Fixture::new();
+    let window = |rule: &str, duration: &str| {
+        format!("inWindow(now, {{'rrule': '{rule}', 'start': '00:00', 'duration': '{duration}'}})")
+    };
+    // A rule that never matches ends.
+    let started = std::time::Instant::now();
+    assert_eq!(
+        fx.eval(
+            RACK_KIND,
+            RACK,
+            &window("FREQ=SECONDLY;BYMONTH=2;BYMONTHDAY=30", "PT1H")
+        ),
+        Ok(Value::Bool(false))
+    );
+    assert!(started.elapsed() < Duration::from_secs(5));
+    // A very long window and a very long period give an error, not a panic.
+    for (rule, duration, reason) in [
+        ("FREQ=DAILY", "P99999999D", "at most 366 days"),
+        ("FREQ=YEARLY;INTERVAL=2147483647", "PT1H", "too long"),
+        ("FREQ=DAILY;BYSECOND=1", "PT1H", "no BYSECOND"),
+        (
+            "FREQ=YEARLY;BYHOUR=0,1,2,3,4,5,6,7,8,9,10,11;BYMINUTE=0,5,10,15,20,25,30,35,40,45,50,55",
+            "PT1M",
+            "start times",
+        ),
+    ] {
+        assert!(
+            matches!(
+                fx.eval(RACK_KIND, RACK, &window(rule, duration)),
+                Err(EvalError::Error(message)) if message.contains(reason)
+            ),
+            "{rule} {duration}"
+        );
+    }
+}
+
+#[test]
+fn the_static_cost_counts_open_values_as_lists() {
+    let fx = Fixture::new();
+    fx.refused(
+        DEVICE,
+        "observed(self, 'device.hostname').value.all(a, observed(self, 'device.hostname').value.all(b, a == b))",
+        "static cost",
+    );
+    fx.refused(
+        RACK_KIND,
+        "self.rack.tags.all(a, self.rack.tags.all(b, a == b))",
+        "static cost",
+    );
+    let small = "params.min > 0 && [1, 2].all(a, [3, 4].all(b, a < b))";
+    assert!(
+        fx.check_as(RACK_KIND, Usage::Filter, false, small).is_ok(),
+        "{small}"
+    );
 }
 
 mod property {

@@ -15,6 +15,7 @@ use std::time::Instant;
 use bembel_core::id::{FieldPath, Ulid, WordRef};
 use bembel_core::record::{ObservedValue, Record};
 use bembel_core::units;
+use cel::common::ast::{CallExpr, EntryExpr, Expr, IdedExpr, operators};
 use cel::common::value::{CowVal, Val};
 use cel::context::VariableResolver;
 use cel::extractors::Arguments;
@@ -39,6 +40,75 @@ const CALL_COST: u64 = 10;
 pub(crate) const MAX_STRING: usize = 64 * 1024;
 /// A list result of `split` has at most this many items.
 const MAX_SPLIT: usize = 1000;
+/// A list that `+` builds has at most this many items.
+pub(crate) const MAX_LIST: usize = 10_000;
+/// A string or bytes value that the evaluation builds charges 1 unit for
+/// each this many bytes.
+const BYTES_PER_UNIT: usize = 64;
+/// A list that `+` builds charges 1 unit for each this many items.
+const ITEMS_PER_UNIT: usize = 8;
+/// The function that the check puts in place of each `+` of the source.
+/// It bounds and charges the strings and lists that `+` builds.
+pub(crate) const ADD: &str = "@add";
+/// The function that the check puts around the argument of `string()` and
+/// `bytes()`. It charges the budget for the copy of a string or bytes.
+const METER: &str = "@meter";
+
+/// Puts [`ADD`] in place of each `+` of the source, and [`METER`] around
+/// the argument of each `string()` and `bytes()`. The `+` of the macro
+/// steps stays: it appends to the accumulator `@result`, which the
+/// comprehension and the iteration limit bound.
+pub(crate) fn meter(expr: &mut IdedExpr) {
+    match &mut expr.expr {
+        Expr::Call(call) => {
+            let of_macro = matches!(
+                call.args.first().map(|a| &a.expr),
+                Some(Expr::Ident(name)) if name.starts_with('@')
+            );
+            if call.func_name == operators::ADD && call.target.is_none() && !of_macro {
+                call.func_name = ADD.to_owned();
+            }
+            let copies = matches!(call.func_name.as_str(), "string" | "bytes");
+            if copies && call.target.is_none() && call.args.len() == 1 {
+                let arg = std::mem::take(&mut call.args[0]);
+                call.args[0] = IdedExpr {
+                    id: arg.id,
+                    expr: Expr::Call(CallExpr {
+                        func_name: METER.to_owned(),
+                        target: None,
+                        args: vec![arg],
+                    }),
+                };
+            }
+            if let Some(target) = &mut call.target {
+                meter(target);
+            }
+            call.args.iter_mut().for_each(meter);
+        }
+        Expr::Comprehension(c) => {
+            for part in [
+                &mut c.iter_range,
+                &mut c.accu_init,
+                &mut c.loop_cond,
+                &mut c.loop_step,
+                &mut c.result,
+            ] {
+                meter(part);
+            }
+        }
+        Expr::List(list) => list.elements.iter_mut().for_each(meter),
+        Expr::Map(map) => {
+            for entry in &mut map.entries {
+                if let EntryExpr::MapEntry(entry) = &mut entry.expr {
+                    meter(&mut entry.key);
+                    meter(&mut entry.value);
+                }
+            }
+        }
+        Expr::Select(select) => meter(&mut select.operand),
+        Expr::Unspecified | Expr::Ident(_) | Expr::Literal(_) | Expr::Struct(_) => {}
+    }
+}
 
 enum Mail {
     Call { name: String, args: Arc<Vec<Cel>> },
@@ -75,15 +145,20 @@ fn bridge(ftx: &FunctionContext, Arguments(args): Arguments) -> Result<Cel, Exec
         args,
     });
     let answer = ftx.ptx.get_variable(CALL);
+    let name = match ftx.name {
+        ADD => "_+_",
+        METER => "string",
+        other => other,
+    };
     match answer {
         Some(value) => Cel::try_from(value.as_ref()),
         None => match take() {
             Some(Mail::Failed(Failure::Cost)) => Err(ExecutionError::Interrupted),
             Some(Mail::Failed(Failure::Error(message))) => {
-                Err(ExecutionError::function_error(ftx.name, message))
+                Err(ExecutionError::function_error(name, message))
             }
             _ => Err(ExecutionError::function_error(
-                ftx.name,
+                name,
                 "the function has no evaluation",
             )),
         },
@@ -131,7 +206,8 @@ impl Runtime {
         let names = Builtin::ALL
             .iter()
             .map(|b| b.name())
-            .chain(pack.iter().map(|f| f.name));
+            .chain(pack.iter().map(|f| f.name))
+            .chain([ADD, METER]);
         for name in names {
             ctx.add_function(name, bridge)
                 .map_err(|e| EvalError::Error(e.to_string()))?;
@@ -175,7 +251,7 @@ impl Runtime {
                 convert::map(
                     params
                         .iter()
-                        .map(|(k, v)| (k.clone(), convert::to_cel(v, program))),
+                        .map(|(k, v)| (k.clone(), convert::to_cel(v, program, input.snapshot))),
                 ),
             );
         }
@@ -283,7 +359,12 @@ impl<'a> State<'a> {
         cache
             .entry(thing)
             .or_insert_with(|| {
-                convert::record(record, self.program, thing == self.input.this.id.ulid)
+                convert::record(
+                    record,
+                    self.program,
+                    thing == self.input.this.id.ulid,
+                    self.input.snapshot,
+                )
             })
             .clone()
     }
@@ -367,7 +448,59 @@ impl<'a> State<'a> {
         records.first().map_or(Cel::Null, |r| self.record(r))
     }
 
+    /// `+` of the source: a string, bytes or list result has a maximum
+    /// size and charges the budget by its size.
+    fn add(&self, args: &[Cel]) -> Outcome<Cel> {
+        let [a, b] = args else {
+            return fail("+ takes 2 arguments");
+        };
+        let units = match (a, b) {
+            (Cel::String(x), Cel::String(y)) => {
+                let len = x.len() + y.len();
+                if len > MAX_STRING {
+                    return fail("a string has more than 64 KiB");
+                }
+                len / BYTES_PER_UNIT
+            }
+            (Cel::Bytes(x), Cel::Bytes(y)) => {
+                let len = x.len() + y.len();
+                if len > MAX_STRING {
+                    return fail("a bytes value has more than 64 KiB");
+                }
+                len / BYTES_PER_UNIT
+            }
+            (Cel::List(x), Cel::List(y)) => {
+                let len = x.len() + y.len();
+                if len > MAX_LIST {
+                    return fail(format!("a list has more than {MAX_LIST} items"));
+                }
+                len / ITEMS_PER_UNIT
+            }
+            _ => 0,
+        };
+        self.charge(units as u64)?;
+        (a.clone() + b.clone()).map_err(|e| Failure::Error(e.to_string()))
+    }
+
+    /// Charges the budget for a string that a function builds.
+    fn charge_bytes(&self, len: usize) -> Outcome<()> {
+        self.charge((len / BYTES_PER_UNIT) as u64)
+    }
+
     fn call(&self, name: &str, args: &[Cel]) -> Outcome<Cel> {
+        match (name, args) {
+            (ADD, _) => return self.add(args),
+            (METER, [value]) => {
+                let len = match value {
+                    Cel::String(text) => text.len(),
+                    Cel::Bytes(bytes) => bytes.len(),
+                    _ => 0,
+                };
+                self.charge_bytes(len)?;
+                return Ok(value.clone());
+            }
+            _ => {}
+        }
         self.charge(CALL_COST)?;
         if let Some(builtin) = Builtin::of(name) {
             if args.len() != builtin.args() {
@@ -386,7 +519,7 @@ impl<'a> State<'a> {
             .map_err(Failure::Error)?;
         let result = (function.call)(&values, snapshot).map_err(Failure::Error)?;
         self.charge(convert::record_count(&result))?;
-        Ok(convert::to_cel(&result, self.program))
+        Ok(convert::to_cel(&result, self.program, snapshot))
     }
 
     fn builtin(&self, builtin: Builtin, args: &[Cel]) -> Outcome<Cel> {
@@ -537,7 +670,10 @@ impl<'a> State<'a> {
             Builtin::Drift => {
                 let record = self.record_arg(builtin, &args[0])?;
                 let path = self.path(builtin, Some(record), self.text(name, &args[1])?)?;
-                let intended = record.values.get(&path);
+                let intended = record
+                    .values
+                    .get(&path)
+                    .filter(|_| !self.program.hides(&path, self.input.snapshot));
                 let observed = self.effective(record, &path);
                 Ok(Cel::Bool(match (intended, observed) {
                     (Some(intended), Some(observed)) => {
@@ -579,12 +715,33 @@ impl<'a> State<'a> {
                 }
             }
             Builtin::Sum => sum(&args[0]),
-            Builtin::Lower => Ok(convert::string(self.text(name, &args[0])?.to_lowercase())),
-            Builtin::Upper => Ok(convert::string(self.text(name, &args[0])?.to_uppercase())),
-            Builtin::Trim => Ok(convert::string(self.text(name, &args[0])?.trim())),
+            Builtin::Lower | Builtin::Upper | Builtin::Trim => {
+                let text = self.text(name, &args[0])?;
+                self.charge_bytes(text.len())?;
+                let changed = match builtin {
+                    Builtin::Lower => text.to_lowercase(),
+                    Builtin::Upper => text.to_uppercase(),
+                    _ => text.trim().to_owned(),
+                };
+                if changed.len() > MAX_STRING {
+                    return fail(format!("{name}() gives a string of more than 64 KiB"));
+                }
+                Ok(convert::string(changed))
+            }
             Builtin::Split => {
                 let text = self.text(name, &args[0])?;
                 let separator = self.text(name, &args[1])?;
+                // Count the parts before they take memory.
+                let count = if separator.is_empty() {
+                    text.chars().take(MAX_SPLIT + 1).count()
+                } else {
+                    text.matches(separator).take(MAX_SPLIT).count() + 1
+                };
+                if count > MAX_SPLIT {
+                    return fail(format!("split() gives more than {MAX_SPLIT} items"));
+                }
+                self.charge_bytes(text.len())?;
+                self.charge(count as u64)?;
                 let parts: Vec<Cel> = if separator.is_empty() {
                     text.chars()
                         .map(|c| convert::string(c.to_string()))
@@ -592,9 +749,6 @@ impl<'a> State<'a> {
                 } else {
                     text.split(separator).map(convert::string).collect()
                 };
-                if parts.len() > MAX_SPLIT {
-                    return fail(format!("split() gives more than {MAX_SPLIT} items"));
-                }
                 Ok(convert::list(parts))
             }
             Builtin::Join => {
@@ -606,11 +760,14 @@ impl<'a> State<'a> {
                     .iter()
                     .map(|item| self.text(name, item))
                     .collect::<Outcome<Vec<_>>>()?;
-                let joined = parts.join(separator);
-                if joined.len() > MAX_STRING {
+                // Measure the result before it takes memory.
+                let len = parts.iter().map(|p| p.len()).sum::<usize>()
+                    + separator.len() * parts.len().saturating_sub(1);
+                if len > MAX_STRING {
                     return fail("join() gives a string of more than 64 KiB");
                 }
-                Ok(convert::string(joined))
+                self.charge_bytes(len)?;
+                Ok(convert::string(parts.join(separator)))
             }
             Builtin::InWindow | Builtin::NextWindow => {
                 let Cel::Timestamp(time) = &args[0] else {
@@ -634,12 +791,16 @@ impl<'a> State<'a> {
     }
 
     fn field(&self, path: &FieldPath, json: &serde_json::Value) -> Cel {
-        convert::field_value(json, self.program.fields.get(path).map(|i| i.ty))
+        convert::field_value(json, self.program.field_type(path, self.input.snapshot))
     }
 
     /// The effective observed value of a field: the first fresh value of an
-    /// allowed source, in the priority order of the sources.
+    /// allowed source, in the priority order of the sources. An expression
+    /// of an agent sees none of a redacted field.
     fn effective(&self, record: &'a Record, path: &FieldPath) -> Option<&'a ObservedValue> {
+        if self.program.hides(path, self.input.snapshot) {
+            return None;
+        }
         let info = self.program.fields.get(path);
         record.observed.get(path)?.iter().find(|observed| {
             info.is_none_or(|info| {

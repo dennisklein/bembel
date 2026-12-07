@@ -13,6 +13,12 @@ use rrule::{RRule, RRuleSet, Unvalidated};
 
 /// The most occurrences that one call reads.
 const MAX_STEPS: usize = 10_000;
+/// The longest duration of a window.
+const MAX_DAYS: i64 = bembel_core::limits::WINDOW_DAYS;
+/// The most start times of a window rule in one day: the count of
+/// `BYHOUR` values times the count of `BYMINUTE` values. The rule crate
+/// builds all occurrences of one period at once; this bounds them.
+const MAX_TIMES_A_DAY: usize = 96;
 
 /// A parsed window.
 #[derive(Debug, Clone)]
@@ -54,6 +60,9 @@ impl Window {
         let duration = parse_iso_duration(get("duration")?)
             .filter(|d| *d > TimeDelta::zero())
             .ok_or("the duration of a window is a positive ISO 8601 duration")?;
+        if duration > TimeDelta::days(MAX_DAYS) {
+            return Err(format!("a window is at most {MAX_DAYS} days long"));
+        }
         let tz = match members.get("tz") {
             Some(name) => name
                 .parse::<chrono_tz::Tz>()
@@ -61,6 +70,7 @@ impl Window {
             None => chrono_tz::UTC,
         };
         let (mut freq, mut interval) = (None, 1u32);
+        let (mut hours, mut minutes) = (1usize, 1usize);
         for part in rule.split(';') {
             let (key, value) = part.split_once('=').unwrap_or((part, ""));
             match key.to_ascii_uppercase().as_str() {
@@ -83,13 +93,20 @@ impl Window {
                         .filter(|n| *n > 0)
                         .ok_or("INTERVAL is a positive integer")?;
                 }
-                "COUNT" | "DTSTART" => {
+                "COUNT" | "DTSTART" | "BYSECOND" => {
                     return Err(format!("a window rrule has no {key}"));
                 }
+                "BYHOUR" => hours = value.split(',').count(),
+                "BYMINUTE" => minutes = value.split(',').count(),
                 _ => {}
             }
         }
         let freq = freq.ok_or("a window rrule has a FREQ")?;
+        if hours.saturating_mul(minutes) > MAX_TIMES_A_DAY {
+            return Err(format!(
+                "a window rrule has at most {MAX_TIMES_A_DAY} start times in a day"
+            ));
+        }
         Ok(Self {
             rule,
             freq,
@@ -130,8 +147,9 @@ impl Window {
         }
     }
 
-    /// The longest period of the rule, to move the anchor back by.
-    fn period(&self) -> TimeDelta {
+    /// The longest period of the rule, to move the anchor back by. `None`:
+    /// the period is longer than a time can be.
+    fn period(&self) -> Option<TimeDelta> {
         let unit = match self.freq {
             Freq::Yearly => TimeDelta::days(366),
             Freq::Monthly => TimeDelta::days(31),
@@ -141,33 +159,37 @@ impl Window {
             Freq::Minutely => TimeDelta::minutes(1),
             Freq::Secondly => TimeDelta::seconds(1),
         };
-        unit * i32::try_from(self.interval).unwrap_or(i32::MAX)
+        unit.checked_mul(i32::try_from(self.interval).ok()?)
     }
 
     /// The occurrences from the anchor before `from` on.
     fn occurrences(&self, from: Timestamp) -> Result<impl Iterator<Item = Timestamp>, String> {
+        let too_long = || "the window is too long".to_owned();
         let back = self
-            .duration
-            .checked_add(&(self.period() * 2))
-            .ok_or("the window is too long")?;
-        let anchor = self.anchor(from - back);
+            .period()
+            .and_then(|period| period.checked_mul(2))
+            .and_then(|twice| self.duration.checked_add(&twice))
+            .ok_or_else(too_long)?;
+        let anchor = self.anchor(from.checked_sub_signed(back).ok_or_else(too_long)?);
         let local = self
             .tz
             .from_local_datetime(&anchor)
             .earliest()
             .or_else(|| {
-                self.tz
-                    .from_local_datetime(&(anchor + TimeDelta::hours(1)))
-                    .earliest()
+                let later = anchor.checked_add_signed(TimeDelta::hours(1))?;
+                self.tz.from_local_datetime(&later).earliest()
             })
             .ok_or("the start of the window does not exist in its time zone")?;
         let rule: RRule<Unvalidated> = self
             .rule
             .parse()
             .map_err(|e| format!("bad window rrule: {e}"))?;
+        // `limit` bounds the iterations of the rule crate between two
+        // occurrences, also for a rule that never matches.
         let set: RRuleSet = rule
             .build(local.with_timezone(&rrule::Tz::Tz(self.tz)))
-            .map_err(|e| format!("bad window rrule: {e}"))?;
+            .map_err(|e| format!("bad window rrule: {e}"))?
+            .limit();
         let occurrences = (&set).into_iter();
         Ok(occurrences.take(MAX_STEPS).map(|t| t.with_timezone(&Utc)))
     }
@@ -178,7 +200,10 @@ impl Window {
             if start > t {
                 return Ok(false);
             }
-            if t < start + self.duration {
+            if start
+                .checked_add_signed(self.duration)
+                .is_none_or(|end| t < end)
+            {
                 return Ok(true);
             }
         }

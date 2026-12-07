@@ -236,6 +236,20 @@ impl Info {
         self.cost = cost;
         self
     }
+
+    /// A value whose size the check does not know: a list, a map or an
+    /// open value has the size of a value list.
+    fn open(ty: Ty) -> Self {
+        let size = if matches!(ty, Ty::List(_) | Ty::Map(_) | Ty::Dyn) {
+            VALUE_LIST
+        } else {
+            1
+        };
+        Self {
+            size,
+            ..Self::of(ty)
+        }
+    }
 }
 
 /// The record argument of a function.
@@ -299,12 +313,15 @@ pub(crate) fn check(
             ),
         ));
     }
+    let mut expr = expr;
+    crate::eval::meter(&mut expr);
     let program = Program {
-        expr: expr.clone(),
+        expr,
         on: env.on.name.clone(),
         shapes: walker.shapes,
         aliases: walker.aliases,
         fields: walker.field_infos,
+        agent: env.agent,
     };
     Ok(Checked {
         source: source.to_owned(),
@@ -573,8 +590,11 @@ impl<'a, 'e> Walker<'a, 'e> {
         Ok(())
     }
 
-    /// The word of an alias of a record. `None`: the kind is not known and
-    /// `uses` has no such alias.
+    /// The word of an alias of a record. For a record whose kind the check
+    /// does not know: an alias of `uses`, else a kind or an aspect of the
+    /// team of `on` with that name. `None`: no word has the alias. An agent
+    /// cannot read such an alias, because the check cannot see if its
+    /// fields are sensitive.
     fn alias_word(
         &mut self,
         kind: Option<&WordRef>,
@@ -592,7 +612,32 @@ impl<'a, 'e> Walker<'a, 'e> {
                 None => Err(self.error(at, format!("the records of {kind} have no alias {alias}"))),
             };
         }
-        Ok(self.aliases.get(alias).cloned())
+        if let Some(word) = self.aliases.get(alias) {
+            return Ok(Some(word.clone()));
+        }
+        let team = &self.env.on.name.team;
+        if let Ok(name) = WordName::new(team, alias) {
+            let declaration = self
+                .words
+                .word(&WordRef::local(name.clone()))
+                .map(|w| &w.declaration);
+            if matches!(
+                declaration,
+                Some(Declaration::Kind(_) | Declaration::Aspect(_))
+            ) {
+                return Ok(Some(name));
+            }
+        }
+        if self.env.agent {
+            return Err(self.error(
+                at,
+                format!(
+                    "the kind of the record is not known and the team {team} has no word {alias}; \
+                     an agent cannot read the alias {alias}"
+                ),
+            ));
+        }
+        Ok(None)
     }
 
     /// The word of an alias in a string argument such as `'alias.field'`:
@@ -703,7 +748,7 @@ impl<'a, 'e> Walker<'a, 'e> {
                     .ok_or_else(|| self.error(at, format!("params has no member {name}")))?;
                 Ok(Info {
                     param: Some(name.to_owned()),
-                    ..Info::of(Ty::of_field(def))
+                    ..Info::open(Ty::of_field(def))
                 })
             }
             Ty::Quantity => match name {
@@ -711,8 +756,8 @@ impl<'a, 'e> Walker<'a, 'e> {
                 "unit" => Ok(Info::of(Ty::String)),
                 _ => Err(self.error(at, format!("a quantity has no member {name}"))),
             },
-            Ty::Map(value) => Ok(Info::of((**value).clone())),
-            Ty::Dyn => Ok(Info::of(Ty::Dyn)),
+            Ty::Map(value) => Ok(Info::open((**value).clone())),
+            Ty::Dyn => Ok(Info::open(Ty::Dyn)),
             other => Err(self.error(at, format!("a {} has no member {name}", other.name()))),
         }
     }
@@ -1122,11 +1167,11 @@ impl<'a, 'e> Walker<'a, 'e> {
             (Ty::List(item), Ty::Int | Ty::UInt | Ty::Dyn) => Ok(Info {
                 depth: container.depth,
                 hops: container.hops,
-                ..Info::of((**item).clone())
+                ..Info::open((**item).clone())
             }
             .cost(cost)),
             (Ty::Map(value), k) if k.is_string() || *k == Ty::Dyn => {
-                Ok(Info::of((**value).clone()).cost(cost))
+                Ok(Info::open((**value).clone()).cost(cost))
             }
             (Ty::Record(_) | Ty::Fields(_) | Ty::Params | Ty::Ctx | Ty::Quantity, Ty::String) => {
                 match &key.lit {
@@ -1138,7 +1183,7 @@ impl<'a, 'e> Walker<'a, 'e> {
                     _ => Err(self.error(at, "the index of a record must be a string literal")),
                 }
             }
-            (Ty::Dyn, _) => Ok(Info::of(Ty::Dyn).cost(cost)),
+            (Ty::Dyn, _) => Ok(Info::open(Ty::Dyn).cost(cost)),
             (c, k) => Err(self.error(
                 at,
                 format!("cannot index a {} with a {}", c.name(), k.name()),

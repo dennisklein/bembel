@@ -12,7 +12,7 @@ use cel::objects::{Key, Map};
 use chrono::{DateTime, Utc};
 use serde_json::Value as Json;
 
-use crate::program::{FieldInfo, MEMBERS, Program};
+use crate::program::{MEMBERS, Program};
 use crate::snapshot::Snapshot;
 use crate::value::Value;
 
@@ -96,8 +96,15 @@ pub(crate) fn field_value(json: &Json, ty: Option<FieldType>) -> Cel {
 }
 
 /// The CEL value of a record: its members, and one map of fields for each
-/// alias of the shape of its kind.
-pub(crate) fn record(record: &Record, program: &Program, is_self: bool) -> Cel {
+/// alias of the shape of its kind. The words of the check, else the
+/// snapshot, give the values their type. An expression of an agent never
+/// sees a redacted value.
+pub(crate) fn record(
+    record: &Record,
+    program: &Program,
+    is_self: bool,
+    snapshot: &Snapshot,
+) -> Cel {
     let mut entries: BTreeMap<String, BTreeMap<String, Cel>> = BTreeMap::new();
     let mut by_word: HashMap<&WordName, String> = HashMap::new();
     if let Some(shape) = program.shape_of(&record.kind, is_self) {
@@ -109,6 +116,9 @@ pub(crate) fn record(record: &Record, program: &Program, is_self: bool) -> Cel {
         }
     }
     for (path, json) in &record.values {
+        if program.hides(path, snapshot) {
+            continue;
+        }
         let alias = match by_word.get(&path.word) {
             Some(alias) => alias.clone(),
             None => {
@@ -122,7 +132,7 @@ pub(crate) fn record(record: &Record, program: &Program, is_self: bool) -> Cel {
                 alias.to_owned()
             }
         };
-        let ty = program.fields.get(path).map(|info: &FieldInfo| info.ty);
+        let ty = program.field_type(path, snapshot);
         entries
             .entry(alias)
             .or_default()
@@ -215,7 +225,7 @@ pub(crate) fn to_value(
 }
 
 /// The CEL value of a [`Value`].
-pub(crate) fn to_cel(value: &Value, program: &Program) -> Cel {
+pub(crate) fn to_cel(value: &Value, program: &Program, snapshot: &Snapshot) -> Cel {
     match value {
         Value::Null => Cel::Null,
         Value::Bool(b) => Cel::Bool(*b),
@@ -226,9 +236,11 @@ pub(crate) fn to_cel(value: &Value, program: &Program) -> Cel {
         Value::Bytes(b) => Cel::Bytes(Arc::new(b.clone())),
         Value::Timestamp(t) => timestamp(*t),
         Value::Duration(d) => Cel::Duration(*d),
-        Value::List(items) => list(items.iter().map(|v| to_cel(v, program)).collect()),
-        Value::Map(entries) => map(entries.iter().map(|(k, v)| (k.clone(), to_cel(v, program)))),
-        Value::Record(r) => record(r, program, false),
+        Value::List(items) => list(items.iter().map(|v| to_cel(v, program, snapshot)).collect()),
+        Value::Map(entries) => map(entries
+            .iter()
+            .map(|(k, v)| (k.clone(), to_cel(v, program, snapshot)))),
+        Value::Record(r) => record(r, program, false, snapshot),
     }
 }
 

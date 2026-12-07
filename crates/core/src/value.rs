@@ -300,8 +300,14 @@ pub fn check_value(def: &FieldDef, value: &Value, cx: &dyn ValueContext) -> Resu
             NaiveTime::parse_from_str(start, "%H:%M")
                 .map_err(|_| format!("{start:?} is not a time HH:MM"))?;
             let duration = string(&object["duration"], "the duration")?;
-            parse_iso_duration(duration)
+            let length = parse_iso_duration(duration)
                 .ok_or(format!("{duration:?} is not an ISO 8601 duration"))?;
+            if length <= chrono::TimeDelta::zero() || length > limits::window_max() {
+                return Err(format!(
+                    "the duration {duration:?} of a window is not between 0 and {} days",
+                    limits::WINDOW_DAYS
+                ));
+            }
             if let Some(tz) = object.get("tz") {
                 string(tz, "the time zone")?;
             }

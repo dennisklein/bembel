@@ -25,6 +25,13 @@ pub const DESCRIPTION_CHARS: usize = 2000;
 pub const CEL_BYTES: usize = 4 * 1024;
 /// Depth of a tree.
 pub const TREE_DEPTH: usize = 32;
+/// Days of the duration of a `window` value.
+pub const WINDOW_DAYS: i64 = 366;
+
+/// The longest duration of a `window` value.
+pub fn window_max() -> chrono::TimeDelta {
+    chrono::TimeDelta::days(WINDOW_DAYS)
+}
 /// Bytes of an evidence body.
 pub const EVIDENCE_BYTES: usize = 1024 * 1024;
 /// Default and largest page size.

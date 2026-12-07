@@ -5,6 +5,7 @@ use std::any::Any;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
+use bembel_core::field::{FieldDef, FieldType};
 use bembel_core::id::{FieldPath, SpaceName, Ulid, WordRef};
 use bembel_core::record::Record;
 
@@ -61,6 +62,15 @@ pub enum FindValue {
     Param(String),
 }
 
+/// What the evaluation knows of a field of the records of a snapshot.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FieldMeta {
+    pub ty: FieldType,
+    /// True for a `sensitive` or `secret-ref` field: an agent never reads
+    /// its values.
+    pub redacted: bool,
+}
+
 /// The records that one run reads, as the run sees them: main, plus the
 /// branch overlay, plus the merge result in a forecast.
 ///
@@ -78,6 +88,9 @@ pub struct Snapshot {
     too_large: HashSet<(Ulid, Relation)>,
     /// Data that a pack loads for its functions, by pack name.
     pack_data: HashMap<&'static str, Box<dyn Any + Send + Sync>>,
+    /// The fields of the values of the records, from the words of their
+    /// spaces.
+    fields: HashMap<FieldPath, FieldMeta>,
 }
 
 impl std::fmt::Debug for Snapshot {
@@ -164,5 +177,25 @@ impl Snapshot {
 
     pub fn pack_data<T: Any + Send + Sync>(&self, pack: &str) -> Option<&T> {
         self.pack_data.get(pack)?.downcast_ref()
+    }
+
+    /// Describes a field of the values of the records. The evaluation
+    /// gives the values of a record of any kind their type with it, and
+    /// hides redacted values from an expression of an agent. A field that
+    /// two spaces describe is redacted when one of them redacts it.
+    pub fn describe(&mut self, path: FieldPath, def: &FieldDef) {
+        let meta = FieldMeta {
+            ty: def.ty,
+            redacted: def.is_redacted_for_agents(),
+        };
+        self.fields
+            .entry(path)
+            .and_modify(|old| old.redacted |= meta.redacted)
+            .or_insert(meta);
+    }
+
+    /// The description of a field. `None`: the loader did not describe it.
+    pub fn field(&self, path: &FieldPath) -> Option<&FieldMeta> {
+        self.fields.get(path)
     }
 }
