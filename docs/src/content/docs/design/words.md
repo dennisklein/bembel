@@ -116,6 +116,8 @@ children:
 | `max_age` | For observed values: older values do not count. Default `P7D`. |
 | `drift` | For `both`: `{level, task, after}`. |
 | `sensitive` | True: never sent to an agent (chat or MCP), a log or an export. Search does not index it. |
+| `pool` | For `integer`: the value is a span in a [pool](/bembel/design/primitives/#pool). |
+| `members` | For `text`: the value is the filter of a computed [group](/bembel/design/primitives/#membership). |
 
 A list value is `{value: front-to-back, label: {en: Front to back, de: Vorn nach hinten}}`; records store only `value`. The space setting `languages` (for example `[en, de]`) gives the order of fallback.
 

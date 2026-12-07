@@ -35,7 +35,9 @@ A primitive is a concept of the grammar that the join, the rules and the view ty
 
 - A pool is a thing with a domain: an integer range, or a pack domain (CIDR, rack units).
 - A thing can have more than one named pool. The reference is `thing#name`, for example `dc1/phy:rack/01JF3Y…#front`.
+- A kind declares its integer pools: `pools: {vlan-id: {min: 1, max: 4094}}`. A bound is a number or an `integer` field of the thing. A pack defines the pools of its kinds in code.
 - An allocation is a span of the domain, held by one thing. Spans in one pool never overlap.
+- An `integer` field with `pool: <ref field>[#name]` holds the first number of the span of its record. The `ref` field names the pool thing.
 - A `pool.allocate` on a branch takes its span on main at once as a branch hold; other branches skip it. A change set can also hold a span; see [holds](/bembel/design/branch-and-join/#holds).
 - The server chooses the span with a strategy: `first`, `last`, `best-fit` (smallest free block that fits), `exact` (a named span). A client never reads free spans and then writes one.
 
@@ -43,7 +45,7 @@ A primitive is a concept of the grammar that the join, the rules and the view ty
 
 - Membership is an edge kind: end `a` is the member, end `b` the group, both with `max: none`. `role` is a field of the edge.
 - `edge.connect` and `edge.disconnect` add and remove members. `members(g)` and `groups(r)` read these edges.
-- A computed group has a `where` filter. The engine computes its members at read time. Nobody connects members to it.
+- A computed group has a `where` filter: a `text` field with `members: <kind>` holds it. The engine computes its members at read time. Nobody connects members to it.
 
 ### Life cycle
 
