@@ -447,6 +447,12 @@ pub(super) async fn update(
         sketch: c.sketch,
     };
     let after = patch::apply(&current.state, &edit, &fields, pointer)?;
+    if after == current.state {
+        // A change to the same state writes nothing: no event, no overlay
+        // row on a branch, no history. A repeat import stays out of the
+        // diff of its branch.
+        return Ok(());
+    }
     let mut payload = json!({"set": set});
     let map = payload.as_object_mut().expect("an object");
     if !c.unset.is_empty() {

@@ -108,6 +108,57 @@ async fn absent_fields_stay_and_null_is_refused(pool: PgPool) {
 }
 
 #[sqlx::test(migrator = "bembel_store::MIGRATOR")]
+async fn an_update_to_the_same_state_writes_nothing(pool: PgPool) {
+    let w = world(pool).await;
+    let service = w.service("importer", &["lab/device"]).await;
+    let made = w
+        .submit(
+            &service,
+            &lab(),
+            &BranchSel::Main,
+            json!([{"op": "record.create", "kind": "lab/device",
+                    "set": {"lab/device.name": "cn-1", "lab/device.cores": 4}}]),
+        )
+        .await
+        .unwrap();
+    let device = things(&made)[0].clone();
+    let branch = w.branch(&w.lab, &w.person).await;
+    let head = w.last_seq(&w.lab).await;
+    // A repeat import sets the values that the record has.
+    let same = json!([{"op": "record.update", "thing": device.to_string(),
+                       "set": {"lab/device.name": "cn-1", "lab/device.cores": 4}}]);
+    let result = w.submit(&w.person, &lab(), &branch, same).await.unwrap();
+    assert!(result.events.is_empty());
+    assert_eq!(w.last_seq(&w.lab).await, head);
+    // The branch has no overlay row: it sees the row of main.
+    let BranchSel::Id(id) = &branch else {
+        unreachable!("a branch")
+    };
+    assert_ne!(
+        w.row(&w.lab, &branch, &device).await.unwrap().branch,
+        id.uuid()
+    );
+    let diff = w
+        .engine
+        .branch_diff(&w.person, &lab(), &branch, Default::default())
+        .await
+        .unwrap();
+    assert!(diff.items.is_empty(), "{:?}", diff.items);
+
+    // A real change still writes.
+    let other = json!([{"op": "record.update", "thing": device.to_string(),
+                        "set": {"lab/device.name": "cn-1", "lab/device.cores": 8}}]);
+    let result = w.submit(&w.person, &lab(), &branch, other).await.unwrap();
+    assert_eq!(result.events.len(), 1);
+    let diff = w
+        .engine
+        .branch_diff(&w.person, &lab(), &branch, Default::default())
+        .await
+        .unwrap();
+    assert_eq!(diff.items.len(), 1);
+}
+
+#[sqlx::test(migrator = "bembel_store::MIGRATOR")]
 async fn sketches_and_estimates(pool: PgPool) {
     let w = world(pool).await;
     let branch = w.branch(&w.lab, &w.person).await;
