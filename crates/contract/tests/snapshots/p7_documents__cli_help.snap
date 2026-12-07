@@ -461,6 +461,599 @@ Options:
 
 Operation openapi.get: GET /v1/openapi.json
 
+$ bembel me --help
+Call the me operations.
+
+Usage: bembel me <COMMAND>
+
+Commands:
+  get          Read the actor: subject, teams, grants and the CSRF value.
+  permissions  List the permissions of the actor in a space or the landscape.
+  help         Print this message or the help of the given subcommand(s)
+
+Options:
+  -h, --help  Print help
+
+$ bembel me get --help
+Read the actor: subject, teams, grants and the CSRF value.
+
+A session answer holds the value of the header `X-Bembel-Csrf`. An agent answer also names its person.
+
+Usage: bembel me get [OPTIONS]
+
+Options:
+  -o, --output <FORM>
+          The output form. Default: table on a terminal, else json.
+          
+          [possible values: table, json, yaml]
+
+      --url <URL>
+          The base URL of the server, for example https://bembel.example.org.
+          
+          [env: BEMBEL_URL]
+
+      --token <TOKEN>
+          A bmb_* token.
+          
+          [env: BEMBEL_TOKEN]
+
+  -h, --help
+          Print help (see a summary with '-h')
+
+Operation me.get: GET /v1/me
+
+$ bembel me permissions --help
+List the permissions of the actor in a space or the landscape.
+
+Usage: bembel me permissions [OPTIONS]
+
+Options:
+      --space <SPACE>  The space. Without it, the answer holds the landscape permissions.
+  -o, --output <FORM>  The output form. Default: table on a terminal, else json. [possible values: table, json, yaml]
+      --url <URL>      The base URL of the server, for example https://bembel.example.org. [env: BEMBEL_URL]
+      --token <TOKEN>  A bmb_* token. [env: BEMBEL_TOKEN]
+  -h, --help           Print help
+
+Operation me.permissions: GET /v1/me/permissions
+
+$ bembel teams --help
+Call the teams operations.
+
+Usage: bembel teams <COMMAND>
+
+Commands:
+  list    List the teams.
+  create  Create a team for a group of the OIDC provider.
+  help    Print this message or the help of the given subcommand(s)
+
+Options:
+  -h, --help  Print help
+
+$ bembel teams list --help
+List the teams.
+
+Usage: bembel teams list [OPTIONS]
+
+Options:
+  -o, --output <FORM>  The output form. Default: table on a terminal, else json. [possible values: table, json, yaml]
+      --url <URL>      The base URL of the server, for example https://bembel.example.org. [env: BEMBEL_URL]
+      --token <TOKEN>  A bmb_* token. [env: BEMBEL_TOKEN]
+  -h, --help           Print help
+
+Operation teams.list: GET /v1/teams
+
+$ bembel teams create --help
+Create a team for a group of the OIDC provider.
+
+Usage: bembel teams create [OPTIONS]
+
+Options:
+      --idempotency-key <IDEMPOTENCY_KEY>
+          The idempotency key: 8 to 255 characters. A retry with the same key and input gives the first answer. When it is missing, a new key is made.
+      --handle <HANDLE>
+          `^[a-z][a-z0-9-]{1,31}$`.
+      --oidc-group <OIDC_GROUP>
+          The group of the OIDC provider. Unique.
+      --title <TITLE>
+          
+      --json <JSON>
+          The full request body as JSON text. Flags go over it.
+      --file <PATH>
+          A file with the full request body (JSON). Flags go over it.
+  -o, --output <FORM>
+          The output form. Default: table on a terminal, else json. [possible values: table, json, yaml]
+      --url <URL>
+          The base URL of the server, for example https://bembel.example.org. [env: BEMBEL_URL]
+      --token <TOKEN>
+          A bmb_* token. [env: BEMBEL_TOKEN]
+  -h, --help
+          Print help
+
+Operation teams.create: POST /v1/teams
+
+$ bembel grants --help
+Call the grants operations.
+
+Usage: bembel grants <COMMAND>
+
+Commands:
+  list    List the grants of a space or of the landscape.
+  create  Grant a role to a person, a team or a service.
+  delete  Delete a grant.
+  help    Print this message or the help of the given subcommand(s)
+
+Options:
+  -h, --help  Print help
+
+$ bembel grants list --help
+List the grants of a space or of the landscape.
+
+Usage: bembel grants list [OPTIONS]
+
+Options:
+      --space <SPACE>      The space. Without it, the answer holds the landscape grants.
+      --subject <SUBJECT>  
+  -o, --output <FORM>      The output form. Default: table on a terminal, else json. [possible values: table, json, yaml]
+      --url <URL>          The base URL of the server, for example https://bembel.example.org. [env: BEMBEL_URL]
+      --token <TOKEN>      A bmb_* token. [env: BEMBEL_TOKEN]
+  -h, --help               Print help
+
+Operation grants.list: GET /v1/grants
+
+$ bembel grants create --help
+Grant a role to a person, a team or a service.
+
+`space.admin` grants in its space; a landscape grant needs `landscape.admin`. Service roles go only to services of the space.
+
+Usage: bembel grants create [OPTIONS]
+
+Options:
+      --idempotency-key <IDEMPOTENCY_KEY>
+          The idempotency key: 8 to 255 characters. A retry with the same key and input gives the first answer. When it is missing, a new key is made.
+
+      --subject <SUBJECT>
+          A person, a team or a service.
+
+      --role <VALUE>
+          A role of a grant.
+          
+          [possible values: viewer, editor, owner, admin, observer, writer, puller, enroller]
+
+      --space <SPACE>
+          `null` for the landscape: only `admin` and `viewer`.
+
+      --targets <VALUE>
+          For `puller`: the export targets. Required for `puller`. Separate values with commas.
+
+      --expires-at <EXPIRES_AT>
+          
+
+      --json <JSON>
+          The full request body as JSON text. Flags go over it.
+
+      --file <PATH>
+          A file with the full request body (JSON). Flags go over it.
+
+  -o, --output <FORM>
+          The output form. Default: table on a terminal, else json.
+          
+          [possible values: table, json, yaml]
+
+      --url <URL>
+          The base URL of the server, for example https://bembel.example.org.
+          
+          [env: BEMBEL_URL]
+
+      --token <TOKEN>
+          A bmb_* token.
+          
+          [env: BEMBEL_TOKEN]
+
+  -h, --help
+          Print help (see a summary with '-h')
+
+Operation grants.create: POST /v1/grants
+
+$ bembel grants delete --help
+Delete a grant.
+
+The `owner` grant of the owner team of a space stays.
+
+Usage: bembel grants delete [OPTIONS] --grant <GRANT>
+
+Options:
+      --grant <GRANT>
+          The grant in the path.
+
+  -o, --output <FORM>
+          The output form. Default: table on a terminal, else json.
+          
+          [possible values: table, json, yaml]
+
+      --url <URL>
+          The base URL of the server, for example https://bembel.example.org.
+          
+          [env: BEMBEL_URL]
+
+      --token <TOKEN>
+          A bmb_* token.
+          
+          [env: BEMBEL_TOKEN]
+
+  -h, --help
+          Print help (see a summary with '-h')
+
+Operation grants.delete: DELETE /v1/grants/{grant}
+
+$ bembel services --help
+Call the services operations.
+
+Usage: bembel services <COMMAND>
+
+Commands:
+  create  Create a service subject for an adapter, a plugin or a pipeline.
+  help    Print this message or the help of the given subcommand(s)
+
+Options:
+  -h, --help  Print help
+
+$ bembel services create --help
+Create a service subject for an adapter, a plugin or a pipeline.
+
+Usage: bembel services create [OPTIONS]
+
+Options:
+      --idempotency-key <IDEMPOTENCY_KEY>
+          The idempotency key: 8 to 255 characters. A retry with the same key and input gives the first answer. When it is missing, a new key is made.
+      --name <NAME>
+          `^[a-z][a-z0-9-]{0,47}$`. The handle is `service:<name>`.
+      --description <DESCRIPTION>
+          
+      --space <SPACE>
+          The space of the service.
+      --sources <VALUE>
+          The sources that the service may report in `observations.post`. Separate values with commas.
+      --json <JSON>
+          The full request body as JSON text. Flags go over it.
+      --file <PATH>
+          A file with the full request body (JSON). Flags go over it.
+  -o, --output <FORM>
+          The output form. Default: table on a terminal, else json. [possible values: table, json, yaml]
+      --url <URL>
+          The base URL of the server, for example https://bembel.example.org. [env: BEMBEL_URL]
+      --token <TOKEN>
+          A bmb_* token. [env: BEMBEL_TOKEN]
+  -h, --help
+          Print help
+
+Operation services.create: POST /v1/services
+
+$ bembel agents --help
+Call the agents operations.
+
+Usage: bembel agents <COMMAND>
+
+Commands:
+  create   Create an agent that acts for the actor.
+  list     List the agents of the person of the actor.
+  disable  Disable an agent and revoke all its tokens.
+  help     Print this message or the help of the given subcommand(s)
+
+Options:
+  -h, --help  Print help
+
+$ bembel agents create --help
+Create an agent that acts for the actor.
+
+Usage: bembel agents create [OPTIONS]
+
+Options:
+      --idempotency-key <IDEMPOTENCY_KEY>
+          The idempotency key: 8 to 255 characters. A retry with the same key and input gives the first answer. When it is missing, a new key is made.
+      --name <NAME>
+          `^[a-z][a-z0-9-]{0,47}$`. The handle is `agent:<person>/<name>`.
+      --description <DESCRIPTION>
+          
+      --json <JSON>
+          The full request body as JSON text. Flags go over it.
+      --file <PATH>
+          A file with the full request body (JSON). Flags go over it.
+  -o, --output <FORM>
+          The output form. Default: table on a terminal, else json. [possible values: table, json, yaml]
+      --url <URL>
+          The base URL of the server, for example https://bembel.example.org. [env: BEMBEL_URL]
+      --token <TOKEN>
+          A bmb_* token. [env: BEMBEL_TOKEN]
+  -h, --help
+          Print help
+
+Operation agents.create: POST /v1/agents
+
+$ bembel agents list --help
+List the agents of the person of the actor.
+
+Usage: bembel agents list [OPTIONS]
+
+Options:
+  -o, --output <FORM>  The output form. Default: table on a terminal, else json. [possible values: table, json, yaml]
+      --url <URL>      The base URL of the server, for example https://bembel.example.org. [env: BEMBEL_URL]
+      --token <TOKEN>  A bmb_* token. [env: BEMBEL_TOKEN]
+  -h, --help           Print help
+
+Operation agents.list: GET /v1/agents
+
+$ bembel agents disable --help
+Disable an agent and revoke all its tokens.
+
+Usage: bembel agents disable [OPTIONS] --agent <AGENT>
+
+Options:
+      --agent <AGENT>
+          The agent in the path.
+      --idempotency-key <IDEMPOTENCY_KEY>
+          The idempotency key: 8 to 255 characters. A retry with the same key and input gives the first answer. When it is missing, a new key is made.
+  -o, --output <FORM>
+          The output form. Default: table on a terminal, else json. [possible values: table, json, yaml]
+      --url <URL>
+          The base URL of the server, for example https://bembel.example.org. [env: BEMBEL_URL]
+      --token <TOKEN>
+          A bmb_* token. [env: BEMBEL_TOKEN]
+  -h, --help
+          Print help
+
+Operation agents.disable: POST /v1/agents/{agent}/disable
+
+$ bembel tokens --help
+Call the tokens operations.
+
+Usage: bembel tokens <COMMAND>
+
+Commands:
+  create  Create a token. The answer shows the secret one time.
+  enroll  Create record-bound tokens for hosts of the space.
+  rotate  Replace the token of the call. The old token stays valid 7 days.
+  list    List tokens without their secrets.
+  revoke  Revoke a token. The revocation works at once.
+  help    Print this message or the help of the given subcommand(s)
+
+Options:
+  -h, --help  Print help
+
+$ bembel tokens create --help
+Create a token. The answer shows the secret one time.
+
+Personal and agent tokens are own tokens. A service token needs `space.admin` in the space of the service and in each listed space.
+
+Usage: bembel tokens create [OPTIONS]
+
+Options:
+      --subject <SUBJECT>
+          The holder. Default: the actor. An agent token names the agent; a service token names the service.
+
+      --kind <VALUE>
+          The kind of a token.
+          
+          [possible values: personal, service, agent]
+
+      --scopes <VALUE>
+          Default: `read`. Separate values with commas.
+
+      --spaces <VALUE>
+          The token works only in these spaces. Separate values with commas.
+
+      --record <RECORD>
+          A record-bound service token: one host record.
+
+      --expires-at <EXPIRES_AT>
+          Default and upper limit: the longest life of the kind.
+
+      --name <NAME>
+          
+
+      --json <JSON>
+          The full request body as JSON text. Flags go over it.
+
+      --file <PATH>
+          A file with the full request body (JSON). Flags go over it.
+
+  -o, --output <FORM>
+          The output form. Default: table on a terminal, else json.
+          
+          [possible values: table, json, yaml]
+
+      --url <URL>
+          The base URL of the server, for example https://bembel.example.org.
+          
+          [env: BEMBEL_URL]
+
+      --token <TOKEN>
+          A bmb_* token.
+          
+          [env: BEMBEL_TOKEN]
+
+  -h, --help
+          Print help (see a summary with '-h')
+
+Operation tokens.create: POST /v1/tokens
+
+$ bembel tokens enroll --help
+Create record-bound tokens for hosts of the space.
+
+One token for each host in state `provisioning` or `active`, with the scopes `read` and `observe`. The answer shows each secret one time.
+
+Usage: bembel tokens enroll [OPTIONS] --space <SPACE>
+
+Options:
+      --space <SPACE>
+          The space in the path.
+
+      --records <VALUE>
+          Thing ids of the space, or their bare ULIDs. Separate values with commas.
+
+      --query <JSON>
+          (JSON)
+
+      --json <JSON>
+          The full request body as JSON text. Flags go over it.
+
+      --file <PATH>
+          A file with the full request body (JSON). Flags go over it.
+
+  -o, --output <FORM>
+          The output form. Default: table on a terminal, else json.
+          
+          [possible values: table, json, yaml]
+
+      --url <URL>
+          The base URL of the server, for example https://bembel.example.org.
+          
+          [env: BEMBEL_URL]
+
+      --token <TOKEN>
+          A bmb_* token.
+          
+          [env: BEMBEL_TOKEN]
+
+  -h, --help
+          Print help (see a summary with '-h')
+
+Operation tokens.enroll: POST /v1/spaces/{space}/tokens/enroll
+
+$ bembel tokens rotate --help
+Replace the token of the call. The old token stays valid 7 days.
+
+Usage: bembel tokens rotate [OPTIONS]
+
+Options:
+  -o, --output <FORM>  The output form. Default: table on a terminal, else json. [possible values: table, json, yaml]
+      --url <URL>      The base URL of the server, for example https://bembel.example.org. [env: BEMBEL_URL]
+      --token <TOKEN>  A bmb_* token. [env: BEMBEL_TOKEN]
+  -h, --help           Print help
+
+Operation tokens.rotate: POST /v1/tokens/self/rotate
+
+$ bembel tokens list --help
+List tokens without their secrets.
+
+Usage: bembel tokens list [OPTIONS]
+
+Options:
+      --subject <SUBJECT>  Default: the actor and its agents. Other subjects need `landscape.admin`.
+  -o, --output <FORM>      The output form. Default: table on a terminal, else json. [possible values: table, json, yaml]
+      --url <URL>          The base URL of the server, for example https://bembel.example.org. [env: BEMBEL_URL]
+      --token <TOKEN>      A bmb_* token. [env: BEMBEL_TOKEN]
+  -h, --help               Print help
+
+Operation tokens.list: GET /v1/tokens
+
+$ bembel tokens revoke --help
+Revoke a token. The revocation works at once.
+
+Usage: bembel tokens revoke [OPTIONS]
+
+Options:
+      --idempotency-key <IDEMPOTENCY_KEY>
+          The idempotency key: 8 to 255 characters. A retry with the same key and input gives the first answer. When it is missing, a new key is made.
+  -o, --output <FORM>
+          The output form. Default: table on a terminal, else json. [possible values: table, json, yaml]
+      --url <URL>
+          The base URL of the server, for example https://bembel.example.org. [env: BEMBEL_URL]
+      --token <TOKEN>
+          A bmb_* token. [env: BEMBEL_TOKEN]
+  -h, --help
+          Print help
+
+Operation tokens.revoke: POST /v1/tokens/{token}/revoke
+
+$ bembel subjects --help
+Call the subjects operations.
+
+Usage: bembel subjects <COMMAND>
+
+Commands:
+  forget  Pseudonymise a person.
+  help    Print this message or the help of the given subcommand(s)
+
+Options:
+  -h, --help  Print help
+
+$ bembel subjects forget --help
+Pseudonymise a person.
+
+The handle becomes `former-<8 hex>`. Team rows, tokens, sessions, own screens and own queries go; the agents of the person stop.
+
+Usage: bembel subjects forget [OPTIONS] --subject <SUBJECT>
+
+Options:
+      --subject <SUBJECT>
+          The subject in the path.
+
+      --idempotency-key <IDEMPOTENCY_KEY>
+          The idempotency key: 8 to 255 characters. A retry with the same key and input gives the first answer. When it is missing, a new key is made.
+
+      --reason <REASON>
+          Why the subject is forgotten. The audit row keeps it.
+
+      --json <JSON>
+          The full request body as JSON text. Flags go over it.
+
+      --file <PATH>
+          A file with the full request body (JSON). Flags go over it.
+
+  -o, --output <FORM>
+          The output form. Default: table on a terminal, else json.
+          
+          [possible values: table, json, yaml]
+
+      --url <URL>
+          The base URL of the server, for example https://bembel.example.org.
+          
+          [env: BEMBEL_URL]
+
+      --token <TOKEN>
+          A bmb_* token.
+          
+          [env: BEMBEL_TOKEN]
+
+  -h, --help
+          Print help (see a summary with '-h')
+
+Operation subjects.forget: POST /v1/subjects/{subject}/forget
+
+$ bembel audit --help
+Call the audit operations.
+
+Usage: bembel audit <COMMAND>
+
+Commands:
+  list  Read the audit log. Each call writes an `audit_access` row.
+  help  Print this message or the help of the given subcommand(s)
+
+Options:
+  -h, --help  Print help
+
+$ bembel audit list --help
+Read the audit log. Each call writes an `audit_access` row.
+
+Usage: bembel audit list [OPTIONS] --reason <REASON>
+
+Options:
+      --reason <REASON>          Why the actor reads the log. Required. The `audit_access` row of the call keeps it.
+      --table <JSON>             Default: `audit`. (JSON)
+      --actor <ACTOR>            
+      --operation <OPERATION>    
+      --space <SPACE>            
+      --from <FROM>              Rows at or after this time.
+      --to <TO>                  Rows before this time.
+      --page-size <NUMBER>       
+      --page-token <PAGE_TOKEN>  
+  -o, --output <FORM>            The output form. Default: table on a terminal, else json. [possible values: table, json, yaml]
+      --url <URL>                The base URL of the server, for example https://bembel.example.org. [env: BEMBEL_URL]
+      --token <TOKEN>            A bmb_* token. [env: BEMBEL_TOKEN]
+  -h, --help                     Print help
+
+Operation audit.list: GET /v1/audit
+
 $ bembel spaces --help
 Call the spaces operations.
 

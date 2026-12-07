@@ -892,6 +892,1251 @@ expression: document
         ]
       }
     },
+    "/me": {
+      "get": {
+        "operationId": "me.get",
+        "tags": [
+          "me"
+        ],
+        "summary": "Read the actor: subject, teams, grants and the CSRF value.",
+        "description": "A session answer holds the value of the header `X-Bembel-Csrf`. An agent answer also names its person.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Me"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "x-bembel-access": {
+          "own": "subject"
+        },
+        "x-bembel-agents": true,
+        "x-bembel-auth": [
+          "session",
+          "personal",
+          "service",
+          "agent",
+          "jwt"
+        ],
+        "x-bembel-idempotency": "none",
+        "x-bembel-timeout": 30,
+        "x-bembel-clients": [
+          "rest",
+          "cli",
+          "ui"
+        ]
+      }
+    },
+    "/me/permissions": {
+      "get": {
+        "operationId": "me.permissions",
+        "tags": [
+          "me"
+        ],
+        "summary": "List the permissions of the actor in a space or the landscape.",
+        "parameters": [
+          {
+            "name": "space",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "pattern": "^[a-z][a-z0-9-]{0,15}$",
+              "description": "The space. Without it, the answer holds the landscape permissions."
+            },
+            "description": "The space. Without it, the answer holds the landscape permissions."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Permissions"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "x-bembel-access": {
+          "own": "subject"
+        },
+        "x-bembel-agents": true,
+        "x-bembel-auth": [
+          "session",
+          "personal",
+          "service",
+          "agent",
+          "jwt"
+        ],
+        "x-bembel-idempotency": "none",
+        "x-bembel-timeout": 30,
+        "x-bembel-clients": [
+          "rest",
+          "cli",
+          "ui"
+        ]
+      }
+    },
+    "/teams": {
+      "get": {
+        "operationId": "teams.list",
+        "tags": [
+          "teams"
+        ],
+        "summary": "List the teams.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TeamList"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "x-bembel-access": {
+          "own": "team"
+        },
+        "x-bembel-agents": true,
+        "x-bembel-auth": [
+          "session",
+          "personal",
+          "service",
+          "agent",
+          "jwt"
+        ],
+        "x-bembel-idempotency": "none",
+        "x-bembel-timeout": 30,
+        "x-bembel-clients": [
+          "rest",
+          "cli",
+          "ui"
+        ]
+      },
+      "post": {
+        "operationId": "teams.create",
+        "tags": [
+          "teams"
+        ],
+        "summary": "Create a team for a group of the OIDC provider.",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TeamCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Team"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-bembel-access": {
+          "permission": "landscape.admin",
+          "space": "landscape"
+        },
+        "x-bembel-agents": false,
+        "x-bembel-auth": [
+          "session"
+        ],
+        "x-bembel-idempotency": "required",
+        "x-bembel-timeout": 30,
+        "x-bembel-clients": [
+          "rest",
+          "cli",
+          "ui"
+        ]
+      }
+    },
+    "/grants": {
+      "get": {
+        "operationId": "grants.list",
+        "tags": [
+          "grants"
+        ],
+        "summary": "List the grants of a space or of the landscape.",
+        "parameters": [
+          {
+            "name": "space",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "pattern": "^[a-z][a-z0-9-]{0,15}$",
+              "description": "The space. Without it, the answer holds the landscape grants."
+            },
+            "description": "The space. Without it, the answer holds the landscape grants."
+          },
+          {
+            "name": "subject",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "pattern": "^(person|team|service|agent|system):[0-9A-HJKMNP-TV-Z]{26}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GrantList"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-bembel-access": {
+          "permission": "space.admin",
+          "space": {
+            "query": "space"
+          }
+        },
+        "x-bembel-agents": false,
+        "x-bembel-auth": [
+          "session"
+        ],
+        "x-bembel-idempotency": "none",
+        "x-bembel-timeout": 30,
+        "x-bembel-clients": [
+          "rest",
+          "cli",
+          "ui"
+        ]
+      },
+      "post": {
+        "operationId": "grants.create",
+        "tags": [
+          "grants"
+        ],
+        "summary": "Grant a role to a person, a team or a service.",
+        "description": "`space.admin` grants in its space; a landscape grant needs `landscape.admin`. Service roles go only to services of the space.",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GrantCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Grant"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-bembel-access": {
+          "permission": "space.admin",
+          "space": {
+            "body": "/space"
+          }
+        },
+        "x-bembel-agents": false,
+        "x-bembel-auth": [
+          "session"
+        ],
+        "x-bembel-idempotency": "required",
+        "x-bembel-timeout": 30,
+        "x-bembel-clients": [
+          "rest",
+          "cli",
+          "ui"
+        ]
+      }
+    },
+    "/grants/{grant}": {
+      "delete": {
+        "operationId": "grants.delete",
+        "tags": [
+          "grants"
+        ],
+        "summary": "Delete a grant.",
+        "description": "The `owner` grant of the owner team of a space stays.",
+        "parameters": [
+          {
+            "name": "grant",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^grant_[0-9A-HJKMNP-TV-Z]{26}$"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-bembel-access": {
+          "permission": "space.admin",
+          "space": {
+            "object": "grant"
+          }
+        },
+        "x-bembel-agents": false,
+        "x-bembel-auth": [
+          "session"
+        ],
+        "x-bembel-idempotency": "none",
+        "x-bembel-timeout": 30,
+        "x-bembel-clients": [
+          "rest",
+          "cli",
+          "ui"
+        ]
+      }
+    },
+    "/services": {
+      "post": {
+        "operationId": "services.create",
+        "tags": [
+          "services"
+        ],
+        "summary": "Create a service subject for an adapter, a plugin or a pipeline.",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ServiceCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Service"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-bembel-access": {
+          "permission": "space.admin",
+          "space": {
+            "body": "/space"
+          }
+        },
+        "x-bembel-agents": false,
+        "x-bembel-auth": [
+          "session"
+        ],
+        "x-bembel-idempotency": "required",
+        "x-bembel-timeout": 30,
+        "x-bembel-clients": [
+          "rest",
+          "cli",
+          "ui"
+        ]
+      }
+    },
+    "/agents": {
+      "post": {
+        "operationId": "agents.create",
+        "tags": [
+          "agents"
+        ],
+        "summary": "Create an agent that acts for the actor.",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AgentCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Agent"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-bembel-access": {
+          "own": "agent"
+        },
+        "x-bembel-agents": false,
+        "x-bembel-auth": [
+          "session"
+        ],
+        "x-bembel-idempotency": "required",
+        "x-bembel-timeout": 30,
+        "x-bembel-clients": [
+          "rest",
+          "cli",
+          "ui"
+        ]
+      },
+      "get": {
+        "operationId": "agents.list",
+        "tags": [
+          "agents"
+        ],
+        "summary": "List the agents of the person of the actor.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentList"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "x-bembel-access": {
+          "own": "agent"
+        },
+        "x-bembel-agents": true,
+        "x-bembel-auth": [
+          "session",
+          "personal",
+          "service",
+          "agent",
+          "jwt"
+        ],
+        "x-bembel-idempotency": "none",
+        "x-bembel-timeout": 30,
+        "x-bembel-clients": [
+          "rest",
+          "cli",
+          "ui"
+        ]
+      }
+    },
+    "/agents/{agent}/disable": {
+      "post": {
+        "operationId": "agents.disable",
+        "tags": [
+          "agents"
+        ],
+        "summary": "Disable an agent and revoke all its tokens.",
+        "parameters": [
+          {
+            "name": "agent",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Agent"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-bembel-access": {
+          "any_of": [
+            {
+              "own": "agent"
+            },
+            {
+              "permission": "landscape.admin",
+              "space": "landscape"
+            }
+          ]
+        },
+        "x-bembel-agents": false,
+        "x-bembel-auth": [
+          "session"
+        ],
+        "x-bembel-idempotency": "required",
+        "x-bembel-timeout": 30,
+        "x-bembel-clients": [
+          "rest",
+          "cli",
+          "ui"
+        ]
+      }
+    },
+    "/tokens": {
+      "post": {
+        "operationId": "tokens.create",
+        "tags": [
+          "tokens"
+        ],
+        "summary": "Create a token. The answer shows the secret one time.",
+        "description": "Personal and agent tokens are own tokens. A service token needs `space.admin` in the space of the service and in each listed space.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TokenCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NewToken"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-bembel-access": {
+          "any_of": [
+            {
+              "own": "token"
+            },
+            {
+              "permission": "space.admin",
+              "each_space": "/spaces"
+            }
+          ]
+        },
+        "x-bembel-agents": false,
+        "x-bembel-auth": [
+          "session"
+        ],
+        "x-bembel-idempotency": "none",
+        "x-bembel-timeout": 30,
+        "x-bembel-clients": [
+          "rest",
+          "cli",
+          "ui"
+        ]
+      },
+      "get": {
+        "operationId": "tokens.list",
+        "tags": [
+          "tokens"
+        ],
+        "summary": "List tokens without their secrets.",
+        "parameters": [
+          {
+            "name": "subject",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "pattern": "^(person|team|service|agent|system):[0-9A-HJKMNP-TV-Z]{26}$",
+              "description": "Default: the actor and its agents. Other subjects need\n`landscape.admin`."
+            },
+            "description": "Default: the actor and its agents. Other subjects need\n`landscape.admin`."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TokenList"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "x-bembel-access": {
+          "any_of": [
+            {
+              "own": "token"
+            },
+            {
+              "permission": "landscape.admin",
+              "space": "landscape"
+            }
+          ]
+        },
+        "x-bembel-agents": false,
+        "x-bembel-auth": [
+          "session",
+          "personal",
+          "service",
+          "agent",
+          "jwt"
+        ],
+        "x-bembel-idempotency": "none",
+        "x-bembel-timeout": 30,
+        "x-bembel-clients": [
+          "rest",
+          "cli",
+          "ui"
+        ]
+      }
+    },
+    "/spaces/{space}/tokens/enroll": {
+      "post": {
+        "operationId": "tokens.enroll",
+        "tags": [
+          "tokens"
+        ],
+        "summary": "Create record-bound tokens for hosts of the space.",
+        "description": "One token for each host in state `provisioning` or `active`, with the scopes `read` and `observe`. The answer shows each secret one time.",
+        "parameters": [
+          {
+            "name": "space",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,15}$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EnrollRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnrollAnswer"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "x-bembel-access": {
+          "permission": "token.enroll",
+          "space": "path"
+        },
+        "x-bembel-agents": false,
+        "x-bembel-auth": [
+          "session",
+          "personal",
+          "service",
+          "agent",
+          "jwt"
+        ],
+        "x-bembel-idempotency": "none",
+        "x-bembel-timeout": 30,
+        "x-bembel-clients": [
+          "rest",
+          "cli",
+          "ui"
+        ]
+      }
+    },
+    "/tokens/self/rotate": {
+      "post": {
+        "operationId": "tokens.rotate",
+        "tags": [
+          "tokens"
+        ],
+        "summary": "Replace the token of the call. The old token stays valid 7 days.",
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NewToken"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "collector": []
+          }
+        ],
+        "x-bembel-access": {
+          "own": "token"
+        },
+        "x-bembel-agents": true,
+        "x-bembel-auth": [
+          "personal",
+          "service",
+          "agent",
+          "collector"
+        ],
+        "x-bembel-idempotency": "none",
+        "x-bembel-timeout": 30,
+        "x-bembel-clients": [
+          "rest",
+          "cli",
+          "ui"
+        ]
+      }
+    },
+    "/tokens/{token}/revoke": {
+      "post": {
+        "operationId": "tokens.revoke",
+        "tags": [
+          "tokens"
+        ],
+        "summary": "Revoke a token. The revocation works at once.",
+        "parameters": [
+          {
+            "name": "token",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^tok_[0-9A-HJKMNP-TV-Z]{26}$"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TokenInfo"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "x-bembel-access": {
+          "any_of": [
+            {
+              "own": "token"
+            },
+            {
+              "permission": "space.admin",
+              "space": {
+                "object": "token"
+              }
+            },
+            {
+              "permission": "landscape.admin",
+              "space": "landscape"
+            }
+          ]
+        },
+        "x-bembel-agents": false,
+        "x-bembel-auth": [
+          "session",
+          "personal",
+          "service",
+          "agent",
+          "jwt"
+        ],
+        "x-bembel-idempotency": "required",
+        "x-bembel-timeout": 30,
+        "x-bembel-clients": [
+          "rest",
+          "cli",
+          "ui"
+        ]
+      }
+    },
+    "/subjects/{subject}/forget": {
+      "post": {
+        "operationId": "subjects.forget",
+        "tags": [
+          "subjects"
+        ],
+        "summary": "Pseudonymise a person.",
+        "description": "The handle becomes `former-<8 hex>`. Team rows, tokens, sessions, own screens and own queries go; the agents of the person stop.",
+        "parameters": [
+          {
+            "name": "subject",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ForgetRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SubjectInfo"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-bembel-access": {
+          "permission": "landscape.admin",
+          "space": "landscape"
+        },
+        "x-bembel-agents": false,
+        "x-bembel-auth": [
+          "session"
+        ],
+        "x-bembel-idempotency": "required",
+        "x-bembel-timeout": 30,
+        "x-bembel-clients": [
+          "rest",
+          "cli",
+          "ui"
+        ]
+      }
+    },
+    "/audit": {
+      "get": {
+        "operationId": "audit.list",
+        "tags": [
+          "audit"
+        ],
+        "summary": "Read the audit log. Each call writes an `audit_access` row.",
+        "parameters": [
+          {
+            "name": "reason",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Why the actor reads the log. Required. The `audit_access` row of the\ncall keeps it."
+            },
+            "description": "Why the actor reads the log. Required. The `audit_access` row of the\ncall keeps it."
+          },
+          {
+            "name": "table",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/AuditTable",
+              "description": "Default: `audit`.",
+              "default": "audit"
+            },
+            "description": "Default: `audit`."
+          },
+          {
+            "name": "actor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "pattern": "^(person|team|service|agent|system):[0-9A-HJKMNP-TV-Z]{26}$"
+            }
+          },
+          {
+            "name": "operation",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "space",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "pattern": "^[a-z][a-z0-9-]{0,15}$"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "format": "date-time",
+              "description": "Rows at or after this time."
+            },
+            "description": "Rows at or after this time."
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "format": "date-time",
+              "description": "Rows before this time."
+            },
+            "description": "Rows before this time."
+          },
+          {
+            "name": "page_size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "uint32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "page_token",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page3"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-bembel-access": {
+          "permission": "audit.read",
+          "space": "landscape"
+        },
+        "x-bembel-agents": false,
+        "x-bembel-auth": [
+          "session"
+        ],
+        "x-bembel-idempotency": "none",
+        "x-bembel-timeout": 30,
+        "x-bembel-clients": [
+          "rest",
+          "cli",
+          "ui"
+        ]
+      }
+    },
     "/spaces": {
       "get": {
         "operationId": "spaces.list",
@@ -905,7 +2150,7 @@ expression: document
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Page3"
+                  "$ref": "#/components/schemas/Page4"
                 }
               }
             }
@@ -1161,6 +2406,277 @@ expression: document
   },
   "components": {
     "schemas": {
+      "Agent": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^(person|team|service|agent|system):[0-9A-HJKMNP-TV-Z]{26}$"
+          },
+          "name": {
+            "type": "string"
+          },
+          "handle": {
+            "type": "string",
+            "description": "`<person>/<name>`."
+          },
+          "description": {
+            "type": "string"
+          },
+          "person": {
+            "type": "string",
+            "pattern": "^(person|team|service|agent|system):[0-9A-HJKMNP-TV-Z]{26}$",
+            "description": "The person that the agent acts for."
+          },
+          "disabled": {
+            "type": "boolean"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "handle",
+          "description",
+          "person",
+          "disabled",
+          "created_at"
+        ],
+        "description": "An agent that acts for one person."
+      },
+      "AgentCreate": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "`^[a-z][a-z0-9-]{0,47}$`. The handle is `agent:<person>/<name>`."
+          },
+          "description": {
+            "type": "string",
+            "default": ""
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "description": "The body of `agents.create`."
+      },
+      "AgentList": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Agent"
+            }
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "description": "The answer of `agents.list`."
+      },
+      "AgentPath": {
+        "type": "object",
+        "properties": {
+          "agent": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "agent"
+        ],
+        "description": "The path of an operation of one agent. The agent id or its bare ULID."
+      },
+      "AuditQuery": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "type": "string",
+            "description": "Why the actor reads the log. Required. The `audit_access` row of the\ncall keeps it."
+          },
+          "table": {
+            "$ref": "#/components/schemas/AuditTable",
+            "description": "Default: `audit`.",
+            "default": "audit"
+          },
+          "actor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^(person|team|service|agent|system):[0-9A-HJKMNP-TV-Z]{26}$"
+          },
+          "operation": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "space": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^[a-z][a-z0-9-]{0,15}$"
+          },
+          "from": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Rows at or after this time."
+          },
+          "to": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Rows before this time."
+          },
+          "page_size": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "uint32",
+            "minimum": 0
+          },
+          "page_token": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "description": "The query of `audit.list`."
+      },
+      "AuditRow": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "actor": {
+            "type": "string",
+            "pattern": "^(person|team|service|agent|system):[0-9A-HJKMNP-TV-Z]{26}$"
+          },
+          "acts_for": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^(person|team|service|agent|system):[0-9A-HJKMNP-TV-Z]{26}$"
+          },
+          "origin": {
+            "type": "string"
+          },
+          "operation": {
+            "type": "string",
+            "description": "The registry name, for example `branches.join`, or `auth.login`."
+          },
+          "space": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^[a-z][a-z0-9-]{0,15}$"
+          },
+          "target": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "outcome": {
+            "type": "string",
+            "description": "`ok`, `denied` or `failed`."
+          },
+          "call_id": {
+            "type": "string"
+          },
+          "detail": true
+        },
+        "required": [
+          "id",
+          "at",
+          "actor",
+          "origin",
+          "operation",
+          "outcome",
+          "call_id",
+          "detail"
+        ],
+        "description": "One row of an audit table."
+      },
+      "AuditTable": {
+        "oneOf": [
+          {
+            "type": "string",
+            "const": "audit",
+            "description": "Command batches, joins, reviews, grants, tokens, agents, settings\nand export builds."
+          },
+          {
+            "type": "string",
+            "const": "access",
+            "description": "Logins, logouts, denied calls and `audit.list` calls."
+          }
+        ],
+        "description": "The two audit tables."
+      },
+      "AuthKind": {
+        "oneOf": [
+          {
+            "type": "string",
+            "const": "browser-session",
+            "description": "The cookie of a browser session."
+          },
+          {
+            "type": "string",
+            "const": "cli-session",
+            "description": "A session of `bembel login`."
+          },
+          {
+            "type": "object",
+            "properties": {
+              "token": {
+                "$ref": "#/components/schemas/TokenKind"
+              }
+            },
+            "required": [
+              "token"
+            ],
+            "additionalProperties": false,
+            "description": "A `bmb_*` token."
+          },
+          {
+            "type": "string",
+            "const": "jwt",
+            "description": "A JWT of a trusted issuer."
+          },
+          {
+            "type": "string",
+            "const": "system",
+            "description": "A built-in worker."
+          }
+        ],
+        "description": "How the actor of a call proved its identity."
+      },
       "Bound": {
         "anyOf": [
           {
@@ -2752,6 +4268,83 @@ expression: document
         ],
         "description": "The end of an edge kind that a `ref` field is."
       },
+      "EnrollAnswer": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NewToken"
+            }
+          },
+          "skipped": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EnrollSkip"
+            }
+          }
+        },
+        "required": [
+          "items",
+          "skipped"
+        ],
+        "description": "The answer of `tokens.enroll`. The server shows each token one time\nonly."
+      },
+      "EnrollQuery": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "of": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}$",
+            "description": "The kind of the records, for example `config/host`."
+          }
+        },
+        "required": [
+          "of"
+        ],
+        "description": "The record filter of `tokens.enroll`."
+      },
+      "EnrollRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "records": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Thing ids of the space, or their bare ULIDs."
+          },
+          "query": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EnrollQuery"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "description": "The body of `tokens.enroll`: `records`, or `query`."
+      },
+      "EnrollSkip": {
+        "type": "object",
+        "properties": {
+          "record": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "record",
+          "reason"
+        ],
+        "description": "A record that `tokens.enroll` did not enroll."
+      },
       "EventList": {
         "type": "object",
         "properties": {
@@ -3289,6 +4882,167 @@ expression: document
         ],
         "description": "The findings that a command batch adds or clears."
       },
+      "ForgetRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "type": "string",
+            "description": "Why the subject is forgotten. The audit row keeps it."
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "description": "The body of `subjects.forget`."
+      },
+      "Grant": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^grant_[0-9A-HJKMNP-TV-Z]{26}$"
+          },
+          "subject": {
+            "$ref": "#/components/schemas/SubjectInfo"
+          },
+          "role": {
+            "$ref": "#/components/schemas/Role"
+          },
+          "space": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^[a-z][a-z0-9-]{0,15}$",
+            "description": "`null` for the landscape."
+          },
+          "targets": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "For `puller`: the export targets."
+          },
+          "expires_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "subject",
+          "role",
+          "space",
+          "created_at"
+        ],
+        "description": "A grant of a role to a subject."
+      },
+      "GrantCreate": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "subject": {
+            "type": "string",
+            "pattern": "^(person|team|service|agent|system):[0-9A-HJKMNP-TV-Z]{26}$",
+            "description": "A person, a team or a service."
+          },
+          "role": {
+            "$ref": "#/components/schemas/Role"
+          },
+          "space": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^[a-z][a-z0-9-]{0,15}$",
+            "description": "`null` for the landscape: only `admin` and `viewer`.",
+            "default": null
+          },
+          "targets": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "For `puller`: the export targets. Required for `puller`."
+          },
+          "expires_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "subject",
+          "role"
+        ],
+        "description": "The body of `grants.create`."
+      },
+      "GrantList": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Grant"
+            }
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "description": "The answer of `grants.list`."
+      },
+      "GrantPath": {
+        "type": "object",
+        "properties": {
+          "grant": {
+            "type": "string",
+            "pattern": "^grant_[0-9A-HJKMNP-TV-Z]{26}$"
+          }
+        },
+        "required": [
+          "grant"
+        ],
+        "description": "The path of `grants.delete`."
+      },
+      "GrantsQuery": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "space": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^[a-z][a-z0-9-]{0,15}$",
+            "description": "The space. Without it, the answer holds the landscape grants."
+          },
+          "subject": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^(person|team|service|agent|system):[0-9A-HJKMNP-TV-Z]{26}$"
+          }
+        },
+        "description": "The query of `grants.list`."
+      },
       "JoinPolicy": {
         "type": "string",
         "enum": [
@@ -3373,6 +5127,83 @@ expression: document
         ],
         "description": "Text for forms and docs: one string, or a map of BCP 47 tags."
       },
+      "Me": {
+        "type": "object",
+        "properties": {
+          "subject": {
+            "$ref": "#/components/schemas/SubjectInfo"
+          },
+          "acts_for": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SubjectInfo"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The person that an agent acts for."
+          },
+          "teams": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Team"
+            },
+            "description": "The teams of the person at the last login."
+          },
+          "grants": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Grant"
+            },
+            "description": "The grants of the subject and of its teams. An agent shows the\ngrants of its person."
+          },
+          "auth": {
+            "$ref": "#/components/schemas/AuthKind"
+          },
+          "scopes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Scope"
+            }
+          },
+          "spaces": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,15}$"
+            },
+            "description": "The spaces of the token. `null` means no limit."
+          },
+          "csrf": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The value of the header `X-Bembel-Csrf` for writes of a session."
+          },
+          "session_ends_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "The end of the session: the earlier of the idle end and the total\nend."
+          }
+        },
+        "required": [
+          "subject",
+          "teams",
+          "grants",
+          "auth",
+          "scopes",
+          "spaces"
+        ],
+        "description": "The answer of `me.get`."
+      },
       "Mode": {
         "type": "string",
         "enum": [
@@ -3381,6 +5212,86 @@ expression: document
           "both"
         ],
         "description": "Who writes the values of a field."
+      },
+      "NewToken": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^tok_[0-9A-HJKMNP-TV-Z]{26}$"
+          },
+          "subject": {
+            "type": "string",
+            "pattern": "^(person|team|service|agent|system):[0-9A-HJKMNP-TV-Z]{26}$"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/TokenKind"
+          },
+          "name": {
+            "type": "string"
+          },
+          "scopes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Scope"
+            }
+          },
+          "spaces": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,15}$"
+            }
+          },
+          "record": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^[a-z][a-z0-9-]{0,15}/[a-z][a-z0-9-]{0,15}:[a-z][a-z0-9-]{0,47}/[0-9A-HJKMNP-TV-Z]{26}$"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "last_used_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "revoked_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "token": {
+            "type": "string",
+            "description": "The secret: the prefix of the kind and 32 random bytes in base32."
+          }
+        },
+        "required": [
+          "id",
+          "subject",
+          "kind",
+          "name",
+          "scopes",
+          "spaces",
+          "created_at",
+          "expires_at",
+          "token"
+        ],
+        "description": "A new token. The server shows `token` one time only."
       },
       "OperationPath": {
         "type": "object",
@@ -3510,6 +5421,37 @@ expression: document
           "items": {
             "type": "array",
             "items": {
+              "$ref": "#/components/schemas/AuditRow"
+            }
+          },
+          "next_page_token": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "count": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "uint64",
+            "minimum": 0,
+            "description": "The total, when the call asks for `count`."
+          }
+        },
+        "required": [
+          "items",
+          "next_page_token"
+        ],
+        "description": "One page of a list. Only `next_page_token: null` ends the list."
+      },
+      "Page4": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
               "$ref": "#/components/schemas/Space"
             }
           },
@@ -3534,6 +5476,64 @@ expression: document
           "next_page_token"
         ],
         "description": "One page of a list. Only `next_page_token: null` ends the list."
+      },
+      "Permission": {
+        "type": "string",
+        "enum": [
+          "space.read",
+          "branch.write",
+          "word.write",
+          "join.request",
+          "join.approve",
+          "export.admin",
+          "space.admin",
+          "main.write",
+          "observe.write",
+          "export.pull",
+          "token.enroll",
+          "landscape.admin",
+          "audit.read"
+        ],
+        "description": "A permission that an operation requires."
+      },
+      "Permissions": {
+        "type": "object",
+        "properties": {
+          "space": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^[a-z][a-z0-9-]{0,15}$",
+            "description": "`null` for the landscape."
+          },
+          "permissions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Permission"
+            }
+          }
+        },
+        "required": [
+          "space",
+          "permissions"
+        ],
+        "description": "The answer of `me.permissions`."
+      },
+      "PermissionsQuery": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "space": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^[a-z][a-z0-9-]{0,15}$",
+            "description": "The space. Without it, the answer holds the landscape permissions."
+          }
+        },
+        "description": "The query of `me.permissions`."
       },
       "PoolDecl": {
         "type": "object",
@@ -3655,6 +5655,20 @@ expression: document
         ],
         "description": "A profile gate: each record that a branch creates or changes, of the\nnamed kinds, must pass the profile."
       },
+      "Role": {
+        "type": "string",
+        "enum": [
+          "viewer",
+          "editor",
+          "owner",
+          "admin",
+          "observer",
+          "writer",
+          "puller",
+          "enroller"
+        ],
+        "description": "A role of a grant."
+      },
       "SchemaQuery": {
         "type": "object",
         "additionalProperties": false,
@@ -3669,6 +5683,94 @@ expression: document
           }
         },
         "description": "The query of `words.schema`."
+      },
+      "Scope": {
+        "type": "string",
+        "enum": [
+          "read",
+          "write",
+          "observe",
+          "main",
+          "pull",
+          "enroll",
+          "join",
+          "admin"
+        ],
+        "description": "A scope of a token or a session."
+      },
+      "Service": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^(person|team|service|agent|system):[0-9A-HJKMNP-TV-Z]{26}$"
+          },
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "space": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{0,15}$"
+          },
+          "sources": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "disabled": {
+            "type": "boolean"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "description",
+          "space",
+          "sources",
+          "disabled",
+          "created_at"
+        ],
+        "description": "A service subject."
+      },
+      "ServiceCreate": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "`^[a-z][a-z0-9-]{0,47}$`. The handle is `service:<name>`."
+          },
+          "description": {
+            "type": "string",
+            "default": ""
+          },
+          "space": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{0,15}$",
+            "description": "The space of the service."
+          },
+          "sources": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The sources that the service may report in `observations.post`.",
+            "default": []
+          }
+        },
+        "required": [
+          "name",
+          "space"
+        ],
+        "description": "The body of `services.create`."
       },
       "Space": {
         "type": "object",
@@ -3809,13 +5911,19 @@ expression: document
             "default": [
               "en"
             ]
+          },
+          "chat": {
+            "type": "boolean",
+            "description": "`false` turns the chat off for the space.",
+            "default": true
           }
         },
         "required": [
           "join_policy",
           "direct_main",
           "profile_gates",
-          "languages"
+          "languages",
+          "chat"
         ],
         "description": "The settings of a space. Only `space.admin` changes them."
       },
@@ -3844,6 +5952,55 @@ expression: document
         ],
         "description": "How the server chooses a span."
       },
+      "SubjectInfo": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^(person|team|service|agent|system):[0-9A-HJKMNP-TV-Z]{26}$"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/SubjectKind"
+          },
+          "handle": {
+            "type": "string",
+            "description": "`former-<8 hex>` after `subjects.forget`."
+          },
+          "disabled": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "handle",
+          "disabled"
+        ],
+        "description": "A subject in an answer. Names come from the `subject` table at read\ntime."
+      },
+      "SubjectKind": {
+        "type": "string",
+        "enum": [
+          "person",
+          "team",
+          "service",
+          "agent",
+          "system"
+        ],
+        "description": "The kind of a subject."
+      },
+      "SubjectPath": {
+        "type": "object",
+        "properties": {
+          "subject": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "subject"
+        ],
+        "description": "The path of `subjects.forget`. The subject id or its bare ULID."
+      },
       "Take": {
         "type": "string",
         "enum": [
@@ -3852,6 +6009,64 @@ expression: document
           "value"
         ],
         "description": "Which side a conflict resolution takes."
+      },
+      "Team": {
+        "type": "object",
+        "properties": {
+          "handle": {
+            "type": "string"
+          },
+          "oidc_group": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "handle",
+          "oidc_group",
+          "title"
+        ],
+        "description": "A team: a group of people with a handle. It maps to one OIDC group."
+      },
+      "TeamCreate": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "handle": {
+            "type": "string",
+            "description": "`^[a-z][a-z0-9-]{1,31}$`."
+          },
+          "oidc_group": {
+            "type": "string",
+            "description": "The group of the OIDC provider. Unique."
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "handle",
+          "oidc_group",
+          "title"
+        ],
+        "description": "The body of `teams.create`."
+      },
+      "TeamList": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Team"
+            }
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "description": "The answer of `teams.list`."
       },
       "TemplateChild": {
         "type": "object",
@@ -3933,6 +6148,195 @@ expression: document
           "link"
         ],
         "description": "Child records that a template adds to a new record."
+      },
+      "TokenCreate": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "subject": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^(person|team|service|agent|system):[0-9A-HJKMNP-TV-Z]{26}$",
+            "description": "The holder. Default: the actor. An agent token names the agent; a\nservice token names the service."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/TokenKind"
+          },
+          "scopes": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/Scope"
+            },
+            "description": "Default: `read`."
+          },
+          "spaces": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,15}$"
+            },
+            "description": "The token works only in these spaces."
+          },
+          "record": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^[a-z][a-z0-9-]{0,15}/[a-z][a-z0-9-]{0,15}:[a-z][a-z0-9-]{0,47}/[0-9A-HJKMNP-TV-Z]{26}$",
+            "description": "A record-bound service token: one host record."
+          },
+          "expires_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Default and upper limit: the longest life of the kind."
+          },
+          "name": {
+            "type": "string",
+            "default": ""
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "description": "The body of `tokens.create`."
+      },
+      "TokenInfo": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^tok_[0-9A-HJKMNP-TV-Z]{26}$"
+          },
+          "subject": {
+            "type": "string",
+            "pattern": "^(person|team|service|agent|system):[0-9A-HJKMNP-TV-Z]{26}$"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/TokenKind"
+          },
+          "name": {
+            "type": "string"
+          },
+          "scopes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Scope"
+            }
+          },
+          "spaces": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,15}$"
+            }
+          },
+          "record": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^[a-z][a-z0-9-]{0,15}/[a-z][a-z0-9-]{0,15}:[a-z][a-z0-9-]{0,47}/[0-9A-HJKMNP-TV-Z]{26}$"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "last_used_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "revoked_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "subject",
+          "kind",
+          "name",
+          "scopes",
+          "spaces",
+          "created_at",
+          "expires_at"
+        ],
+        "description": "A token without its secret."
+      },
+      "TokenKind": {
+        "type": "string",
+        "enum": [
+          "personal",
+          "service",
+          "agent"
+        ],
+        "description": "The kind of a token."
+      },
+      "TokenList": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TokenInfo"
+            }
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "description": "The answer of `tokens.list`."
+      },
+      "TokenPath": {
+        "type": "object",
+        "properties": {
+          "token": {
+            "type": "string",
+            "pattern": "^tok_[0-9A-HJKMNP-TV-Z]{26}$"
+          }
+        },
+        "required": [
+          "token"
+        ],
+        "description": "The path of `tokens.revoke`."
+      },
+      "TokensQuery": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "subject": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^(person|team|service|agent|system):[0-9A-HJKMNP-TV-Z]{26}$",
+            "description": "Default: the actor and its agents. Other subjects need\n`landscape.admin`."
+          }
+        },
+        "description": "The query of `tokens.list`."
       },
       "UniqueScope": {
         "type": "string",
