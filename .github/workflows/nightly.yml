@@ -1,0 +1,107 @@
+name: Nightly
+
+# The slow test tiers: the property tests at full size, the advisories of
+# the dependencies and the cluster tier with kind. The release workflow
+# calls this workflow as a gate. A pull request with the label e2e runs
+# the cluster tier.
+on:
+  schedule:
+    - cron: "17 2 * * *"
+  workflow_dispatch:
+  workflow_call:
+  pull_request:
+    types: [labeled, opened, synchronize, reopened]
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_VERSION: "1.97.0"
+
+jobs:
+  property:
+    name: Property tests at full size
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: bembel
+          POSTGRES_PASSWORD: bembel
+          POSTGRES_DB: bembel
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready --username bembel --dbname bembel"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+    env:
+      DATABASE_URL: postgres://bembel:bembel@localhost:5432/bembel
+      # 10 000 pure cases. The database cases stop at 1 000.
+      PROPTEST_CASES: "10000"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: ${{ env.RUST_VERSION }}
+      - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest@0.9.152
+      - run: cargo nextest run --workspace --locked --no-tests=pass --no-fail-fast
+      # A failed case writes its seed to proptest-regressions/. Commit the
+      # file so that each later run tests the case first.
+      - name: Keep the seeds of failed cases
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: proptest-regressions
+          path: crates/**/proptest-regressions/
+          if-no-files-found: ignore
+
+  advisories:
+    name: Advisories
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: ${{ env.RUST_VERSION }}
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-deny@0.22.3,cargo-audit@0.23.0
+      - run: cargo deny --locked check advisories
+      - run: cargo audit
+
+  cluster:
+    name: Cluster tier (kind)
+    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'e2e')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    concurrency:
+      group: cluster-${{ github.event_name }}-${{ github.ref }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+    steps:
+      - uses: actions/checkout@v7
+      # kind, kubectl and helm at the versions of mise.toml.
+      - uses: jdx/mise-action@v5
+        with:
+          install_args: kind kubectl helm
+      - name: Create the kind cluster bembel-dev with Bembel
+        run: deploy/dev/up.sh
+      - name: Smoke test
+        run: deploy/dev/smoke.sh
+      - name: Show the state of the cluster
+        if: failure()
+        run: |
+          kubectl get pods --all-namespaces --output wide || true
+          kubectl get events --all-namespaces --sort-by=.lastTimestamp || true
+          kubectl describe pods || true
+          kubectl get clusters.postgresql.cnpg.io --output yaml || true
+          kubectl logs deployment/bembel --all-containers --tail=200 || true
+          kubectl -n keycloak logs deployment/keycloak --tail=100 || true
+      - name: Delete the kind cluster
+        if: always()
+        run: deploy/dev/down.sh
