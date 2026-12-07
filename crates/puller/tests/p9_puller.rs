@@ -1,0 +1,385 @@
+//! The puller against a fake server: verify, check, install, report,
+//! keep and rollback.
+
+use std::collections::BTreeMap;
+use std::net::SocketAddr;
+use std::path::Path;
+use std::sync::{Arc, Mutex};
+
+use axum::Router;
+use axum::body::Bytes;
+use axum::extract::{RawQuery, State};
+use axum::http::{HeaderMap, StatusCode};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post};
+use bembel_core::dto::exports::{Manifest, TargetKind};
+use bembel_puller::config::{Each, Step};
+use bembel_puller::{Config, Outcome, Puller};
+use ed25519_dalek::{Signer as _, SigningKey};
+use serde_json::Value;
+use sha2::{Digest as _, Sha256};
+
+const TARGET: &str = "/v1/spaces/net/exports/dns-primary";
+
+#[derive(Default)]
+struct Fake {
+    /// The build id and the envelope that the server serves.
+    serving: Option<(String, Vec<u8>)>,
+    reports: Vec<Value>,
+    queries: Vec<String>,
+}
+
+type Shared = Arc<Mutex<Fake>>;
+
+async fn bundle(
+    State(fake): State<Shared>,
+    headers: HeaderMap,
+    RawQuery(query): RawQuery,
+) -> Response {
+    let mut fake = fake.lock().unwrap();
+    fake.queries.push(query.unwrap_or_default());
+    let Some((build, envelope)) = fake.serving.clone() else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let etag = format!("\"{build}\"");
+    if headers
+        .get("if-none-match")
+        .is_some_and(|v| v.to_str().unwrap() == etag)
+    {
+        return StatusCode::NOT_MODIFIED.into_response();
+    }
+    ([("etag", etag)], envelope).into_response()
+}
+
+async fn report(State(fake): State<Shared>, headers: HeaderMap, body: Bytes) -> StatusCode {
+    assert!(headers.contains_key("idempotency-key"));
+    assert_eq!(headers["authorization"], "Bearer puller-token");
+    let body: Value = serde_json::from_slice(&body).unwrap();
+    fake.lock().unwrap().reports.push(body);
+    StatusCode::NO_CONTENT
+}
+
+async fn server() -> (SocketAddr, Shared) {
+    let fake: Shared = Arc::default();
+    let app = Router::new()
+        .route(&format!("{TARGET}/bundle"), get(bundle))
+        .route(&format!("{TARGET}/reports"), post(report))
+        .with_state(fake.clone());
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    (addr, fake)
+}
+
+fn key() -> SigningKey {
+    SigningKey::from_bytes(&[7; 32])
+}
+
+fn build_id(n: u32) -> String {
+    format!("build_01JF5B2X9Q8M2Q9W4X6Y1B0C{n:02}")
+}
+
+fn tar(parts: &[(&str, Vec<u8>)]) -> Vec<u8> {
+    let mut builder = tar::Builder::new(Vec::new());
+    for (path, data) in parts {
+        let mut header = tar::Header::new_ustar();
+        header.set_entry_type(tar::EntryType::Regular);
+        header.set_mode(0o644);
+        header.set_size(data.len() as u64);
+        builder
+            .append_data(&mut header, path, data.as_slice())
+            .unwrap();
+    }
+    builder.into_inner().unwrap()
+}
+
+fn hex256(data: &[u8]) -> String {
+    hex::encode(Sha256::digest(data))
+}
+
+fn zone(serial: u32, body: &str) -> String {
+    format!(
+        "$ORIGIN example.org.\n$TTL 3600\n@\t3600\tIN\tSOA\tns1.example.org. hostmaster.example.org. {serial} 3600 900 604800 300\n{body}\n"
+    )
+}
+
+/// A signed envelope of one build with one zone.
+fn envelope(n: u32, generation: i64, zone_body: &str, signer: &SigningKey) -> Vec<u8> {
+    let serial = 2026120700 + n;
+    let files: BTreeMap<String, Vec<u8>> = BTreeMap::from([
+        (
+            "zones/default.conf".to_owned(),
+            b"zone \"example.org\" { type primary; file \"zones/default/example.org.zone\"; };\n"
+                .to_vec(),
+        ),
+        (
+            "zones/default/example.org.zone".to_owned(),
+            zone(serial, zone_body).into_bytes(),
+        ),
+    ]);
+    let bundle = tar(&files
+        .iter()
+        .map(|(p, d)| (p.as_str(), d.clone()))
+        .collect::<Vec<_>>());
+    let manifest = Manifest {
+        format: Manifest::FORMAT,
+        kind: TargetKind::Bind,
+        target: "dns-primary".parse().unwrap(),
+        instance: "dc1".into(),
+        space: "net".parse().unwrap(),
+        build: build_id(n).parse().unwrap(),
+        generation,
+        snapshot: BTreeMap::from([("net".into(), 48000 + i64::from(n))]),
+        key_id: "export-1".into(),
+        bundle_sha256: hex256(&bundle),
+        files: files.iter().map(|(p, d)| (p.clone(), hex256(d))).collect(),
+        serials: BTreeMap::from([("default/example.org".into(), serial)]),
+        root: None,
+        change_sets: Vec::new(),
+    };
+    let manifest = serde_json::to_vec(&manifest).unwrap();
+    let signature = signer.sign(&manifest).to_bytes().to_vec();
+    tar(&[
+        ("manifest.json", manifest),
+        ("manifest.json.sig", signature),
+        ("bundle.tar", bundle),
+    ])
+}
+
+fn serve(fake: &Shared, n: u32, generation: i64, zone_body: &str) {
+    fake.lock().unwrap().serving = Some((build_id(n), envelope(n, generation, zone_body, &key())));
+}
+
+fn config(addr: SocketAddr, dir: &Path) -> Config {
+    use base64::Engine as _;
+    let public = base64::engine::general_purpose::STANDARD.encode(key().verifying_key().to_bytes());
+    let log = dir.join("apply.log");
+    let mut config = Config::parse(&format!(
+        "url: http://{addr}\ntoken: puller-token\nspace: net\ntarget: dns-primary\nkind: bind\n\
+         trusted_keys: [{{id: export-1, public_key: \"{public}\"}}]\n"
+    ))
+    .unwrap();
+    config.dir = Some(dir.join("bind"));
+    // The check reads each zone; a zone without the word `good` fails.
+    config.check = Some(vec![Step {
+        run: vec!["grep".into(), "-q".into(), "good".into(), "{file}".into()],
+        each: Each::Zone,
+    }]);
+    config.apply = Some(vec![Step {
+        run: vec![
+            "sh".into(),
+            "-c".into(),
+            format!("echo reload {{zone}} {{view}} >> {}", log.display()),
+        ],
+        each: Each::ChangedZone,
+    }]);
+    config
+}
+
+fn current(puller: &Puller) -> Option<String> {
+    puller.store.current()
+}
+
+fn reports(fake: &Shared) -> Vec<Value> {
+    fake.lock().unwrap().reports.clone()
+}
+
+#[tokio::test]
+async fn a_bundle_installs_reports_and_the_last_five_stay() {
+    let (addr, fake) = server().await;
+    let dir = tempfile::tempdir().unwrap();
+    let puller = Puller::new(config(addr, dir.path())).unwrap();
+
+    for n in 1..=7u32 {
+        serve(
+            &fake,
+            n,
+            i64::from(n),
+            &format!("www\tIN\tTXT\t\"good {n}\""),
+        );
+        let outcome = puller.pull_once().await.unwrap();
+        assert_eq!(outcome, Outcome::Installed(build_id(n)));
+    }
+    assert_eq!(current(&puller).as_deref(), Some(build_id(7).as_str()));
+    let served = std::fs::read_to_string(
+        dir.path()
+            .join("bind/current/zones/default/example.org.zone"),
+    )
+    .unwrap();
+    assert!(served.contains("good 7"));
+
+    // The last five releases stay on disk.
+    let on_disk: Vec<String> = puller.store.on_disk().into_keys().collect();
+    assert_eq!(on_disk, (3..=7).map(build_id).collect::<Vec<_>>());
+
+    // The same build again: 304.
+    assert_eq!(puller.pull_once().await.unwrap(), Outcome::NotModified);
+    let queries = fake.lock().unwrap().queries.clone();
+    assert_eq!(
+        queries.last().unwrap(),
+        "generation=7&serials=default/example.org:2026120707"
+    );
+
+    let reports = reports(&fake);
+    assert_eq!(reports.len(), 7);
+    assert_eq!(reports[6]["build"], build_id(7));
+    assert_eq!(reports[6]["result"], "ok");
+    assert_eq!(
+        reports[6]["detail"]["serials"]["default/example.org"],
+        2026120707
+    );
+    let log = std::fs::read_to_string(dir.path().join("apply.log")).unwrap();
+    assert_eq!(log.lines().count(), 7);
+    assert_eq!(log.lines().next(), Some("reload example.org default"));
+}
+
+#[tokio::test]
+async fn a_bad_signature_or_hash_is_refused() {
+    let (addr, fake) = server().await;
+    let dir = tempfile::tempdir().unwrap();
+    let puller = Puller::new(config(addr, dir.path())).unwrap();
+
+    let other = SigningKey::from_bytes(&[9; 32]);
+    fake.lock().unwrap().serving = Some((build_id(1), envelope(1, 1, "good", &other)));
+    let outcome = puller.pull_once().await.unwrap();
+    let Outcome::Failed { step, message, .. } = outcome else {
+        panic!("{outcome:?}");
+    };
+    assert_eq!(step, "verify");
+    assert!(message.contains("signature"), "{message}");
+    assert_eq!(current(&puller), None);
+    let reports = reports(&fake);
+    assert_eq!(reports[0]["result"], "failed");
+    assert_eq!(reports[0]["detail"]["step"], "verify");
+
+    // A changed byte in a file breaks the hash of bundle.tar.
+    let mut bytes = envelope(2, 2, "good", &key());
+    let at = bytes
+        .windows(4)
+        .position(|w| w == b"good")
+        .expect("the zone text in the envelope");
+    bytes[at] = b'G';
+    fake.lock().unwrap().serving = Some((build_id(2), bytes));
+    let outcome = puller.pull_once().await.unwrap();
+    assert!(
+        matches!(&outcome, Outcome::Failed { step: "verify", message, .. } if message.contains("hash")),
+        "{outcome:?}"
+    );
+    assert!(puller.store.on_disk().is_empty());
+}
+
+#[tokio::test]
+async fn a_failed_check_keeps_the_current_release() {
+    let (addr, fake) = server().await;
+    let dir = tempfile::tempdir().unwrap();
+    let puller = Puller::new(config(addr, dir.path())).unwrap();
+
+    serve(&fake, 1, 1, "www\tIN\tTXT\t\"good\"");
+    assert_eq!(
+        puller.pull_once().await.unwrap(),
+        Outcome::Installed(build_id(1))
+    );
+    serve(&fake, 2, 2, "www\tIN\tTXT\t\"bad\"");
+    let outcome = puller.pull_once().await.unwrap();
+    assert!(
+        matches!(&outcome, Outcome::Failed { step: "check", .. }),
+        "{outcome:?}"
+    );
+    assert_eq!(current(&puller).as_deref(), Some(build_id(1).as_str()));
+    assert!(!puller.store.release_dir(&build_id(2)).exists());
+    let reports = reports(&fake);
+    let last = reports.last().unwrap();
+    assert_eq!(last["build"], build_id(2));
+    assert_eq!(last["result"], "failed");
+    assert_eq!(last["detail"]["step"], "check");
+    // The served serial is the one of the current release.
+    assert_eq!(last["detail"]["serials"]["default/example.org"], 2026120701);
+}
+
+#[tokio::test]
+async fn a_lower_generation_is_refused_and_a_failed_apply_goes_back() {
+    let (addr, fake) = server().await;
+    let dir = tempfile::tempdir().unwrap();
+    let mut config = config(addr, dir.path());
+    let puller = Puller::new(config.clone()).unwrap();
+    serve(&fake, 5, 5, "good");
+    assert_eq!(
+        puller.pull_once().await.unwrap(),
+        Outcome::Installed(build_id(5))
+    );
+    serve(&fake, 3, 3, "good");
+    let outcome = puller.pull_once().await.unwrap();
+    assert!(
+        matches!(&outcome, Outcome::Failed { step: "verify", message, .. } if message.contains("generation")),
+        "{outcome:?}"
+    );
+
+    config.apply = Some(vec![Step {
+        run: vec!["false".into()],
+        each: Each::Once,
+    }]);
+    let puller = Puller::new(config).unwrap();
+    serve(&fake, 6, 6, "good 6");
+    let outcome = puller.pull_once().await.unwrap();
+    assert!(
+        matches!(&outcome, Outcome::Failed { step: "apply", .. }),
+        "{outcome:?}"
+    );
+    assert_eq!(current(&puller).as_deref(), Some(build_id(5).as_str()));
+}
+
+#[tokio::test]
+async fn rollback_works_without_bembel_and_holds_until_a_newer_build() {
+    let (addr, fake) = server().await;
+    let dir = tempfile::tempdir().unwrap();
+    let puller = Puller::new(config(addr, dir.path())).unwrap();
+    for n in 1..=3u32 {
+        serve(&fake, n, i64::from(n), &format!("good {n}"));
+        puller.pull_once().await.unwrap();
+    }
+
+    // No server for the rollback: a puller with a closed port.
+    let mut offline = config(addr, dir.path());
+    offline.url = "http://127.0.0.1:9".into();
+    let offline = Puller::new(offline).unwrap();
+    let back = offline.rollback(None).await.unwrap();
+    assert_eq!(back, build_id(2));
+    assert_eq!(current(&puller).as_deref(), Some(build_id(2).as_str()));
+    let served = std::fs::read_to_string(
+        dir.path()
+            .join("bind/current/zones/default/example.org.zone"),
+    )
+    .unwrap();
+    assert!(served.contains("good 2"));
+
+    // The server still serves build 3: the rollback holds.
+    let outcome = puller.pull_once().await.unwrap();
+    assert!(
+        matches!(outcome, Outcome::NotModified | Outcome::Held(_)),
+        "{outcome:?}"
+    );
+    assert_eq!(current(&puller).as_deref(), Some(build_id(2).as_str()));
+
+    // `--to` an older release.
+    assert_eq!(
+        offline.rollback(Some(&build_id(1))).await.unwrap(),
+        build_id(1)
+    );
+    assert_eq!(current(&puller).as_deref(), Some(build_id(1).as_str()));
+    // A tampered release is refused.
+    let zone = puller
+        .store
+        .release_dir(&build_id(3))
+        .join("zones/default/example.org.zone");
+    std::fs::write(&zone, "good but changed").unwrap();
+    let error = offline.rollback(Some(&build_id(3))).await.unwrap_err();
+    assert!(error.contains("hash"), "{error}");
+
+    // A newer build ends the hold.
+    serve(&fake, 4, 4, "good 4");
+    assert_eq!(
+        puller.pull_once().await.unwrap(),
+        Outcome::Installed(build_id(4))
+    );
+    assert!(puller.store.state().unwrap().held.is_none());
+}
