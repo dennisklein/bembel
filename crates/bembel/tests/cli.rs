@@ -49,7 +49,15 @@ fn help_lists_the_subcommands() {
 #[test]
 fn exit_codes() {
     assert_eq!(bembel(&["no-such-command"]).status.code(), Some(2));
-    assert_eq!(bembel(&["import", "csv"]).status.code(), Some(1));
+    assert_eq!(bembel(&["import", "csv"]).status.code(), Some(2));
+    let missing = [
+        "import",
+        "csv",
+        "--map",
+        "/nonexistent/map.yaml",
+        "racks.csv",
+    ];
+    assert_eq!(bembel(&missing).status.code(), Some(1));
 }
 
 #[test]
