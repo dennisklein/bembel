@@ -1,11 +1,25 @@
 name: CI
 
+# The tests compare the generated reference pages with the code, so a
+# change to one of these pages runs the tests too.
 on:
   push:
     branches: [main]
-    paths-ignore: ["docs/**", "**/*.md"]
+    paths:
+      - "**"
+      - "!docs/**"
+      - "!**/*.md"
+      - "docs/src/content/docs/reference/cli.md"
+      - "docs/src/content/docs/reference/config.md"
+      - "docs/src/content/docs/reference/helm.md"
   pull_request:
-    paths-ignore: ["docs/**", "**/*.md"]
+    paths:
+      - "**"
+      - "!docs/**"
+      - "!**/*.md"
+      - "docs/src/content/docs/reference/cli.md"
+      - "docs/src/content/docs/reference/config.md"
+      - "docs/src/content/docs/reference/helm.md"
 
 permissions:
   contents: read
