@@ -5,7 +5,8 @@
 //! - `/authorize` logs in the current user at once and redirects back.
 //! - The token endpoint checks the client secret and PKCE `S256`.
 //! - A device code waits until [`FakeIssuer::approve`], or until
-//!   [`FakeIssuer::auto_approve`] is on.
+//!   [`FakeIssuer::auto_approve`] is on. The device grant needs PKCE
+//!   `S256`, as Keycloak does for a client with a PKCE method.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -80,6 +81,7 @@ struct CodeGrant {
 struct DeviceGrant {
     user_code: String,
     approved: Option<String>,
+    challenge: String,
 }
 
 struct Shared {
@@ -393,6 +395,9 @@ async fn token(
             let Some(grant) = devices.get(field("device_code")) else {
                 return refusal("expired_token");
             };
+            if pkce(field("code_verifier")) != grant.challenge {
+                return refusal("invalid_grant");
+            }
             match grant.approved.clone() {
                 None => refusal("authorization_pending"),
                 Some(sub) => {
@@ -417,6 +422,13 @@ async fn device(
         )
             .into_response();
     }
+    let challenge = match (
+        form.get("code_challenge"),
+        form.get("code_challenge_method").map(String::as_str),
+    ) {
+        (Some(challenge), Some("S256")) => challenge.clone(),
+        _ => return refusal("invalid_request"),
+    };
     let device_code = shared.next("device");
     let n = shared.counter.fetch_add(1, Ordering::Relaxed);
     let user_code = format!("BMBL-{n:04}");
@@ -429,6 +441,7 @@ async fn device(
         DeviceGrant {
             user_code: user_code.clone(),
             approved,
+            challenge,
         },
     );
     let url = &shared.url;

@@ -48,6 +48,9 @@ struct LoginState {
 #[derive(Debug, Serialize, Deserialize)]
 struct DeviceState {
     device_code: String,
+    /// The PKCE verifier of the grant. A provider can require PKCE for the
+    /// device grant, as for the code flow (Keycloak does).
+    verifier: String,
     exp: Timestamp,
 }
 
@@ -346,11 +349,14 @@ pub async fn device_start(State(state): State<AppState>) -> Answer {
     let provider = provider(&state, AT)?;
     let auth = &state.config().auth;
     let client_secret = client_secret(&state);
+    let verifier = secret::random_text();
     let body = provider
         .device(&[
             ("client_id", &auth.client_id),
             ("client_secret", &client_secret),
             ("scope", SCOPES),
+            ("code_challenge", &secret::pkce_challenge(&verifier)),
+            ("code_challenge_method", "S256"),
         ])
         .await
         .map_err(|e| unavailable(e, AT))?;
@@ -362,6 +368,7 @@ pub async fn device_start(State(state): State<AppState>) -> Answer {
         "device",
         &DeviceState {
             device_code,
+            verifier,
             exp: now + TimeDelta::seconds(expires_in as i64),
         },
     );
@@ -412,6 +419,7 @@ pub async fn device_token(State(state): State<AppState>, Json(poll): Json<Device
             ("device_code", &device.device_code),
             ("client_id", &auth.client_id),
             ("client_secret", &client_secret),
+            ("code_verifier", &device.verifier),
         ])
         .await
         .map_err(|e| unavailable(e, AT))?;
