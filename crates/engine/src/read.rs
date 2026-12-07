@@ -544,6 +544,18 @@ impl Engine {
         view: &SpaceView,
         things: &[Uuid],
     ) -> Result<Vec<ReadRow>> {
+        let rows = self.view_rows(conn, view, things).await?;
+        Ok(rows.into_iter().filter(|r| !r.deleted).collect())
+    }
+
+    /// The rows of some things of a view, with the tombstones of a branch
+    /// and of the history.
+    pub async fn view_rows(
+        &self,
+        conn: &mut Conn,
+        view: &SpaceView,
+        things: &[Uuid],
+    ) -> Result<Vec<ReadRow>> {
         if things.is_empty() {
             return Ok(Vec::new());
         }
@@ -568,7 +580,7 @@ impl Engine {
             }
         }
         .db()?;
-        Ok(rows.into_iter().filter(|r| !r.deleted).collect())
+        Ok(rows)
     }
 
     /// The records of some things of a view, with their observed values.

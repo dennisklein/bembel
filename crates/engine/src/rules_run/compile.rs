@@ -135,6 +135,8 @@ pub(crate) fn rule(
             || checked.relations.iter().any(|call| match &call.relation {
                 Relation::Find { kind, .. } => other_space(kind, space),
                 Relation::Children(kind) | Relation::Edges(kind) => other_space(kind, space),
+                // A field of a word of another space: a pin.
+                Relation::Backrefs(path) => words.get(&path.word).is_none(),
                 _ => false,
             })
     };

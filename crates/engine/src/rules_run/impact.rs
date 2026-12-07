@@ -13,7 +13,7 @@ use serde_json::Value;
 use uuid::Uuid;
 
 use super::compile::{Rule, kinds_of};
-use super::loader::{named_things, referring, things_of_kinds};
+use super::loader::{group_kinds, named_things, referring, things_of_kinds};
 use super::{Impact, Scope};
 
 /// The records of a run.
@@ -141,7 +141,7 @@ pub(crate) async fn targets(
 ) -> Result<Targets> {
     let mut out = Targets::default();
     if impact.full {
-        for thing in things_of_kinds(conn, scope, None).await? {
+        for thing in things_of_kinds(conn, scope.space.id, scope.branch, scope.main, None).await? {
             out.things.insert(from_uuid(thing));
         }
         return Ok(out);
@@ -157,14 +157,26 @@ pub(crate) async fn targets(
         kinds.extend(kinds_of_word(scope, rules, name));
     }
     // Rules that read past 3 hops or use find(): all records of `on`.
+    // A change of any record can change the members of a computed group,
+    // so rules that read memberships impact all records of `on` as well.
     if !impact.things.is_empty() {
-        for rule in rules.iter().filter(|r| r.impacts_all()) {
+        let computed = !group_kinds(scope.words).is_empty();
+        let reads_groups = |rule: &Rule| {
+            rule.calls()
+                .any(|c| matches!(c.relation, Relation::Members | Relation::Groups))
+        };
+        for rule in rules
+            .iter()
+            .filter(|r| r.impacts_all() || (computed && reads_groups(r)))
+        {
             kinds.extend(rule.kinds.iter().cloned());
         }
     }
     if !kinds.is_empty() {
         let names: Vec<String> = kinds.iter().map(ToString::to_string).collect();
-        for thing in things_of_kinds(conn, scope, Some(&names)).await? {
+        let found =
+            things_of_kinds(conn, scope.space.id, scope.branch, scope.main, Some(&names)).await?;
+        for thing in found {
             out.things.insert(from_uuid(thing));
         }
     }

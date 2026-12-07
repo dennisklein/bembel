@@ -758,3 +758,248 @@ async fn things_and_search(pool: PgPool) {
             .is_err()
     );
 }
+
+const VM_TYPE: &str = "
+word: kind
+name: config/vm-type
+description: A size of virtual machines.
+fields:
+  cores: {type: integer}
+";
+
+const VM: &str = "
+word: kind
+name: config/vm
+description: A virtual machine. It takes its cores from its type.
+fields:
+  name: {type: string}
+  type: {type: ref, target: config/vm-type}
+  cores: {type: integer, from: type}
+";
+
+const POOL: &str = "
+word: kind
+name: config/pool
+description: A computed group of hosts.
+fields:
+  name: {type: string}
+  filter: {type: text, members: config/host}
+";
+
+const MEMBER: &str = "
+word: kind
+name: config/member
+description: A static member of a group.
+fields:
+  host: {type: ref, target: config/host, end: a, max: none}
+  group: {type: ref, target: config/group, end: b, max: none}
+";
+
+/// A seed with the CEL engine.
+async fn cel_seed(pool: PgPool) -> Seed {
+    let config = Config::default();
+    let limits = bembel_rules::RuleLimits {
+        max_static_cost: config.rules.max_static_cost,
+        max_runtime_cost: config.rules.max_runtime_cost,
+        eval_timeout: config.rules.eval_timeout,
+    };
+    let rules = Arc::new(bembel_rules::CelRules::new(limits, Vec::new()));
+    seed_with(pool, config, rules, Arc::new(bembel_engine::AllowAll)).await
+}
+
+fn names(page: &bembel_core::dto::read::RecordPage, field: &str) -> Vec<Value> {
+    let path = field.parse().unwrap();
+    page.items
+        .iter()
+        .map(|r| r.values.get(&path).cloned().unwrap_or(Value::Null))
+        .collect()
+}
+
+#[sqlx::test(migrator = "bembel_store::MIGRATOR")]
+async fn filters_and_columns_read_derived_values_and_groups(pool: PgPool) {
+    let s = cel_seed(pool).await;
+    config_space(&s).await;
+    s.words("cfg", &[VM_TYPE, VM, POOL, MEMBER]).await;
+    let cfg = name("cfg");
+    let xl = s
+        .create("cfg", "config/vm-type", json!({"config/vm-type.cores": 16}))
+        .await;
+    s.create(
+        "cfg",
+        "config/vm",
+        json!({"config/vm.name": "vm-1", "config/vm.type": xl.to_string()}),
+    )
+    .await;
+    s.create(
+        "cfg",
+        "config/vm",
+        json!({"config/vm.name": "vm-2", "config/vm.type": xl.to_string(), "config/vm.cores": 2}),
+    )
+    .await;
+
+    // The filter and a column read the cores of the type; the values of
+    // the answer stay as stored.
+    let mut query: RecordQuery = serde_json::from_value(json!({
+        "of": "config/vm", "where": "self.vm.cores > 8", "fields": ["config/vm.cores"]
+    }))
+    .unwrap();
+    let page = s
+        .engine
+        .records_query(&s.actor, &cfg, &query)
+        .await
+        .unwrap();
+    assert_eq!(names(&page, "config/vm.name"), [json!("vm-1")]);
+    assert_eq!(page.items[0].fields["config/vm.cores"], json!(16));
+    assert!(
+        !page.items[0]
+            .values
+            .contains_key(&"config/vm.cores".parse().unwrap())
+    );
+    query.filter = None;
+    let page = s
+        .engine
+        .records_query(&s.actor, &cfg, &query)
+        .await
+        .unwrap();
+    let cores: Vec<Value> = page
+        .items
+        .iter()
+        .map(|r| r.fields["config/vm.cores"].clone())
+        .collect();
+    assert_eq!(cores, [json!(16), json!(2)]);
+
+    // A computed group and a static member.
+    let a = s
+        .create("cfg", "config/host", host("a.example.org", 64))
+        .await;
+    let b = s
+        .create("cfg", "config/host", host("b.example.org", 8))
+        .await;
+    let gpu = s
+        .create("cfg", "config/group", json!({"config/group.name": "gpu"}))
+        .await;
+    s.create(
+        "cfg",
+        "config/member",
+        json!({"config/member.host": b.to_string(), "config/member.group": gpu.to_string()}),
+    )
+    .await;
+    s.create(
+        "cfg",
+        "config/pool",
+        json!({"config/pool.name": "big", "config/pool.filter": "self.host.cores >= 32"}),
+    )
+    .await;
+    let query: RecordQuery = serde_json::from_value(json!({
+        "of": "config/pool",
+        "fields": ["members(self).map(h, h.host.fqdn)"]
+    }))
+    .unwrap();
+    let page = s
+        .engine
+        .records_query(&s.actor, &cfg, &query)
+        .await
+        .unwrap();
+    assert_eq!(
+        page.items[0].fields["members(self).map(h, h.host.fqdn)"],
+        json!(["a.example.org"])
+    );
+    let query: RecordQuery = serde_json::from_value(json!({
+        "of": "config/host",
+        "where": "groups(self).size() > 0",
+        "fields": ["edges(self, 'config/member').size()"]
+    }))
+    .unwrap();
+    let page = s
+        .engine
+        .records_query(&s.actor, &cfg, &query)
+        .await
+        .unwrap();
+    let hosts: Vec<ThingId> = page.items.iter().map(|r| r.id.clone()).collect();
+    assert_eq!(hosts, [a, b]);
+    assert_eq!(
+        page.items[1].fields["edges(self, 'config/member').size()"],
+        json!(1)
+    );
+}
+
+#[sqlx::test(migrator = "bembel_store::MIGRATOR")]
+async fn relations_read_as_of_and_across_spaces(pool: PgPool) {
+    const PORT: &str = "
+word: kind
+name: config/port
+description: A port in a VLAN.
+published: true
+fields:
+  name: {type: string}
+  vlan: {type: ref, target: 'net:network/vlan@1'}
+";
+    let s = cel_seed(pool).await;
+    s.space("net").await;
+    s.words("net", &[VLAN]).await;
+    config_space(&s).await;
+    s.words("cfg", &[PORT]).await;
+    let cfg = name("cfg");
+    let vlan = s
+        .create(
+            "net",
+            "network/vlan",
+            json!({"network/vlan.vid": 10, "network/vlan.name": "ten"}),
+        )
+        .await;
+    let group = s
+        .create("cfg", "config/group", json!({"config/group.name": "gpu"}))
+        .await;
+    let created = s
+        .engine
+        .record_get(&s.actor, &cfg, group.ulid, &get(None))
+        .await
+        .unwrap();
+    let at = s.event_at("cfg", created.record.seq).await;
+    s.create(
+        "cfg",
+        "config/host",
+        json!({"config/host.fqdn": "a.example.org", "config/host.group": group.to_string()}),
+    )
+    .await;
+    s.create(
+        "cfg",
+        "config/port",
+        json!({"config/port.name": "eth0", "config/port.vlan": vlan.to_string()}),
+    )
+    .await;
+
+    // backrefs() reads the state at the time of the read.
+    let mut query: RecordQuery = serde_json::from_value(json!({
+        "of": "config/group", "where": "backrefs(self, 'host.group').size() > 0"
+    }))
+    .unwrap();
+    let page = s
+        .engine
+        .records_query(&s.actor, &cfg, &query)
+        .await
+        .unwrap();
+    assert_eq!(page.items.len(), 1);
+    query.as_of = Some(at);
+    let page = s
+        .engine
+        .records_query(&s.actor, &cfg, &query)
+        .await
+        .unwrap();
+    assert!(page.items.is_empty());
+
+    // ref() reads the record of another space.
+    let query: RecordQuery = serde_json::from_value(json!({
+        "of": "config/port", "fields": ["ref(self, 'port.vlan').vlan.name"]
+    }))
+    .unwrap();
+    let page = s
+        .engine
+        .records_query(&s.actor, &cfg, &query)
+        .await
+        .unwrap();
+    assert_eq!(
+        page.items[0].fields["ref(self, 'port.vlan').vlan.name"],
+        json!("ten")
+    );
+}

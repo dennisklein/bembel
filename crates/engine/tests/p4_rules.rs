@@ -967,3 +967,408 @@ async fn tasks_open_list_and_close(pool: PgPool) {
         .unwrap();
     assert_eq!(all.items.len(), 3);
 }
+
+const VM_TYPE: &str = "
+word: kind
+name: config/vm-type
+description: A size of virtual machines.
+fields:
+  name: {type: string}
+  cores: {type: integer}
+";
+
+const VM: &str = "
+word: kind
+name: config/vm
+description: A virtual machine. It takes its cores from its type.
+fields:
+  name: {type: string}
+  type: {type: ref, target: config/vm-type}
+  cores: {type: integer, from: type}
+";
+
+const SMALL_VM: &str = "
+word: rule
+name: config/small-vm
+description: A virtual machine has at most 8 cores.
+on: config/vm
+check: '!has(self.vm.cores) || self.vm.cores <= 8'
+level: warning
+message: 'VM {vm.name} has {vm.cores} cores.'
+";
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_field_with_from_takes_the_value_of_the_referenced_record(pool: PgPool) {
+    let s = setup(pool.clone(), Config::default(), &[VM_TYPE, VM, SMALL_VM]).await;
+    let (derived, own) = s
+        .engine
+        .write(&s.actor, &s.space, &BranchSel::Main, false, |cx| {
+            Box::pin(async {
+                let big = put(
+                    cx,
+                    "config/vm-type",
+                    None,
+                    json!({"config/vm-type.name": "xl", "config/vm-type.cores": 16}),
+                )
+                .await;
+                let derived = put(
+                    cx,
+                    "config/vm",
+                    None,
+                    json!({"config/vm.name": "vm-1", "config/vm.type": big.to_string()}),
+                )
+                .await;
+                // A value of the record wins over the value of its type.
+                let own = put(
+                    cx,
+                    "config/vm",
+                    None,
+                    json!({"config/vm.name": "vm-2", "config/vm.type": big.to_string(),
+                       "config/vm.cores": 4}),
+                )
+                .await;
+                rules_run::run(cx, &Impact::of(cx)).await?;
+                Ok((derived, own))
+            })
+        })
+        .await
+        .unwrap();
+    assert_eq!(
+        finding_rows(&pool, &derived).await,
+        [("config/small-vm@1".to_owned(), "warning".to_owned())]
+    );
+    assert!(finding_rows(&pool, &own).await.is_empty());
+    let page = s
+        .engine
+        .findings_list(&s.actor, &s.space, &FindingsQuery::default())
+        .await
+        .unwrap();
+    assert_eq!(page.items[0].message, "VM vm-1 has 16 cores.");
+}
+
+const GROUP_READY: &str = "
+word: profile
+name: config/group-ready
+description: All hosts of a group are ready.
+applies_to: [config/group]
+rules: [config/ready-hosts]
+";
+
+const IN_READY_GROUP: &str = "
+word: rule
+name: config/in-ready-group
+description: The group of a host is ready.
+on: config/host
+check: '!has(self.host.group) || passes(ref(self, ''host.group''), ''config/group-ready'')'
+level: warning
+message: 'The group of {host.fqdn} is not ready.'
+";
+
+const LOOP: &str = "
+word: profile
+name: config/loop
+description: A profile whose rule asks for the profile again.
+applies_to: [config/group]
+rules: [config/loop-rule]
+";
+
+const LOOP_RULE: &str = "
+word: rule
+name: config/loop-rule
+description: The group passes the loop profile.
+on: config/group
+check: passes(self, 'config/loop')
+level: info
+message: 'The loop of {group.name} ends.'
+";
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn passes_nests_profiles_up_to_a_limit(pool: PgPool) {
+    let words = [
+        NEEDS_ROLE,
+        READY,
+        READY_HOSTS,
+        GROUP_READY,
+        IN_READY_GROUP,
+        LOOP,
+        LOOP_RULE,
+    ];
+    let s = setup(pool.clone(), Config::default(), &words).await;
+    let (good, bad, other, group) = s
+        .engine
+        .write(&s.actor, &s.space, &BranchSel::Main, false, |cx| {
+            Box::pin(async {
+                let ready = put(
+                    cx,
+                    "config/group",
+                    None,
+                    json!({"config/group.name": "ready"}),
+                )
+                .await;
+                let group = put(
+                    cx,
+                    "config/group",
+                    None,
+                    json!({"config/group.name": "gpu"}),
+                )
+                .await;
+                let good = put(
+                    cx,
+                    "config/host",
+                    None,
+                    json!({"config/host.fqdn": "a.example.org", "config/host.role": "compute",
+                       "config/host.cores": 8, "config/host.group": ready.to_string()}),
+                )
+                .await;
+                let bad = put(
+                    cx,
+                    "config/host",
+                    None,
+                    json!({"config/host.fqdn": "b.example.org", "config/host.role": "compute",
+                       "config/host.cores": 8, "config/host.group": group.to_string()}),
+                )
+                .await;
+                // No role: its group is not ready.
+                let other = put(
+                    cx,
+                    "config/host",
+                    None,
+                    json!({"config/host.fqdn": "c.example.org", "config/host.cores": 8,
+                       "config/host.group": group.to_string()}),
+                )
+                .await;
+                Ok((good, bad, other, group))
+            })
+        })
+        .await
+        .unwrap();
+    // The check of a host reads a profile of its group, whose rule reads a
+    // profile of each host of the group: two profiles deep.
+    let system = Actor::system(Ulid::nil(), "rules.full_run");
+    s.engine.rules_full_run(&system, &s.space).await.unwrap();
+    let rules_of = async |thing: &ThingId| -> Vec<String> {
+        finding_rows(&pool, thing)
+            .await
+            .into_iter()
+            .map(|(rule, _)| rule)
+            .collect()
+    };
+    assert!(rules_of(&good).await.is_empty());
+    assert_eq!(rules_of(&bad).await, ["config/in-ready-group@1"]);
+    assert_eq!(
+        rules_of(&other).await,
+        ["config/in-ready-group@1", "config/needs-role@1"]
+    );
+    // A profile that asks for itself ends at the nesting limit: the
+    // innermost call is not loaded, so the profile fails.
+    let findings: Vec<(String, String)> =
+        sqlx::query_as("SELECT rule, message FROM finding WHERE thing = $1 ORDER BY rule")
+            .bind(group.uuid())
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    assert!(
+        findings.contains(&(
+            "config/loop-rule@1".to_owned(),
+            "The loop of gpu ends.".to_owned()
+        )),
+        "{findings:?}"
+    );
+}
+
+const POOL: &str = "
+word: kind
+name: config/pool
+description: A computed group of hosts.
+fields:
+  name: {type: string}
+  filter: {type: text, members: config/host}
+";
+
+const SMALL_POOL: &str = "
+word: rule
+name: config/small-pool
+description: A pool has at most one host.
+on: config/pool
+check: members(self).size() <= 1
+level: warning
+message: 'Pool {pool.name} has more than one host.'
+";
+
+const POOLED: &str = "
+word: rule
+name: config/pooled
+description: A host is in a pool.
+on: config/host
+check: groups(self).size() > 0
+level: info
+message: 'Host {host.fqdn} is in no pool.'
+";
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn computed_groups_are_in_members_and_groups(pool: PgPool) {
+    let s = setup(pool.clone(), Config::default(), &[POOL, SMALL_POOL, POOLED]).await;
+    let (big, storage, a, b, c) = s
+        .engine
+        .write(&s.actor, &s.space, &BranchSel::Main, false, |cx| {
+            Box::pin(async {
+                let big = put(
+                    cx,
+                    "config/pool",
+                    None,
+                    json!({"config/pool.name": "big", "config/pool.filter": "self.host.cores >= 32"}),
+                )
+                .await;
+                let storage = put(
+                    cx,
+                    "config/pool",
+                    None,
+                    json!({"config/pool.name": "storage",
+                       "config/pool.filter": "has(self.host.role) && self.host.role == 'storage'"}),
+                )
+                .await;
+                let a = put(
+                    cx,
+                    "config/host",
+                    None,
+                    json!({"config/host.fqdn": "a.example.org", "config/host.cores": 64}),
+                )
+                .await;
+                let b = put(
+                    cx,
+                    "config/host",
+                    None,
+                    json!({"config/host.fqdn": "b.example.org", "config/host.cores": 8,
+                       "config/host.role": "storage"}),
+                )
+                .await;
+                let c = put(
+                    cx,
+                    "config/host",
+                    None,
+                    json!({"config/host.fqdn": "c.example.org", "config/host.cores": 8}),
+                )
+                .await;
+                rules_run::run(cx, &Impact::of(cx)).await?;
+                Ok((big, storage, a, b, c))
+            })
+        })
+        .await
+        .unwrap();
+    assert!(finding_rows(&pool, &big).await.is_empty());
+    assert!(finding_rows(&pool, &storage).await.is_empty());
+    assert!(finding_rows(&pool, &a).await.is_empty());
+    assert!(finding_rows(&pool, &b).await.is_empty());
+    assert_eq!(
+        finding_rows(&pool, &c).await,
+        [("config/pooled@1".to_owned(), "info".to_owned())]
+    );
+
+    // Only a host changes. It joins the pool `big`, whose finding appears
+    // although the pool did not change.
+    let delta = s
+        .engine
+        .write(&s.actor, &s.space, &BranchSel::Main, false, |cx| {
+            Box::pin(async {
+                put(
+                    cx,
+                    "config/host",
+                    Some(&c),
+                    json!({"config/host.fqdn": "c.example.org", "config/host.cores": 48}),
+                )
+                .await;
+                rules_run::run(cx, &Impact::of(cx)).await
+            })
+        })
+        .await
+        .unwrap();
+    let added: Vec<(ThingId, String)> = delta
+        .added
+        .iter()
+        .map(|f| (f.thing.clone(), f.rule.clone()))
+        .collect();
+    assert_eq!(added, [(big.clone(), "config/small-pool@1".to_owned())]);
+    let cleared: Vec<(ThingId, String)> = delta
+        .cleared
+        .iter()
+        .map(|f| (f.thing.clone(), f.rule.clone()))
+        .collect();
+    assert_eq!(cleared, [(c, "config/pooled@1".to_owned())]);
+}
+
+const VLAN: &str = "
+word: kind
+name: network/vlan
+description: A VLAN.
+published: true
+fields:
+  vid: {type: integer}
+";
+
+const PORT: &str = "
+word: kind
+name: config/port
+description: A switch port in a VLAN.
+published: true
+fields:
+  name: {type: string}
+  vlan: {type: ref, target: 'net:network/vlan@1'}
+";
+
+const VLAN_IN_USE: &str = "
+word: rule
+name: network/vlan-in-use
+description: A port of another space uses the VLAN.
+on: network/vlan
+uses: {port: 'cfg:config/port@1'}
+check: backrefs(self, 'port.vlan').size() > 0
+level: stop
+message: 'VLAN {vlan.vid} has no port.'
+";
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn backrefs_read_a_published_kind_of_another_space(pool: PgPool) {
+    let s = setup(pool.clone(), Config::default(), &[PORT]).await;
+    let net: SpaceName = "net".parse().unwrap();
+    {
+        let mut conn = pool.acquire().await.unwrap();
+        db::space(&mut conn, "net", &s.team, &[]).await;
+    }
+    let (used, idle) = s
+        .engine
+        .write(&s.actor, &net, &BranchSel::Main, false, |cx| {
+            Box::pin(async {
+                for yaml in [VLAN, VLAN_IN_USE] {
+                    word_commands::put_word(cx, fixtures::word(yaml, 1)).await?;
+                }
+                let used = put(cx, "network/vlan", None, json!({"network/vlan.vid": 10})).await;
+                let idle = put(cx, "network/vlan", None, json!({"network/vlan.vid": 20})).await;
+                Ok((used, idle))
+            })
+        })
+        .await
+        .unwrap();
+    s.engine
+        .write(&s.actor, &s.space, &BranchSel::Main, false, |cx| {
+            Box::pin(async {
+                put(
+                    cx,
+                    "config/port",
+                    None,
+                    json!({"config/port.name": "eth0", "config/port.vlan": used.to_string()}),
+                )
+                .await;
+                Ok(())
+            })
+        })
+        .await
+        .unwrap();
+    let system = Actor::system(Ulid::nil(), "rules.full_run");
+    s.engine.rules_full_run(&system, &net).await.unwrap();
+    assert!(finding_rows(&pool, &used).await.is_empty());
+    // A rule that reads another space acts at most at warning.
+    assert_eq!(
+        finding_rows(&pool, &idle).await,
+        [("network/vlan-in-use@1".to_owned(), "warning".to_owned())]
+    );
+}

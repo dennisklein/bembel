@@ -8,19 +8,18 @@
 pub mod saved;
 
 use std::cmp::Ordering;
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use std::time::Instant;
 
 use bembel_core::dto::read::{CountMode, RecordPage, RecordQuery};
 use bembel_core::field::{FieldDef, FieldType};
-use bembel_core::id::{FieldPath, ThingId, Ulid, WordName, WordRef};
+use bembel_core::id::{FieldPath, ThingId, WordName, WordRef};
 use bembel_core::record::Record;
 use bembel_core::word::{Declaration, WordType};
 use bembel_core::{Actor, Code, PageParams, Problem, Result, SpaceName};
 use bembel_rules::{
-    CheckEnv, Checked, EvalInput, Relation, RelationCall, Snapshot, Usage, Value as RuleValue,
-    WordLookup,
+    CheckEnv, Checked, EvalInput, RelationCall, Usage, Value as RuleValue, WordLookup,
 };
 use bembel_store::{Conn, DbResultExt};
 use serde_json::{Value, json};
@@ -29,6 +28,7 @@ use uuid::Uuid;
 
 use crate::engine::Engine;
 use crate::read::{KindKey, ReadCx, ReadRow, SpaceView, record_of_row, redact};
+use crate::rules_run::loader::{self, Reader};
 use crate::wordset::WordSet;
 
 /// How long a page token is valid.
@@ -293,41 +293,40 @@ impl Columns {
             .collect()
     }
 
-    /// Fills `fields` and `denied` of records of one view.
+    /// Fills `fields` and `denied` of records of one view. Plain paths
+    /// and expressions read the records of the snapshot, with the values
+    /// of `from` fields.
     pub async fn fill(
         &self,
         engine: &Engine,
         conn: &mut Conn,
         rx: &mut ReadCx<'_>,
-        view: &SpaceView,
+        view: &Arc<SpaceView>,
         records: &mut [Record],
         params: Option<&BTreeMap<String, RuleValue>>,
     ) -> Result<()> {
         if self.items.is_empty() || records.is_empty() {
             return Ok(());
         }
-        let mut snapshot = Snapshot::new();
-        let arcs: Vec<Arc<Record>> = records.iter().map(|r| Arc::new(r.clone())).collect();
-        for record in &arcs {
-            snapshot.insert(record.clone());
-        }
-        let calls = self.relations();
-        if !calls.is_empty() {
-            let from: Vec<Ulid> = arcs.iter().map(|r| r.id.ulid).collect();
-            load_relations(engine, conn, rx, view, &calls, &mut snapshot, &from).await?;
-        }
-        let ctx = view.rule_context();
         let now = engine.clock.now();
-        for (record, this) in records.iter_mut().zip(&arcs) {
+        let calls = self.relations();
+        let given: Vec<Record> = records.to_vec();
+        let mut reader = Reader::read(engine, rx, now).with_params(params);
+        let snapshot = loader::load(conn, &mut reader, view, &calls, &[], given, 0).await?;
+        let ctx = view.rule_context();
+        for record in records.iter_mut() {
+            let Some(this) = snapshot.record(record.id.ulid).cloned() else {
+                continue;
+            };
             for column in &self.items {
                 match column {
                     Column::Path(spec, path) => {
-                        let value = record.values.get(path).cloned().unwrap_or(Value::Null);
+                        let value = this.values.get(path).cloned().unwrap_or(Value::Null);
                         record.fields.insert(spec.clone(), value);
                     }
                     Column::Cel(spec, checked) => {
                         let input = EvalInput {
-                            this,
+                            this: &this,
                             now,
                             ctx: &ctx,
                             params,
@@ -513,28 +512,18 @@ impl Engine {
         let Some(filter) = &plan.filter else {
             return Ok(records);
         };
-        let arcs: Vec<Arc<Record>> = records.into_iter().map(Arc::new).collect();
-        let mut snapshot = Snapshot::new();
-        for record in &arcs {
-            snapshot.insert(record.clone());
-        }
-        if !filter.relations.is_empty() {
-            let from: Vec<Ulid> = arcs.iter().map(|r| r.id.ulid).collect();
-            load_relations(
-                self,
-                conn,
-                rx,
-                view,
-                &filter.relations,
-                &mut snapshot,
-                &from,
-            )
-            .await?;
-        }
-        let ctx = view.rule_context();
+        // The filter reads the records of the snapshot, with the values of
+        // `from` fields; the answer keeps the stored values.
         let now = self.clock.now();
-        let mut hits = Vec::new();
-        for this in &arcs {
+        let given = records.clone();
+        let mut reader = Reader::read(self, rx, now).with_params(Some(&plan.params));
+        let snapshot =
+            loader::load(conn, &mut reader, view, &filter.relations, &[], given, 0).await?;
+        let ctx = view.rule_context();
+        records.retain(|record| {
+            let Some(this) = snapshot.record(record.id.ulid) else {
+                return false;
+            };
             let input = EvalInput {
                 this,
                 now,
@@ -542,11 +531,9 @@ impl Engine {
                 params: Some(&plan.params),
                 snapshot: &snapshot,
             };
-            if let Ok(RuleValue::Bool(true)) = self.rules.eval(filter, &input) {
-                hits.push(Record::clone(this));
-            }
-        }
-        Ok(hits)
+            matches!(self.rules.eval(filter, &input), Ok(RuleValue::Bool(true)))
+        });
+        Ok(records)
     }
 
     /// Runs a plan for one page. `after` is the key of the page token.
@@ -804,14 +791,6 @@ pub fn query_filter(space: &SpaceName, query: &RecordQuery) -> Value {
     value
 }
 
-/// The parent field of a kind: a `ref` field with `parent: true`.
-pub fn parent_field(words: &WordSet, kind: &WordName) -> Option<FieldPath> {
-    words
-        .fields_of(kind)
-        .into_iter()
-        .find_map(|(path, def)| (def.ty == FieldType::Ref && def.parent).then_some(path))
-}
-
 const REFERRING_CURRENT: &str = concat!(
     "SELECT DISTINCT ON (r.thing) r.thing, t.id_text, t.kind, r.is_home, r.vals, r.estimates, ",
     "r.sketch, r.lc_state, r.seq, r.deleted FROM record r JOIN thing t ON t.ulid = r.thing ",
@@ -899,127 +878,6 @@ impl Engine {
         }
         Ok(out)
     }
-}
-
-/// The id that a value of a `ref` field holds.
-fn ref_id(value: Option<&Value>) -> Option<ThingId> {
-    value?.as_str()?.parse().ok()
-}
-
-/// Loads the relations that the calls read into the snapshot: `ref`,
-/// `parent`, `children` and `backrefs`. A relation of another kind is not
-/// loaded; a lookup of it gives `rule.error`. Nested calls load in a second
-/// pass. See `design/rules#rule-snapshot`.
-pub async fn load_relations(
-    engine: &Engine,
-    conn: &mut Conn,
-    rx: &mut ReadCx<'_>,
-    view: &SpaceView,
-    calls: &[RelationCall],
-    snapshot: &mut Snapshot,
-    from: &[Ulid],
-) -> Result<()> {
-    let mut sources: Vec<Ulid> = from.to_vec();
-    for depth in 1..=2u8 {
-        let mut loaded: Vec<Ulid> = Vec::new();
-        for call in calls.iter().filter(|c| c.depth == depth) {
-            let records: Vec<Arc<Record>> = sources
-                .iter()
-                .filter_map(|id| snapshot.record(*id).cloned())
-                .collect();
-            if records.is_empty() {
-                continue;
-            }
-            let mut related: HashMap<Ulid, Vec<Ulid>> = HashMap::new();
-            let fetched: Vec<Record>;
-            match &call.relation {
-                Relation::Ref(_) | Relation::Parent => {
-                    let mut targets: Vec<ThingId> = Vec::new();
-                    for record in &records {
-                        let path = match &call.relation {
-                            Relation::Ref(path) => Some(path.clone()),
-                            _ => match engine.view(conn, rx, &record.space).await? {
-                                Some(words) => parent_field(&words.words, &record.kind),
-                                None => None,
-                            },
-                        };
-                        let target = path.and_then(|p| ref_id(record.values.get(&p)));
-                        related.insert(record.id.ulid, target.iter().map(|t| t.ulid).collect());
-                        targets.extend(target);
-                    }
-                    let missing: Vec<ThingId> = targets
-                        .into_iter()
-                        .filter(|t| snapshot.record(t.ulid).is_none())
-                        .collect();
-                    fetched = engine.load_ids(conn, rx, &missing).await?;
-                    let found: BTreeSet<Ulid> = fetched.iter().map(|r| r.id.ulid).collect();
-                    // A target that the actor cannot read is no relation.
-                    for targets in related.values_mut() {
-                        targets.retain(|t| found.contains(t) || snapshot.record(*t).is_some());
-                    }
-                }
-                Relation::Children(_) | Relation::Backrefs(_) => {
-                    let target = match &call.relation {
-                        Relation::Children(kind) => {
-                            let space = kind.space.clone().unwrap_or_else(|| view.name.clone());
-                            match engine.view(conn, rx, &space).await? {
-                                Some(target) => parent_field(&target.words, &kind.name)
-                                    .map(|path| (target, path, Some(kind.name.clone()))),
-                                None => None,
-                            }
-                        }
-                        Relation::Backrefs(path) => engine
-                            .view(conn, rx, &view.name)
-                            .await?
-                            .map(|target| (target, path.clone(), None)),
-                        _ => None,
-                    };
-                    let Some((target_view, path, kind_name)) = target else {
-                        continue;
-                    };
-                    let limit = 1000;
-                    let ids: Vec<String> = records.iter().map(|r| r.id.to_string()).collect();
-                    let rows = engine
-                        .referring(
-                            conn,
-                            &target_view,
-                            &path,
-                            &ids,
-                            kind_name.as_ref(),
-                            limit * ids.len() as i64,
-                        )
-                        .await?;
-                    let mut found = rows
-                        .iter()
-                        .map(|row| record_of_row(&target_view, row))
-                        .collect::<Result<Vec<_>>>()?;
-                    engine
-                        .attach_observed(conn, rx, &target_view, &mut found)
-                        .await?;
-                    for record in &records {
-                        let text = record.id.to_string();
-                        let list = found
-                            .iter()
-                            .filter(|r| r.values.get(&path).and_then(Value::as_str) == Some(&text))
-                            .map(|r| r.id.ulid)
-                            .collect();
-                        related.insert(record.id.ulid, list);
-                    }
-                    fetched = found;
-                }
-                _ => continue,
-            }
-            for record in fetched {
-                loaded.push(record.id.ulid);
-                snapshot.insert(Arc::new(record));
-            }
-            for (id, list) in related {
-                snapshot.relate(id, call.relation.clone(), list);
-            }
-        }
-        sources = loaded;
-    }
-    Ok(())
 }
 
 /// The words of a kind that a declaration of type kind holds.

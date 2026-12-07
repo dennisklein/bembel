@@ -6,14 +6,16 @@ use std::sync::Arc;
 
 use bembel_core::id::{ThingId, Ulid, WordRef};
 use bembel_core::record::{GapRule, ProfileGap};
-use bembel_core::{Actor, Code, Context, Problem, Result, SpaceName};
-use bembel_rules::{EvalError, EvalInput, Snapshot, Value};
+use bembel_core::{Actor, Code, Context, Problem, Result, SpaceName, Timestamp};
+use bembel_rules::{EvalError, EvalInput, RuleContext, RuleEngine, Snapshot, Value};
 use bembel_store::{Conn, DbResultExt, state};
 use uuid::Uuid;
 
 use crate::engine::Engine;
+use crate::read::SpaceView;
 use crate::rules_run::compile::{self, Profile};
-use crate::rules_run::{Outcome, Scope, loader, outcome};
+use crate::rules_run::loader::{self, Reader};
+use crate::rules_run::{Outcome, Scope, outcome};
 use crate::wordset::WordSet;
 use crate::write::WriteCx;
 
@@ -21,15 +23,23 @@ fn unknown(reason: String) -> Problem {
     Problem::new(Code::WordUnknown).detail(reason)
 }
 
+/// What the evaluation of a profile reads.
+struct GapCx<'s> {
+    engine: &'s dyn RuleEngine,
+    words: &'s WordSet,
+    now: Timestamp,
+    ctx: RuleContext,
+}
+
 /// The gap of one record of the snapshot.
 fn gap_of(
-    scope: &Scope<'_>,
+    cx: &GapCx<'_>,
     profile: &Profile,
     snapshot: &Snapshot,
     thing: Ulid,
 ) -> Option<ProfileGap> {
     let record = snapshot.record(thing)?;
-    let engine = scope.engine.rules.as_ref();
+    let engine = cx.engine;
     let mut gap = ProfileGap {
         profile: profile.reference.clone(),
         passes: true,
@@ -41,8 +51,8 @@ fn gap_of(
     if let Some(when) = &profile.when {
         let input = EvalInput {
             this: record,
-            now: scope.now,
-            ctx: &scope.ctx,
+            now: cx.now,
+            ctx: &cx.ctx,
             params: None,
             snapshot,
         };
@@ -74,9 +84,9 @@ fn gap_of(
         if !rule.applies_to(record) {
             continue;
         }
-        let message = match outcome(engine, rule, record, scope.now, &scope.ctx, snapshot) {
+        let message = match outcome(engine, rule, record, cx.now, &cx.ctx, snapshot) {
             Outcome::Skip | Outcome::Pass => continue,
-            Outcome::Fail => compile::message(rule, scope.words, record),
+            Outcome::Fail => compile::message(rule, cx.words, record),
             Outcome::Error(message) => format!("the rule gives an error: {message}"),
             Outcome::CostExceeded => EvalError::CostExceeded.to_string(),
         };
@@ -94,22 +104,20 @@ fn gap_of(
     Some(gap)
 }
 
-/// The gaps of records of the scope to a profile. A thing that the branch
-/// does not see has no gap.
+/// The gaps of records of the space `home` to a profile. A thing that the
+/// view does not hold has no gap. `nested` counts the evaluations that
+/// contain this one.
 pub(crate) async fn gaps(
     conn: &mut Conn,
-    scope: &Scope<'_>,
+    reader: &mut Reader<'_, '_>,
+    home: &Arc<SpaceView>,
     reference: &WordRef,
     things: &[Ulid],
     nested: u8,
 ) -> Result<BTreeMap<Ulid, ProfileGap>> {
-    let profile = compile::profile(
-        scope.engine.rules.as_ref(),
-        scope.words,
-        scope.space_name,
-        reference,
-    )
-    .map_err(unknown)?;
+    let engine = reader.engine;
+    let profile = compile::profile(engine.rules.as_ref(), &home.words, &home.name, reference)
+        .map_err(unknown)?;
     let calls: Vec<_> = profile
         .when
         .iter()
@@ -117,22 +125,30 @@ pub(crate) async fn gaps(
         .chain(profile.rules.iter().flat_map(|r| r.calls()))
         .cloned()
         .collect();
-    let snapshot = Arc::new(loader::load(conn, scope, &calls, things, nested).await?);
+    let snapshot = loader::load(conn, reader, home, &calls, things, Vec::new(), nested).await?;
+    let cx = GapCx {
+        engine: engine.rules.as_ref(),
+        words: &home.words,
+        now: reader.now,
+        ctx: home.rule_context(),
+    };
     Ok(things
         .iter()
-        .filter_map(|t| gap_of(scope, &profile, &snapshot, *t).map(|gap| (*t, gap)))
+        .filter_map(|t| gap_of(&cx, &profile, &snapshot, *t).map(|gap| (*t, gap)))
         .collect())
 }
 
-/// The `passes()` results of records, for the snapshot of a rule run. A
-/// profile that does not check gives `false` for all.
+/// The `passes()` results of records, for a snapshot. A profile that does
+/// not check gives `false` for all.
 pub(crate) async fn passes_of(
     conn: &mut Conn,
-    scope: &Scope<'_>,
+    reader: &mut Reader<'_, '_>,
+    home: &Arc<SpaceView>,
     reference: &WordRef,
     things: &[Ulid],
+    nested: u8,
 ) -> Result<BTreeMap<Ulid, bool>> {
-    match gaps(conn, scope, reference, things, 1).await {
+    match gaps(conn, reader, home, reference, things, nested).await {
         Ok(gaps) => Ok(gaps.into_iter().map(|(t, gap)| (t, gap.passes)).collect()),
         Err(problem) if problem.is(Code::WordUnknown) => {
             Ok(things.iter().map(|t| (*t, false)).collect())
@@ -145,17 +161,17 @@ pub(crate) async fn passes_of(
 /// the record. Join gates and export gates use it.
 pub async fn gap(cx: &mut WriteCx<'_>, thing: &ThingId, profile: &WordRef) -> Result<ProfileGap> {
     let now = cx.now();
-    let scope = Scope {
-        engine: cx.engine,
-        space: cx.space,
-        space_name: &cx.space_name,
-        branch: cx.branch.id,
-        main: cx.main,
-        words: &*cx.words,
+    let scope = Scope::new(
+        cx.engine,
+        cx.space,
+        &cx.space_name,
+        cx.branch,
+        cx.main,
+        &*cx.words,
         now,
-        ctx: Scope::rule_context(&cx.space_name, cx.branch.id, cx.main, cx.branch.change_set),
-    };
-    gaps(cx.conn, &scope, profile, &[thing.ulid], 0)
+    );
+    let mut reader = scope.reader();
+    gaps(cx.conn, &mut reader, &scope.view, profile, &[thing.ulid], 0)
         .await?
         .remove(&thing.ulid)
         .ok_or_else(|| Problem::not_found(format!("no record {thing} in {}", cx.space_name)))
@@ -174,7 +190,7 @@ impl Engine {
         let mut conn = self.pool.acquire().await.db()?;
         let space_row = self.space(&mut conn, space).await?;
         let main = state::main_branch(&mut conn, space_row.id).await.db()?;
-        let branch: Option<(Uuid, Option<Uuid>)> = match context {
+        let branch: Option<Uuid> = match context {
             Context::Main => None,
             Context::Branch(id) => {
                 let row = state::branch(&mut conn, id.uuid())
@@ -182,35 +198,48 @@ impl Engine {
                     .db()?
                     .filter(|b| b.space == space_row.id)
                     .ok_or_else(|| Problem::not_found(format!("no branch {id} in {space}")))?;
-                Some((row.id, row.change_set))
+                Some(row.id)
             }
-            Context::ChangeSet(id) => sqlx::query_as(
-                "SELECT id, change_set FROM branch WHERE space = $1 AND change_set = $2",
-            )
-            .bind(space_row.id)
-            .bind(id.uuid())
-            .fetch_optional(&mut *conn)
-            .await
-            .db()?,
+            Context::ChangeSet(id) => {
+                sqlx::query_scalar("SELECT id FROM branch WHERE space = $1 AND change_set = $2")
+                    .bind(space_row.id)
+                    .bind(id.uuid())
+                    .fetch_optional(&mut *conn)
+                    .await
+                    .db()?
+            }
         };
-        let (branch, change_set) = branch.unwrap_or((main.id, None));
-        let words = WordSet::load(&mut conn, space, space_row.id, branch, main.id)
+        let branch = match branch {
+            Some(id) => state::branch(&mut conn, id)
+                .await
+                .db()?
+                .ok_or_else(|| Problem::not_found(format!("no branch in {space}")))?,
+            None => main.clone(),
+        };
+        let words = WordSet::load(&mut conn, space, space_row.id, branch.id, main.id)
             .await?
             .with_packs(self.packs.clone())
             .with_secret_ref_schemes(self.config.secret_ref_schemes.clone());
-        let scope = Scope {
-            engine: self,
-            space: &space_row,
-            space_name: space,
-            branch,
-            main: main.id,
-            words: &words,
-            now: self.clock.now(),
-            ctx: Scope::rule_context(space, branch, main.id, change_set),
-        };
-        gaps(&mut conn, &scope, profile, &[thing.ulid], 0)
-            .await?
-            .remove(&thing.ulid)
-            .ok_or_else(|| Problem::not_found(format!("no record {thing} in {space}")))
+        let scope = Scope::new(
+            self,
+            &space_row,
+            space,
+            &branch,
+            main.id,
+            &words,
+            self.clock.now(),
+        );
+        let mut reader = scope.reader();
+        gaps(
+            &mut conn,
+            &mut reader,
+            &scope.view,
+            profile,
+            &[thing.ulid],
+            0,
+        )
+        .await?
+        .remove(&thing.ulid)
+        .ok_or_else(|| Problem::not_found(format!("no record {thing} in {space}")))
     }
 }

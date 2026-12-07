@@ -14,12 +14,14 @@ use bembel_core::record::{Finding, FindingsDelta, Level, Record, finding_rule};
 use bembel_core::{BranchId, Code, Problem, Result, Timestamp};
 use bembel_rules::{EvalError, EvalInput, RuleContext, RuleEngine, Snapshot, Value};
 use bembel_store::landscape::SpaceRow;
+use bembel_store::state::BranchRow;
 use bembel_store::{Conn, DbResultExt};
 use tokio::sync::Semaphore;
 use uuid::Uuid;
 
 use crate::engine::Engine;
 use crate::findings::{self, NewFinding};
+use crate::read::SpaceView;
 use crate::wordset::WordSet;
 use crate::write::WriteCx;
 use compile::Rule;
@@ -68,9 +70,38 @@ pub(crate) struct Scope<'a> {
     pub words: &'a WordSet,
     pub now: Timestamp,
     pub ctx: RuleContext,
+    /// The branch of the run as the snapshot loader reads it.
+    pub view: Arc<SpaceView>,
 }
 
-impl Scope<'_> {
+impl<'a> Scope<'a> {
+    pub fn new(
+        engine: &'a Engine,
+        space: &'a SpaceRow,
+        space_name: &'a SpaceName,
+        branch: &BranchRow,
+        main: Uuid,
+        words: &'a WordSet,
+        now: Timestamp,
+    ) -> Self {
+        Self {
+            engine,
+            space,
+            space_name,
+            branch: branch.id,
+            main,
+            words,
+            now,
+            ctx: Self::rule_context(space_name, branch.id, main, branch.change_set),
+            view: run_view(space, space_name, branch, main, words),
+        }
+    }
+
+    /// The reader of the snapshot of the run.
+    pub fn reader(&self) -> loader::Reader<'a, 'static> {
+        loader::Reader::run(self.engine, &self.view, self.now)
+    }
+
     pub fn rule_context(
         space: &SpaceName,
         branch: Uuid,
@@ -87,6 +118,24 @@ impl Scope<'_> {
             change_set: change_set.map(|c| bembel_core::id::ChangeSetId::from_uuid(c).to_string()),
         }
     }
+}
+
+/// The view of a branch of a space for the snapshot of a rule run.
+pub(crate) fn run_view(
+    space: &SpaceRow,
+    name: &SpaceName,
+    branch: &BranchRow,
+    main: Uuid,
+    words: &WordSet,
+) -> Arc<SpaceView> {
+    Arc::new(SpaceView {
+        row: space.clone(),
+        name: name.clone(),
+        main,
+        branch: (!branch.is_main).then(|| branch.clone()),
+        as_of_seq: None,
+        words: words.clone(),
+    })
 }
 
 /// The result of one rule for one record.
@@ -281,16 +330,15 @@ pub async fn run(cx: &mut WriteCx<'_>, impact: &Impact) -> Result<FindingsDelta>
     let first_seq = cx.events.first().map(|e| e.seq);
     let now = cx.now();
     let (mut found, checked, gone) = {
-        let scope = Scope {
-            engine: cx.engine,
-            space: cx.space,
-            space_name: &cx.space_name,
-            branch: cx.branch.id,
-            main: cx.main,
-            words: &*cx.words,
+        let scope = Scope::new(
+            cx.engine,
+            cx.space,
+            &cx.space_name,
+            cx.branch,
+            cx.main,
+            &*cx.words,
             now,
-            ctx: Scope::rule_context(&cx.space_name, cx.branch.id, cx.main, cx.branch.change_set),
-        };
+        );
         let rules = Arc::new(compile::rules(
             scope.engine.rules.as_ref(),
             scope.words,
@@ -304,7 +352,17 @@ pub async fn run(cx: &mut WriteCx<'_>, impact: &Impact) -> Result<FindingsDelta>
             .cloned()
             .collect::<Vec<_>>();
         let things: Vec<Ulid> = targets.things.iter().copied().collect();
-        let snapshot = Arc::new(loader::load(cx.conn, &scope, &calls, &things, 0).await?);
+        let mut reader = scope.reader();
+        let snapshot = loader::load(
+            cx.conn,
+            &mut reader,
+            &scope.view,
+            &calls,
+            &things,
+            vec![],
+            0,
+        );
+        let snapshot = Arc::new(snapshot.await?);
         let evaluated = evaluate(&scope, &rules, &snapshot, &things, limit).await?;
         if joining && !evaluated.unchecked.is_empty() {
             let names: Vec<String> = evaluated
