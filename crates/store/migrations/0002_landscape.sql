@@ -54,7 +54,7 @@ CREATE TABLE grant_row (
   space       smallint REFERENCES space,  -- NULL: landscape
   targets     text[],                     -- puller: the export targets
   expires_at  timestamptz,
-  created_by  uuid NOT NULL,
+  created_by  uuid NOT NULL DEFAULT '00000000-0000-0000-0000-000000000000',  -- nil: the system
   created_at  timestamptz NOT NULL DEFAULT now(),
   UNIQUE NULLS NOT DISTINCT (subject, role, space),
   CHECK (space IS NOT NULL OR role IN ('admin', 'viewer'))
