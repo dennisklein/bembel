@@ -11,6 +11,7 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
+use bembel_contract::{Access, From};
 use bembel_core::dto::access::AuditTable;
 use bembel_engine::Engine;
 use bembel_store::Conn;
@@ -156,6 +157,29 @@ pub async fn access_row(state: &AppState, row: &AccessRow<'_>) {
     .await;
 }
 
+/// The space that the body of a call names: the member that the access
+/// rule of the operation reads, a list of exactly one space, the name of a
+/// new space, or else the member `space`.
+fn body_space<'a>(operation: &str, access: Option<&Access>, body: &'a Value) -> Option<&'a str> {
+    fn by_rule<'a>(access: &Access, body: &'a Value) -> Option<&'a str> {
+        match access {
+            Access::Space(_, From::Body(pointer)) => body.pointer(pointer)?.as_str(),
+            Access::EachSpace(_, pointer) => match body.pointer(pointer)?.as_array()?.as_slice() {
+                [one] => one.as_str(),
+                _ => None,
+            },
+            Access::AnyOf(rules) => rules.iter().find_map(|rule| by_rule(rule, body)),
+            _ => None,
+        }
+    }
+    if operation == "spaces.create" {
+        return body.get("name")?.as_str();
+    }
+    access
+        .and_then(|access| by_rule(access, body))
+        .or_else(|| body.get("space")?.as_str())
+}
+
 /// The value of one query parameter.
 fn query_param(query: Option<&str>, name: &str) -> Option<String> {
     serde_urlencoded::from_str::<Vec<(String, String)>>(query.unwrap_or_default())
@@ -193,13 +217,9 @@ impl AuditLog for DbAudit {
         {
             detail["reason"] = json!(reason);
         }
-        // The path names the space, or the member `space` of the body.
         let space_name = entry.call.path_param("space").or_else(|| {
-            entry
-                .call
-                .body
-                .and_then(|body| body.get("space"))
-                .and_then(|space| space.as_str())
+            let access = state.registry.get(entry.operation).map(|o| &o.access);
+            body_space(entry.operation, access, entry.call.body?)
         });
         let target: Vec<&str> = entry
             .call
@@ -271,5 +291,23 @@ mod tests {
             query_param(Some("a=1&reason=x%20y"), "reason").as_deref(),
             Some("x y")
         );
+    }
+
+    #[test]
+    fn the_body_names_the_space() {
+        let registry = bembel_contract::Registry::standard();
+        let space = |operation: &str, body: Value| {
+            let access = registry.get(operation).map(|o| &o.access);
+            body_space(operation, access, &body).map(str::to_owned)
+        };
+        let grant = json!({"subject": "x", "role": "viewer", "space": "net"});
+        assert_eq!(space("grants.create", grant).as_deref(), Some("net"));
+        let token = json!({"kind": "service", "name": "x", "spaces": ["cfg"]});
+        assert_eq!(space("tokens.create", token).as_deref(), Some("cfg"));
+        let two = json!({"kind": "service", "name": "x", "spaces": ["cfg", "net"]});
+        assert_eq!(space("tokens.create", two), None);
+        let new = json!({"name": "lab", "owner": "infra"});
+        assert_eq!(space("spaces.create", new).as_deref(), Some("lab"));
+        assert_eq!(space("teams.create", json!({"name": "infra"})), None);
     }
 }
