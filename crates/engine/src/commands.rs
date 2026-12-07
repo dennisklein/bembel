@@ -9,6 +9,8 @@ mod events;
 mod pools;
 mod records;
 
+pub(crate) use events::EventWords;
+
 use bembel_core::command::Command;
 use bembel_core::event::{CloudEvent, EventType};
 use bembel_core::field::{FieldDef, FieldType};

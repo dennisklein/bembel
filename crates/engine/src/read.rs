@@ -29,6 +29,7 @@ use sqlx::FromRow;
 use uuid::Uuid;
 
 use crate::branches::readable;
+use crate::commands::EventWords;
 use crate::engine::Engine;
 use crate::query::{Columns, PageToken};
 use crate::wordset::WordSet;
@@ -865,7 +866,8 @@ impl Engine {
         }
     }
 
-    /// `records.history`: the events of one record, newest first.
+    /// `records.history`: the events of one record, newest first. An
+    /// agent gets `[redacted]` for `sensitive` and `secret-ref` values.
     pub async fn record_history(
         &self,
         actor: &Actor,
@@ -916,12 +918,24 @@ impl Engine {
         let next = (rows.len() as u32 >= size)
             .then(|| rows.last().map(|r| r.seq))
             .flatten();
+        let rows: Vec<HistoryRow> = rows
+            .into_iter()
+            .filter(|r| r.is_main || r.readable(actor))
+            .collect();
+        // An agent gets `[redacted]` for hidden values, as in `events.list`.
+        let words = if actor.is_agent() {
+            let branches = rows.iter().map(|r| r.branch);
+            Some(EventWords::load(conn, space, row.id, branches).await?)
+        } else {
+            None
+        };
         let mut items = Vec::with_capacity(rows.len());
         for row in rows {
-            if !row.is_main && !row.readable(actor) {
-                continue;
+            let mut event = row.cloud_event(self, space)?;
+            if let Some(words) = &words {
+                words.redact(row.branch, &mut event.data);
             }
-            items.push(row.cloud_event(self, space)?);
+            items.push(event);
         }
         Ok(Page {
             items,

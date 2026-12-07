@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use bembel_core::dto::branches::Reason;
 use bembel_core::dto::commands::EventsQuery;
+use bembel_core::dto::read::HistoryQuery;
 use bembel_core::{BranchSel, Config};
 use p2_support::{code, lab, things, world, world_with};
 use serde_json::json;
@@ -284,7 +285,8 @@ fn created(items: &[bembel_core::event::CloudEvent], path: &str) -> Vec<serde_js
 
 /// An agent reads the events of a branch with the stricter words of main
 /// and the branch: a field that one of them marks `sensitive` or
-/// `secret-ref` gives `[redacted]`.
+/// `secret-ref` gives `[redacted]`, in `events.list` and in
+/// `records.history`.
 #[sqlx::test(migrator = "bembel_store::MIGRATOR")]
 async fn agents_read_branch_events_with_the_stricter_words(pool: PgPool) {
     let w = world(pool).await;
@@ -304,7 +306,7 @@ async fn agents_read_branch_events_with_the_stricter_words(pool: PgPool) {
         json!([{"op": "word.put", "declaration": pinbox(true)}]),
     )
     .await;
-    w.lab_ok(&marked, pin("a", "4711")).await;
+    let things = w.lab_ok(&marked, pin("a", "4711")).await;
     w.lab_ok(
         &marked,
         json!([{"op": "record.create", "kind": "lab/device",
@@ -335,6 +337,23 @@ async fn agents_read_branch_events_with_the_stricter_words(pool: PgPool) {
     let real = feed(&w.person, &marked).await;
     assert_eq!(created(&real, "lab/pinbox.pin")[0], "4711");
     assert_eq!(created(&real, "lab/device.token")[1], "vault://kv/d");
+    // The history of a record takes the same words.
+    let thing = things[0].ulid;
+    let history = |actor| {
+        let engine = w.engine.clone();
+        let query: HistoryQuery = serde_json::from_value(json!({})).unwrap();
+        async move {
+            engine
+                .record_history(actor, &lab(), thing, &query)
+                .await
+                .unwrap()
+                .items
+        }
+    };
+    let shown = history(&agent).await;
+    assert_eq!(created(&shown, "lab/pinbox.pin"), ["[redacted]"]);
+    let real = history(&w.person).await;
+    assert_eq!(created(&real, "lab/pinbox.pin"), ["4711"]);
     // The other branch keeps the words of main.
     let other = feed(&agent, &plain).await;
     assert_eq!(created(&other, "lab/pinbox.pin")[0], "1234");

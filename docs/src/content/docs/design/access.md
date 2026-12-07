@@ -86,7 +86,7 @@ Every client passes one access check in the engine: the web UI, the CLI, MCP, th
 - A branch of an agent records the agent as author and the person in `acts_for`. Each event and audit row records the actor and the person it acts for.
 - Every answer to an agent replaces `sensitive` and `secret-ref` values with `"[redacted]"`. The CEL checker refuses agent expressions that name them.
 - On a branch a field counts as `sensitive` when main or the branch marks it; the stricter word wins. A word change that drops `sensitive` is breaking, so no branch can drop it.
-- The same holds for events in `events.list`: an event of a branch takes the words of main and of its branch, an event of main the words of main.
+- The same holds for events in `events.list` and `records.history`: an event of a branch takes the words of main and of its branch, an event of main the words of main.
 - Finding messages reach an agent in `findings.list`, command answers, forecasts (new findings and gate gaps) and `records.profile-gap`. The rule, the level and the code stay. The message follows this rule:
 
   | Message | An agent gets |
