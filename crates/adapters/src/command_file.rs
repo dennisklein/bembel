@@ -15,7 +15,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use bembel_core::command::{
     Command, CommandBatch, EdgeConnect, PoolAllocate, RecordCreate, RecordUpdate, Strategy,
 };
-use bembel_core::id::{FieldPath, PoolRef, ThingId, ThingRef, WordName, is_branch_name};
+use bembel_core::id::{
+    ChangeSetId, FieldPath, PoolRef, ThingId, ThingRef, WordName, is_branch_name,
+};
 use bembel_core::{Problem, Result, SpaceName, Values, limits};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -109,6 +111,10 @@ pub struct CommandFile {
     pub space: SpaceName,
     /// The name of the import branch.
     pub branch: String,
+    /// An open change set that the import branch joins. The items can then
+    /// name the proposed records of the other branches of the set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub change_set: Option<ChangeSetId>,
     /// The landscape key name of the items, for example `dcim-ref`.
     pub key: String,
     pub items: Vec<Item>,

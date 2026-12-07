@@ -63,17 +63,17 @@ async fn existing(
     Ok(out)
 }
 
-/// Opens the import branch.
+/// Opens the import branch, in the change set of the file if it names one.
 async fn open_branch(
     engine: &Engine,
     actor: &Actor,
     space: &SpaceName,
-    name: &str,
+    file: &CommandFile,
 ) -> Result<BranchId> {
     let input = BranchCreate {
-        name: name.to_owned(),
+        name: file.branch.clone(),
         visibility: None,
-        change_set: None,
+        change_set: file.change_set,
     };
     Ok(engine.branch_create(actor, space, input).await?.id)
 }
@@ -115,7 +115,7 @@ pub async fn run(
     drop(conn);
     let planned = command_file::plan(&file, &fields, &known)?;
 
-    let branch = open_branch(engine, actor, space, &file.branch).await?;
+    let branch = open_branch(engine, actor, space, &file).await?;
     let ranges = command_file::chunks(&planned);
     let mut created: BTreeMap<usize, ThingId> = BTreeMap::new();
     let (mut commands, mut updates) = (0usize, 0usize);

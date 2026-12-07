@@ -10,6 +10,7 @@ use std::time::Duration;
 
 use bembel_adapters::command_file::{CommandFile, PART, RowProblem};
 use bembel_adapters::{csv_import, ona};
+use bembel_core::id::ChangeSetId;
 use bembel_core::{Problem, SpaceName};
 use serde_json::{Value, json};
 
@@ -310,21 +311,33 @@ async fn ona_import(
         return Ok(());
     }
     let remote = Remote::new(&remote)?;
-    let mut branches = Vec::new();
-    for file in &files {
-        let result = remote.import(file).await?;
+    // The first branch opens the change set and the next ones join it at
+    // once: so `net` can name the proposed interfaces of the `cfg` branch.
+    let several = files.len() > 1;
+    let mut change_set: Option<ChangeSetId> = None;
+    let mut last = Value::Null;
+    for file in files {
+        let mut file = file.clone();
+        file.change_set = change_set;
+        let result = remote.import(&file).await?;
         eprintln!(
             "{}: branch {} with {} commands",
             file.space, result["branch"], result["commands"]
         );
-        branches.push(result["branch"].clone());
+        if several && change_set.is_none() {
+            let body = json!({
+                "title": format!("OpenNetAdmin import {branch}"),
+                "branches": [result["branch"]],
+            });
+            let answer = remote.json(remote.post("/change-sets").json(&body)).await?;
+            let id = answer["id"].as_str().unwrap_or_default();
+            change_set = Some(id.parse().map_err(|e| format!("change set {id}: {e}"))?);
+        }
+        last = result["branch"].clone();
     }
-    if branches.len() > 1 {
-        let body = json!({"title": format!("OpenNetAdmin import {branch}"), "branches": branches});
-        let change_set = remote.json(remote.post("/change-sets").json(&body)).await?;
-        println!("change set {}", change_set["id"]);
-    } else {
-        println!("branch {}", branches[0]);
+    match change_set {
+        Some(id) => println!("change set {id}"),
+        None => println!("branch {last}"),
     }
     Ok(())
 }
