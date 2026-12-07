@@ -54,7 +54,7 @@ curl -s https://bembel.example.org/mcp \
   -d '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}' | jq -r '.result.tools[].name'
 ```
 
-Expected: the 19 tool names, from `words_search` to `requests_create`.
+Expected: the 19 tool names of the table below, from `records_get` to `observations_list`.
 
 | Area | Tools |
 |---|---|
@@ -65,7 +65,7 @@ Expected: the 19 tool names, from `words_search` to `requests_create`.
 
 ## 3. Know the limits
 
-- `/mcp` takes only agent tokens. It refuses personal and service tokens and the session cookie.
+- `/mcp` takes only agent tokens. It refuses personal and service tokens with `403`, and the session cookie with `401`.
 - A browser-based client must run on the origin of `publicUrl`. Another `Origin` gets `403 permission.denied`.
 - The agent has your permissions, cut to the token scopes and spaces. It never approves or joins, never writes main, and never administers.
 - It writes only on branches that it opened. `branches_request_review` asks the owner to review.

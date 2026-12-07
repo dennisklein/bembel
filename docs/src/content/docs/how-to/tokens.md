@@ -71,8 +71,11 @@ An agent acts for you, with your permissions cut to its scopes. It never joins a
 
 ```sh
 bembel agents create --name assistant --description "MCP client on my laptop" -o json
-bembel tokens create --kind agent --subject agent:01JF5D7R… --scopes read,write --spaces cfg,net
+bembel tokens create --kind agent --subject agent:01JF5D7R… --scopes read,write --spaces cfg,net \
+  --name laptop -o json
 ```
+
+The agent `id` has the form `agent:<ULID>`. An agent token starts with `bmb_agt_` and lives 30 days.
 
 Use it with an [MCP client](/bembel/how-to/mcp-client/).
 
@@ -93,6 +96,7 @@ A provisioning pipeline makes one record-bound token for each new host. Cinc cli
    ```
 
    The answer has `items[]` (one token per host, scopes `read` and `observe`) and `skipped[]` with a reason.
+   The collector refuses the posts of a node token with `403 permission.denied` when the service does not hold `observer`.
 
 4. Copy the token to the host: `install -m 0600 node-token /etc/bembel/node-token`.
 
@@ -103,7 +107,7 @@ A node token calls only `inventory.chef-node`, `chef.data-collector` and `tokens
 ```sh
 BEMBEL_TOKEN=bmb_svc_… bembel tokens rotate -o json   # the old token works 7 more days
 bembel tokens list
-bembel tokens revoke --token tok_01JF5C2M…            # works at once
+bembel tokens revoke --token-id tok_01JF5C2M…         # works at once
 ```
 
 :::tip[Next]

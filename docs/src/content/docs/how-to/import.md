@@ -11,6 +11,30 @@ An import never writes main. It makes a branch with commands; the space owner re
 
 Both helpers read the source, print row problems, and upload the rows without problems through `imports.create`. They need `BEMBEL_URL` and a token with `branch.write` in the target spaces (`--url` and `--token` work too). With `--out` they write the command file and upload nothing.
 
+## Before you start
+
+The server finds the record of each row by a landscape key: `ona-ref` for OpenNetAdmin, `dcim-ref` for DCIM CSV. Each kind that an import writes needs a string field with this key, listed in `keys`. The packs do not declare these fields, so add them on a branch and join it.
+
+| Import | Kinds |
+|---|---|
+| OpenNetAdmin into `net` | `network/vrf`, `network/vlan-domain`, `network/vlan`, `network/prefix`, `network/range`, `network/address`, `network/zone`, `network/dns-record`, `network/dhcp-scope` |
+| OpenNetAdmin into `cfg` | `config/host` (field `fqdn`), `config/interface` (fields `name`, `mac`, `host`) |
+| DCIM CSV into `phy` | `physical/site`, `physical/room`, `physical/rack`, `physical/device-type`, `physical/device`, `physical/port`, `physical/cable` |
+
+For a pack kind, read the declaration and put it back with the key field:
+
+```sh
+B=$(bembel branches create --space net --name ona-keys -o json | jq -r .id)
+for k in vrf vlan-domain vlan prefix range address zone dns-record dhcp-scope; do
+  bembel words get --space net --team network --name $k -o json | jq '{commands: [{op: "word.put",
+    declaration: (.declaration | .keys = ((.keys // []) + ["ona-ref"])
+                  | .fields["ona-ref"] = {type: "string", key: "ona-ref"})}]}' > key.json
+  bembel commands submit --space net --branch "$B" --file key.json -o json >/dev/null
+done
+```
+
+An aspect cannot give a key; only a field of a kind can. The aspect of the map key `attributes` takes the custom attributes: one string field per attribute, named in lower case with `-`, for example `asset-tag` for `Asset Tag`. The subnet name goes to its field `name`.
+
 ## OpenNetAdmin
 
 The helper reads one tab-separated file per table, as `mysql --batch` writes it. Use a read-only database account.
@@ -40,7 +64,7 @@ The helper reads one tab-separated file per table, as `mysql --batch` writes it.
    zones: [lab.example.org]           # domains that are zones
    owner:
      team: network
-     fields: [config/host.team, network/prefix.team]
+     fields: [config/host.team]       # each field must exist
    attributes: ona/attributes
    ```
 
@@ -54,16 +78,21 @@ The helper reads one tab-separated file per table, as `mysql --batch` writes it.
    Expected output:
 
    ```text
-   hosts:7: …                                   (one line per row problem)
-   1 rows stay out of the import
+   hosts:3: the host has no primary name         (one line per row problem)
+   subnets:4: the mask does not fit the address
+   2 rows stay out of the import
    cfg: operation op_01JF…
    cfg: branch "br_01JF…" with 412 commands
    net: operation op_01JF…
    net: branch "br_01JF…" with 958 commands
-   change set "cs_01JF…"
+   change set cs_01JF…
    ```
 
-The two branches go into one change set. Each record gets the key `ona-ref` = `ona:<table>:<id>`, so a second import updates the same records. Run it each night into a new branch; an empty diff means no difference.
+   The command gives exit code 0 when the uploads work, also with row problems. `--dsn` is not in this build: dump the tables as in step 1.
+
+- The `cfg` branch opens the change set, and the `net` branch joins it at once. So a `net` address can name an interface that the `cfg` branch proposes.
+- Each record gets the key `ona-ref` = `ona:<table>:<id>`, so a second import updates the same records.
+- Run it each night into a new branch with `--branch`. A forecast with no created and no changed records means no difference: `bembel branches forecast --space net --branch br_01JF… -o json | jq .counts`.
 
 ## DCIM CSV
 
@@ -91,8 +120,10 @@ The two branches go into one change set. Each record gets the key `ona-ref` = `o
      columns:
        A Port: {field: physical/cable.a, lookup: [A Device, A Port], from: ports.csv}
        B Port: {field: physical/cable.b, lookup: [B Device, B Port], from: ports.csv}
-       Length: {field: physical/cable.length, type: number}
+       Length: {field: physical/cable.length, type: quantity, unit: m}
    ```
+
+   A quantity field needs `type: quantity`. A cell `2.5` gets the `unit` of the column; a cell `25 Gbit/s` keeps its own unit. List fields such as `physical/port.media` take only the values of their list.
 
 3. Import into `phy`.
 
@@ -101,9 +132,21 @@ The two branches go into one change set. Each record gets the key `ona-ref` = `o
      sites.csv rooms.csv racks.csv device-types.csv devices.csv ports.csv cables.csv
    ```
 
-   The helper prints each bad row with its file and row number, then the import result with the branch.
+   The helper prints each bad row with its file and row number, then the import result:
 
-A position becomes a rack unit allocation with `strategy: exact`. An empty position gives a device without a place.
+   ```text
+   racks.csv:3: Height: "4x" is not an integer
+   devices.csv:4: no row of racks.csv has Site=site-a, Room=hall-1, Rack=R09
+   2 rows stay out of the import
+   phy: operation op_01JF…
+   {
+     "branch": "br_01JF…",
+     "updates": 0,
+     "commands": 13
+   }
+   ```
+
+A position becomes the rack units `{from, to, face}` with `strategy: exact`. The height comes from the device type, so a 4 U device at position 10 takes the units 10 to 13. An empty position gives a device without a place.
 
 ## Review and join
 
@@ -112,7 +155,9 @@ bembel branches forecast --space net --branch br_01JF…
 bembel branches request-review --space net --branch br_01JF…
 ```
 
-Split a large import into steps. Join each branch before the next step starts.
+- Join the `cfg` branch of an OpenNetAdmin import first. Until then, the forecast of the `net` branch shows a conflict `ref.proposed` for each address with an interface.
+- A join needs the session of a person: `bembel login`, then `bembel branches join … --forecast-hash <hash>`.
+- Split a large import into steps. Join each branch before the next step starts.
 
 :::tip[Next]
 - [Imports in the design](/bembel/design/integrations/#imports)

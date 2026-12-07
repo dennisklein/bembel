@@ -50,7 +50,7 @@ export BEMBEL_TOKEN=bmb_svc_…
 ansible-inventory -i inventory/bembel.yml --graph
 ```
 
-Expected groups: `bembel_role_*`, `bembel_state_*`, `bembel_site_*` and `bembel_group_*`. Each host has `bembel_id`, `bembel_state`, `bembel_primary_address` and the variables of the query.
+Expected groups: `bembel_role_*`, `bembel_state_*`, `bembel_site_*` and `bembel_group_*`, for the values that the hosts have. Each host has `bembel_id`, `bembel_context`, `bembel_from` and the variables of the query. `bembel_state` and `bembel_primary_address` come only when the record has a state and a primary address.
 
 | Option | Env | Default |
 |---|---|---|
@@ -84,10 +84,18 @@ Set `BEMBEL_CHANGE_SET` to link the run to a change set. When Bembel is down, th
 Only Bembel sets `bembel_*` variables. Add this check to CI:
 
 ```sh
-bembel lint ansible inventory/ group_vars/ host_vars/ roles/ playbooks/
+bembel lint ansible .
 ```
 
-It fails when a `bembel_*` name is set in `host_vars/`, play `vars`, `set_fact` and similar places. It warns for `group_vars/` and role `defaults/`.
+```text
+./group_vars/all.yml:1: warning: bembel_site is set in group_vars/; Bembel owns bembel_* names
+./host_vars/web-01.example.org.yml:1: error: bembel_role is set in host_vars/; Bembel owns bembel_* names
+bembel: 1 bembel_* names are set in the Ansible files
+```
+
+- It fails with exit code 1 when a `bembel_*` name is set in `host_vars/`, play `vars`, `set_fact` and similar places.
+- It warns for `group_vars/` and role `defaults/`.
+- You can give some paths in place of `.`, for example `inventory/ playbooks/`. A path that does not exist stops the lint with exit code 2.
 
 ## AWX or AAP
 

@@ -42,10 +42,12 @@ The plugin calls `GET /v1/spaces/cfg/inventory/chef/nodes/<fqdn>`. On success it
 | Key | Default | Use |
 |---|---|---|
 | `url` | — | Base URL of Bembel |
-| `token_file` | `/etc/bembel/node-token` | The node token. The plugin rotates it when less than 30 days remain |
+| `token_file` | `/etc/bembel/node-token` | The node token. The plugin rotates it when less than 30 days remain, and on the first run, when it does not know the expiry |
 | `timeout` | `5` | Seconds |
 | `secret_refs` | `false` | Add `secret_refs` to the node data |
 | `space` | `cfg` | The space of the host |
+| `cache_file` | `/var/cache/bembel/node.json` | The last good answer, mode `0600` |
+| `token_state_file` | `/var/cache/bembel/token.json` | The expiry of the token after a rotation |
 
 ## 2. Read the data in a recipe
 
@@ -83,7 +85,7 @@ Bembel takes a message only when `node_name` is the host of the token.
 
 ### Server mode
 
-The Cinc Server forwards the messages. It uses a service token with the scope `observe` in `cfg`, of a service with the source `chef`.
+The Cinc Server forwards the messages. It uses a service token with the scope `observe` in `cfg`, of a service with the source `chef` and the role `observer` in `cfg`.
 
 ```ruby
 # cinc-server.rb

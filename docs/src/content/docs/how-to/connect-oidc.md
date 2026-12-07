@@ -42,10 +42,17 @@ Save the client as `bembel-client.json`. It matches `deploy/dev/realm.json`.
 ```
 
 ```sh
-kcadm.sh create clients -r main -f bembel-client.json
-kcadm.sh get clients -r main -q clientId=bembel --fields id   # note the id
+kcadm.sh config credentials --server https://id.example.org --realm master --user admin
+kcadm.sh create clients -r main -f bembel-client.json        # prints the id
+kcadm.sh get clients -r main -q clientId=bembel --fields id   # the same id, later
 kcadm.sh get clients/<id>/client-secret -r main
 ```
+
+```text
+Created new client with id '<id>'
+```
+
+The last command prints `{"type": "secret", "value": "…"}`. The value is the client secret.
 
 | Setting | Value | Why |
 |---|---|---|
@@ -78,6 +85,8 @@ Run `helm upgrade`. The init container `config-check` checks the secret files. A
 kubectl exec deployment/bembel -c bembel -- bembel config check
 ```
 
+It prints `the configuration is valid`. `--offline` skips the database and the provider.
+
 | Config key | Default | Use |
 |---|---|---|
 | `auth.groups_claim` | `groups` | Another claim name |
@@ -93,11 +102,11 @@ The first team comes from `bembel admin bootstrap --team infra --oidc-group bemb
 
 ```sh
 bembel login --url https://bembel.example.org
-bembel teams create --handle network --oidc-group network --title Network
-bembel grants create --subject 'team:<ULID>' --role editor --space net
+bembel teams create --handle network --oidc-group network --title Network -o json
+bembel grants create --subject team:01JF3Z7T5K8M2Q9W4X6Y1B0C3D --role editor --space net
 ```
 
-A subject id has the form `<kind>:<ULID>`, for example `team:01JF3Z7T5K8M2Q9W4X6Y1B0C3D`.
+`teams create` answers with the `id` of the team, for example `{"id": "team:01JF3Z7T5K8M2Q9W4X6Y1B0C3D", "handle": "network", …}`. A subject id has the form `<kind>:<ULID>`.
 
 The server reads the groups at each login, and again with the refresh token while the session runs.
 

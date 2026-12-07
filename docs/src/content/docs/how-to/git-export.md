@@ -37,6 +37,8 @@ bembel exports put --space cfg --target cluster-facts --file cluster-facts.json
 bembel exports build --space cfg --target cluster-facts
 ```
 
+`exports build` answers with an operation, for example `{"id": "op_01JF…", "state": "pending"}`. See the result with `bembel exports builds --space cfg --target cluster-facts`: `report.held_back` lists each record that the gate keeps back, with the reason.
+
 | Field | Rule |
 |---|---|
 | `root` | The target owns all files below it, and no file outside it |
@@ -62,7 +64,7 @@ export BEMBEL_EXPORT_KEYS=export-1=ci/export-1.pem   # key id = PEM file or base
 bembel exports sync cluster-facts --space cfg --into . > trailers.txt
 ```
 
-Expected output on stderr, and the trailers on stdout:
+Expected output on stderr, and the trailers on stdout. A `Bembel-Change-Set` line comes for each change set that joined since the last build:
 
 ```text
 cluster-facts: build build_01JF5B2X… generation 4: 3 added, 1 changed, 0 deleted
