@@ -119,7 +119,7 @@ bembel: 1 bembel_* names are set in the Ansible files
 3. Add an inventory source: **Sourced from a project**, file `inventory/bembel.yml`, with the credential. The project needs `collections/requirements.yml`.
 4. Attach the same credential to the job template, so the callback can send facts.
 
-Other runners without the plugin use the script `scripts/bembel-inventory --list` of the collection. It reads `BEMBEL_URL`, `BEMBEL_TOKEN` and `BEMBEL_QUERY`.
+Other runners without the plugin use the script `scripts/bembel-inventory --list` of the collection. It reads `BEMBEL_URL`, `BEMBEL_TOKEN` and `BEMBEL_QUERY`. It marks each value as unsafe, so Ansible never templates a value from Bembel.
 
 :::tip[Next]
 - [Ansible in the design](/bembel/design/integrations/#ansible)

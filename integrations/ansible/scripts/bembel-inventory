@@ -10,7 +10,8 @@ Environment: BEMBEL_URL, BEMBEL_TOKEN, BEMBEL_QUERY (name@revision), and
 optional BEMBEL_SPACE (default cfg), BEMBEL_CONTEXT (default main),
 BEMBEL_AS_OF, BEMBEL_TIMEOUT (default 30), BEMBEL_CA_FILE.
 
-It prints the answer of `inventory.ansible` without a change. It has no
+It prints the answer of `inventory.ansible` with each string value marked
+as unsafe, so Ansible never templates a value from Bembel. It has no
 cache and no fallback file; use the inventory plugin for these.
 """
 
@@ -57,6 +58,32 @@ def call(path, query):
         raise SystemExit("bembel-inventory: Bembel does not answer: %s" % e)
 
 
+def unsafe(value):
+    """Marks each string as unsafe. Ansible reads `{"__ansible_unsafe": text}`
+    as text that it never templates; script output is trusted otherwise."""
+    if isinstance(value, str):
+        return {"__ansible_unsafe": value}
+    if isinstance(value, dict):
+        return {key: unsafe(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [unsafe(item) for item in value]
+    return value
+
+
+def unsafe_listing(data):
+    """The `--list` answer with unsafe host and group variables."""
+    if not isinstance(data, dict):
+        return data
+    out = dict(data)
+    meta = out.get("_meta")
+    if isinstance(meta, dict) and isinstance(meta.get("hostvars"), dict):
+        out["_meta"] = dict(meta, hostvars={host: unsafe(hostvars) for host, hostvars in meta["hostvars"].items()})
+    for name, group in out.items():
+        if name != "_meta" and isinstance(group, dict) and "vars" in group:
+            out[name] = dict(group, vars=unsafe(group["vars"]))
+    return out
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Ansible inventory from Bembel.")
     mode = parser.add_mutually_exclusive_group(required=True)
@@ -70,14 +97,18 @@ def main(argv=None):
     space = urllib.parse.quote(os.environ.get("BEMBEL_SPACE") or "cfg", safe="")
     context = os.environ.get("BEMBEL_CONTEXT") or "main"
     if args.list:
-        data = call(
-            "/spaces/%s/inventory/ansible" % space,
-            {"query": query, "context": context, "as_of": os.environ.get("BEMBEL_AS_OF")},
+        data = unsafe_listing(
+            call(
+                "/spaces/%s/inventory/ansible" % space,
+                {"query": query, "context": context, "as_of": os.environ.get("BEMBEL_AS_OF")},
+            )
         )
     else:
-        data = call(
-            "/spaces/%s/inventory/ansible/hosts/%s" % (space, urllib.parse.quote(args.host, safe="")),
-            {"query": query, "context": context},
+        data = unsafe(
+            call(
+                "/spaces/%s/inventory/ansible/hosts/%s" % (space, urllib.parse.quote(args.host, safe="")),
+                {"query": query, "context": context},
+            )
         )
     json.dump(data, sys.stdout, indent=1, sort_keys=True)
     sys.stdout.write("\n")
