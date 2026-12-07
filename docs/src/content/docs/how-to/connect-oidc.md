@@ -9,7 +9,9 @@ sidebar:
 Bembel logs persons in through any OIDC provider. This guide uses Keycloak with the realm `main` at `https://id.example.org`.
 :::
 
-Bembel is a confidential client. The browser uses the authorization code flow with PKCE. The CLI uses the device grant through the server, with the same client. Groups in the claim `groups` give the team memberships.
+Bembel is a confidential client. The browser uses the authorization code flow with PKCE. The CLI uses the device grant through the server, with the same client.
+
+Groups in the claim `groups` give the team memberships.
 
 ## 1. Create the client in Keycloak
 

@@ -2,11 +2,11 @@
 title: Use Bembel with Cinc
 description: Read node data in recipes with the Ohai plugin bembel, and send run reports to the built-in data collector.
 sidebar:
-  order: 7
+  order: 8
 ---
 
 :::tip[What you learn]
-A Cinc client reads its Bembel data as `node['bembel']`, and Bembel gets the run status and facts back. The same APIs serve Chef Infra.
+A Cinc client reads its Bembel data as `node['bembel']`, and Bembel gets the run status and facts back. The same operations serve Chef Infra.
 :::
 
 ## Before you start
@@ -69,7 +69,7 @@ With `secret_refs = true`, also set `blocked_automatic_attributes ['bembel/secre
 
 ## 3. Send run reports
 
-The endpoint is `https://bembel.example.org/v1/integrations/chef/data-collector`. Only `run_converge` messages make observations. Bembel keeps at most one report per node per minute.
+The URL of the data collector is `https://bembel.example.org/v1/integrations/chef/data-collector`. Only `run_converge` messages make observations. Bembel keeps at most one report per node per minute.
 
 ### Local or solo mode
 

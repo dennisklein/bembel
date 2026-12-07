@@ -2,7 +2,7 @@
 title: Use Bembel from an MCP client
 description: Create an agent and an agent token, connect an MCP client to /mcp, and know what the agent can and cannot do.
 sidebar:
-  order: 12
+  order: 6
 ---
 
 :::tip[What you learn]
@@ -15,7 +15,7 @@ Connect an MCP client to Bembel. The client acts as an agent for you: it reads, 
 
 ```sh
 bembel login --url https://bembel.example.org
-bembel agents create --name assistant --description "MCP client on my laptop" -o json
+bembel agents create --name mcp-laptop --description "MCP client on my laptop" -o json
 ```
 
 Note the `id`, for example `agent:01JF5D7R2N8M2Q9W4X6Y1B0C3D`. Then create the token. Name only the spaces and scopes the client needs.
@@ -29,7 +29,7 @@ The answer shows `bmb_agt_…` one time. An agent token lives at most 30 days.
 
 ## 2. Connect the client
 
-The endpoint is `https://bembel.example.org/mcp`, with the Streamable HTTP transport and a bearer token. Most clients take a JSON entry like this one:
+The URL is `https://bembel.example.org/mcp`, with the Streamable HTTP transport and a bearer token. Most clients take a JSON entry like this one:
 
 ```json
 {

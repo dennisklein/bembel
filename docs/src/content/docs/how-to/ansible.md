@@ -2,7 +2,7 @@
 title: Use Bembel with Ansible
 description: Read hosts with the inventory plugin bembel.core.inventory, send facts back with the callback bembel.core.facts, and set up an AWX or AAP inventory source.
 sidebar:
-  order: 6
+  order: 7
 ---
 
 :::tip[What you learn]
@@ -75,7 +75,9 @@ url = https://bembel.example.org
 space = cfg
 ```
 
-The callback reads `BEMBEL_TOKEN`. It maps `distribution`, `kernel`, `product_serial`, `processor_vcpus`, `memtotal_mb` and the interface MACs to `config/host.*` and `config/interface.mac`. At the end of the play it sends `config/run` with the status and counts. It finds a host by `fqdn` = `inventory_hostname`.
+The callback reads `BEMBEL_TOKEN`. It maps `distribution`, `kernel`, `product_serial`, `processor_vcpus`, `memtotal_mb` and the interface MACs to `config/host.*` and `config/interface.mac`.
+
+At the end of the play the callback sends `config/run` with the status and counts. It finds a host by `fqdn` = `inventory_hostname`.
 
 Set `BEMBEL_CHANGE_SET` to link the run to a change set. When Bembel is down, the batches wait in `~/.cache/bembel/spool`.
 

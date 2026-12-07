@@ -2,7 +2,7 @@
 title: Import from OpenNetAdmin and DCIM CSV
 description: Turn an OpenNetAdmin database or DCIM CSV files into commands on an import branch, then review and join it.
 sidebar:
-  order: 10
+  order: 11
 ---
 
 :::tip[What you learn]

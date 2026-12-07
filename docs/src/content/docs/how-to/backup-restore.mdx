@@ -2,7 +2,7 @@
 title: Back up and restore
 description: Check the CloudNativePG backups, take one by hand, and restore to a point in time with bembel admin restore-finish.
 sidebar:
-  order: 11
+  order: 3
 ---
 
 import { Steps } from '@astrojs/starlight/components';
@@ -89,13 +89,16 @@ The restore makes a new cluster from the object store. The old cluster stays unt
 5. End the restore. This opens a gap of 1 000 000 in the sequence of each space and appends one `space.restored` event per space.
 
    ```sh
-   $ bembel admin restore-finish --config restore/bembel.yaml
+   bembel admin restore-finish --config restore/bembel.yaml
+   ```
+
+   ```text
    cfg: space.restored at seq 1048231
    landscape: space.restored at seq 1000043
    net: space.restored at seq 1048214
    ```
 
-   A change feed cursor inside the gap gets `410 Gone`. The client must read again.
+   A feed cursor inside the gap gets `410 gone`. The client must read again.
 
 6. Start the server again. Keep the `postgresql.cnpg` keys of `restore-values.yaml` for all later upgrades.
 

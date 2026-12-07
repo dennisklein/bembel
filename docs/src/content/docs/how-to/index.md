@@ -2,7 +2,7 @@
 title: How-to guides
 description: Task guides for running Bembel and for connecting tools to it.
 sidebar:
-  order: 1
+  order: 0
 ---
 
 Each guide solves one task with copy-paste steps. For all options, see the [reference](/bembel/reference/).
@@ -21,7 +21,7 @@ Each guide solves one task with copy-paste steps. For all options, see the [refe
 |---|---|
 | Log persons in with Keycloak or another OIDC provider, and map groups to teams | [Connect an OIDC provider](/bembel/how-to/connect-oidc/) |
 | Make service, personal and agent tokens, and enrol node tokens | [Create tokens](/bembel/how-to/tokens/) |
-| Let an assistant read and propose changes through MCP | [Use Bembel from an MCP client](/bembel/how-to/mcp-client/) |
+| Let an AI agent read and propose changes through MCP | [Use Bembel from an MCP client](/bembel/how-to/mcp-client/) |
 
 ## Connect configuration tools
 
