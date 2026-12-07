@@ -197,8 +197,8 @@ export const api = {
       unwrap(client.GET('/spaces/{space}/holds', { params: { path: { space }, query: { ...query, page_token } } })),
     ),
 
-  search: (q: string, page_token?: string) =>
-    unwrap(client.GET('/search', { params: { query: { q, page_token } } })),
+  search: (q: string, page_token?: string, scope: { spaces?: string; page_size?: number } = {}) =>
+    unwrap(client.GET('/search', { params: { query: { q, page_token, ...scope } } })),
   lookup: (key: string) => unwrap(client.GET('/things', { params: { query: { key } } })),
   thing: (thing: string) => unwrap(client.GET('/things/{thing}', { params: { path: { thing: ulidOf(thing) } } })),
 

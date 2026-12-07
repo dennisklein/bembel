@@ -1,8 +1,10 @@
 <script lang="ts">
   // View type `form`: one record in sections, one per kind and aspect.
   // Rarely filled fields fold. Native inputs with labels; an error summary
-  // links each `errors[]` pointer to its field. See `design/screens#view-types`.
+  // links each `errors[]` pointer to its field. A `ref` field searches the
+  // records of its target kind. See `design/screens#view-types`.
   import ErrorSummary from '../components/ErrorSummary.svelte';
+  import RefPicker from '../components/RefPicker.svelte';
   import TokenBadge from '../components/TokenBadge.svelte';
   import { ApiProblem } from '../lib/api/client';
   import type { Command, Conflict, Declaration, ProfileGap, Record, WordUse } from '../lib/api/ops';
@@ -205,6 +207,8 @@
           <option value="true">Yes</option>
           <option value="false">No</option>
         </select>
+      {:else if field.def.type === 'ref' && field.def.target}
+        <RefPicker {id} bind:value={draft[field.path]} target={field.def.target} {describedBy} {invalid} {names} />
       {:else if type === 'textarea'}
         <textarea {id} rows="3" bind:value={draft[field.path]} aria-describedby={describedBy} aria-invalid={invalid ? 'true' : undefined}></textarea>
       {:else}
@@ -221,7 +225,7 @@
       {localText(field.def.description, languages) ?? ''}
       {#if field.def.type === 'quantity'}Unit {field.def.unit}.{/if}
       {#if field.def.type === 'units'}For example 12-15 front.{/if}
-      {#if field.def.type === 'ref'}A thing id of {field.def.target}.{/if}
+      {#if field.def.type === 'ref' && writable && !readOnly}Type 2 or more letters to search the records of {wordOf(field.def.target ?? '')}, or paste a thing id.{/if}
       {#if !writable}{field.def.compute ? 'Computed.' : 'Observed.'}{/if}
     </span>
     {#if observedText(field)}

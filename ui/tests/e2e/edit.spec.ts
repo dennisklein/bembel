@@ -141,3 +141,27 @@ test('a branch link on a thing page reads the branch by id', async ({ page, mock
   // No probe of each space for the branch.
   expect(reads.filter((p) => p.endsWith(`/branches/${ids.mine}`) && p.startsWith('/v1/spaces/'))).toEqual([]);
 });
+
+test('a ref field searches the records of its target kind', async ({ page, mock }) => {
+  await page.goto(`${path.thing(10)}?context=branch:${ids.mine}`);
+  await ready(page, 'srv-01');
+  const rack = page.getByRole('combobox', { name: 'Rack' });
+  await expect(rack).toHaveValue(ids.rack);
+  await expect(page.getByText('Record: Rack A1')).toBeVisible();
+  await rack.fill('Rack');
+  const list = page.getByRole('listbox', { name: 'Records of physical/rack' });
+  await expect(list.getByRole('option')).toHaveCount(2);
+  await expectAccessible(page);
+  await rack.press('ArrowDown');
+  await rack.press('ArrowDown');
+  await expect(rack).toHaveAttribute('aria-activedescendant', /-options-1$/);
+  await rack.press('Enter');
+  await expect(list).toBeHidden();
+  await expect(rack).toHaveValue(ids.rack2);
+  await expect(page.getByText('Record: Rack A2')).toBeVisible();
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect.poll(() => mock.batches.length).toBe(1);
+  expect(mock.batches[0].commands).toEqual([
+    { op: 'record.update', thing: ids.srv1, set: { 'physical/device.rack': ids.rack2 }, expect_seq: 7 },
+  ]);
+});

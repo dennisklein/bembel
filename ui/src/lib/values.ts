@@ -13,6 +13,9 @@ function hasKeys(v: Value, keys: string[], optional: string[] = []): boolean {
   return keys.every((k) => own.includes(k)) && own.every((k) => keys.includes(k) || optional.includes(k));
 }
 
+/** A thing id: `instance/space:kind/ULID`. */
+export const THING_ID = /^[a-z][a-z0-9-]{0,15}\/[a-z][a-z0-9-]{0,15}:[a-z][a-z0-9-]{0,47}\/[0-9A-HJKMNP-TV-Z]{26}$/;
+
 /** The short label of a thing id: kind and the last 6 characters. */
 export function shortId(id: string): string {
   const m = /:([a-z][a-z0-9-]*)\/([0-9A-Z]{26})$/.exec(id);
@@ -110,6 +113,8 @@ export function parseInput(text: string, def: FieldDef): Parsed {
       return /^\d{4}-\d{2}-\d{2}$/.test(t) ? { ok: true, value: t } : { ok: false, message: 'Enter a date.' };
     case 'url':
       return /^https?:\/\/\S+$/.test(t) ? { ok: true, value: t } : { ok: false, message: 'Enter an http or https URL.' };
+    case 'ref':
+      return THING_ID.test(t) ? { ok: true, value: t } : { ok: false, message: 'Choose a record from the list, or paste a thing id.' };
     case 'string':
       if (def.pattern && !new RegExp(def.pattern).test(t)) {
         return { ok: false, message: `The value does not match ${def.pattern}.` };

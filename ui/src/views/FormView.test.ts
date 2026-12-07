@@ -1,8 +1,9 @@
 import { render, screen, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { decls, ids, records, uses } from '../../tests/fixtures';
 import { fakeEditor } from '../../tests/fake-editor';
+import { api } from '../lib/api/ops';
 import { aspectsOf, listValues } from '../lib/words';
 import FormView from './FormView.svelte';
 
@@ -154,5 +155,74 @@ describe('FormView', () => {
     expect(screen.getByText('Warning: gap to physical/ready')).toBeInTheDocument();
     expect(screen.getAllByRole('textbox')).toHaveLength(1);
     expect(screen.getByLabelText('Serial')).toBeInTheDocument();
+  });
+
+  describe('ref picker', () => {
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    function fakeSearch() {
+      return vi.spyOn(api, 'search').mockResolvedValue({
+        items: [
+          { thing: ids.rack, space: 'phy', kind: 'physical/rack', matches: [{ field: 'physical/rack.name', value: 'Rack A1' }] },
+          { thing: ids.srv2, space: 'phy', kind: 'physical/device', matches: [{ field: 'physical/device.name', value: 'Rack-side srv' }] },
+          { thing: ids.rack2, space: 'phy', kind: 'physical/rack', matches: [{ field: 'physical/rack.name', value: 'Rack A2' }] },
+        ],
+        next_page_token: null,
+      });
+    }
+
+    it('searches the target kind and takes a record with the keyboard', async () => {
+      const search = fakeSearch();
+      const { user, editor } = setup({ names: (id: string) => (id === ids.rack ? 'Rack A1' : undefined) });
+      const rack = screen.getByRole('combobox', { name: 'Rack' });
+      expect(rack).toHaveValue(ids.rack);
+      expect(rack).toHaveAccessibleDescription(/Record: Rack A1/);
+      await user.clear(rack);
+      await user.type(rack, 'rack');
+      const list = await screen.findByRole('listbox', { name: 'Records of physical/rack' });
+      expect(search).toHaveBeenCalledWith('rack', undefined, { page_size: 50 });
+      expect(within(list).getAllByRole('option').map((o) => o.textContent?.trim().split(' ')[0])).toEqual(['Rack', 'Rack']);
+      expect(rack).toHaveAttribute('aria-expanded', 'true');
+      await user.keyboard('{ArrowDown}{ArrowDown}');
+      expect(within(list).getAllByRole('option')[1]).toHaveAttribute('aria-selected', 'true');
+      await user.keyboard('{Enter}');
+      expect(rack).toHaveValue(ids.rack2);
+      expect(rack).toHaveAttribute('aria-expanded', 'false');
+      expect(rack).toHaveAccessibleDescription(/Record: Rack A2/);
+      await user.click(screen.getByRole('button', { name: 'Save' }));
+      expect(editor.batches).toEqual([
+        [{ op: 'record.update', thing: ids.srv1, expect_seq: 7, set: { 'physical/device.rack': ids.rack2 } }],
+      ]);
+    });
+
+    it('takes a pasted thing id without a search', async () => {
+      const search = fakeSearch();
+      const { user, editor } = setup();
+      const rack = screen.getByRole('combobox', { name: 'Rack' });
+      await user.clear(rack);
+      await user.click(rack);
+      await user.paste(ids.rack2);
+      await user.click(screen.getByRole('button', { name: 'Save' }));
+      expect(search).not.toHaveBeenCalled();
+      expect(editor.batches).toEqual([
+        [{ op: 'record.update', thing: ids.srv1, expect_seq: 7, set: { 'physical/device.rack': ids.rack2 } }],
+      ]);
+    });
+
+    it('closes the list with Escape and refuses a text that is not an id', async () => {
+      fakeSearch();
+      const { user, editor } = setup();
+      const rack = screen.getByRole('combobox', { name: 'Rack' });
+      await user.clear(rack);
+      await user.type(rack, 'rack');
+      await screen.findByRole('listbox', { name: 'Records of physical/rack' });
+      await user.keyboard('{Escape}');
+      expect(rack).toHaveAttribute('aria-expanded', 'false');
+      await user.click(screen.getByRole('button', { name: 'Save' }));
+      expect(editor.batches).toEqual([]);
+      expect(screen.getByRole('link', { name: 'Rack: Choose a record from the list, or paste a thing id.' })).toBeInTheDocument();
+    });
   });
 });

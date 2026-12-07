@@ -170,7 +170,7 @@ The UI meets WCAG 2.2 level AA. This covers EN 301 549.
 | View type | Keyboard model |
 |---|---|
 | `table` | ARIA grid. Arrow keys move; Enter or F2 edits; Esc cancels; Enter sends one `record.update`. Headers are buttons with `aria-sort`. |
-| `form` | Native inputs with labels. An error summary links each `errors[]` pointer to its field. |
+| `form` | Native inputs with labels. An error summary links each `errors[]` pointer to its field. A `ref` field is an ARIA combobox: it searches the records of the target kind with `search.run`; arrow keys choose, Enter takes, Esc closes. A pasted thing id works too. |
 | `card` | An `article` with a heading. |
 | `tree` | ARIA tree view. "Move to…" (key M) opens a parent picker. |
 | `rack` | A list of units (U number, front, rear); each device is focusable. "Place…" and "Move…" dialogs send `pool.allocate` with `strategy: exact`. A switch shows the rack as a table. |
