@@ -106,6 +106,10 @@ impl Pack for Physical {
         findings::findings(cx, things).await
     }
 
+    async fn affected(&self, cx: &mut WriteCx<'_>, changed: &[Ulid]) -> Result<Vec<Ulid>> {
+        findings::affected(cx, changed).await
+    }
+
     async fn load_snapshot(
         &self,
         conn: &mut Conn,

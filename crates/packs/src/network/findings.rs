@@ -1,6 +1,6 @@
 //! The findings of the Network pack. See `design/primitives#network-pack`.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use bembel_core::Result;
 use bembel_core::id::{Ulid, to_uuid};
@@ -120,6 +120,42 @@ pub fn of(net: &Net, input: &[Uuid], seq: i64) -> Vec<Finding> {
         }
     }
     out
+}
+
+/// The other live addresses with the IP of a changed address, before and
+/// after the change. Their PTR records can clash with it, or no longer.
+pub async fn affected(cx: &mut WriteCx<'_>, changed: &[Ulid]) -> Result<Vec<Ulid>> {
+    let sc = Scope::of(cx);
+    let input: Vec<Uuid> = changed.iter().copied().map(to_uuid).collect();
+    let addresses: Vec<Uuid> = crate::overlay::kinds(cx.conn, &input)
+        .await?
+        .into_iter()
+        .filter(|(_, kind)| kind == "network/address")
+        .map(|(thing, _)| thing)
+        .collect();
+    if addresses.is_empty() {
+        return Ok(Vec::new());
+    }
+    let ip = "network/address.ip";
+    let mut ips: BTreeSet<String> = model::load_things(cx.conn, &sc, &addresses)
+        .await?
+        .iter()
+        .filter_map(|record| crate::overlay::get_str(&record.values, ip).map(str::to_owned))
+        .collect();
+    if let Some(seq) = crate::overlay::seq_before(cx) {
+        for (_, values) in crate::overlay::values_at(cx.conn, &sc, &addresses, seq).await? {
+            ips.extend(crate::overlay::get_str(&values, ip).map(str::to_owned));
+        }
+    }
+    let mut out = BTreeSet::new();
+    for value in ips {
+        for other in model::load_with(cx.conn, &sc, &json!({ ip: value })).await? {
+            if !addresses.contains(&other.uuid()) {
+                out.insert(other.id.ulid);
+            }
+        }
+    }
+    Ok(out.into_iter().collect())
 }
 
 /// Loads what the findings of some things read and returns the findings.

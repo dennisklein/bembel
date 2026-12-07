@@ -189,6 +189,47 @@ pub async fn records_of_kind(conn: &mut Conn, scope: &Scope, kind: &str) -> Resu
         .collect()
 }
 
+/// The values of things as the branch saw them at `seq`, from the
+/// history: the row of the branch, else the row of main. A thing without
+/// a live record at `seq` has none.
+pub async fn values_at(
+    conn: &mut Conn,
+    scope: &Scope,
+    things: &[Uuid],
+    seq: i64,
+) -> Result<Vec<(Uuid, Values)>> {
+    if things.is_empty() || seq < 1 {
+        return Ok(Vec::new());
+    }
+    let rows: Vec<(Uuid, Value, bool)> = sqlx::query_as(
+        "SELECT DISTINCT ON (thing) thing, vals, deleted FROM record_history \
+         WHERE space = $1 AND branch IN ($2, $3) AND thing = ANY($4) AND seqs @> $5::bigint \
+         ORDER BY thing, (branch = $2) DESC",
+    )
+    .bind(scope.space)
+    .bind(scope.branch)
+    .bind(scope.main)
+    .bind(things)
+    .bind(seq)
+    .fetch_all(conn)
+    .await
+    .db()?;
+    rows.into_iter()
+        .filter(|(_, _, deleted)| !deleted)
+        .map(|(thing, vals, _)| {
+            let values = serde_json::from_value(vals)
+                .map_err(|_| Problem::internal(format!("record {thing}: bad values")))?;
+            Ok((thing, values))
+        })
+        .collect()
+}
+
+/// The seq before the first event of the transaction: the state before
+/// its changes. `None` before the first event.
+pub fn seq_before(cx: &WriteCx<'_>) -> Option<i64> {
+    cx.events.first().map(|e| e.seq - 1)
+}
+
 /// The kinds of things, by thing.
 pub async fn kinds(conn: &mut Conn, things: &[Uuid]) -> Result<Vec<(Uuid, String)>> {
     sqlx::query_as("SELECT ulid, kind FROM thing WHERE ulid = ANY($1) ORDER BY ulid")

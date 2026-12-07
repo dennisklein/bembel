@@ -147,6 +147,10 @@ impl Pack for Network {
         findings::findings(cx, things).await
     }
 
+    async fn affected(&self, cx: &mut WriteCx<'_>, changed: &[Ulid]) -> Result<Vec<Ulid>> {
+        findings::affected(cx, changed).await
+    }
+
     fn export_sources(&self) -> Vec<Arc<dyn ExportSource>> {
         vec![Arc::new(export::Bind), Arc::new(export::Kea)]
     }

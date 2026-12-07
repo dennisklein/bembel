@@ -1191,3 +1191,104 @@ async fn a_prefix_that_moves_re_places_its_children(pool: PgPool) {
     .unwrap();
     assert_eq!(child, None);
 }
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_changed_address_names_its_ptr_partner(pool: PgPool) {
+    let fx = Fixture::new(pool, "net", &Network).await;
+    let (vrf, _, _) = base(&fx).await;
+    let (a, b, c, d) = fx
+        .write(&BranchSel::Main, |cx| {
+            Box::pin(async {
+                create(
+                    cx,
+                    "network/zone",
+                    json!({"network/zone.reverse-of": "192.0.2.0/24"}),
+                )
+                .await?;
+                let lab = create(cx, "network/vrf", json!({"network/vrf.name": "lab"})).await?;
+                create(cx, "network/prefix", prefix(&lab, "192.0.2.0/26", "subnet")).await?;
+                let named = |vrf: &ThingId, ip: &str, fqdn: &str| {
+                    let mut values = address(vrf, ip);
+                    values["network/address.fqdn"] = json!(fqdn);
+                    values
+                };
+                let a = create(
+                    cx,
+                    "network/address",
+                    named(&vrf, "192.0.2.10", "web.example.org"),
+                )
+                .await?;
+                let b = create(
+                    cx,
+                    "network/address",
+                    named(&lab, "192.0.2.10", "web.example.net"),
+                )
+                .await?;
+                let c = create(
+                    cx,
+                    "network/address",
+                    named(&vrf, "192.0.2.20", "db.example.org"),
+                )
+                .await?;
+                let d = create(
+                    cx,
+                    "network/address",
+                    named(&lab, "192.0.2.20", "db.example.net"),
+                )
+                .await?;
+                Ok((a, b, c, d))
+            })
+        })
+        .await
+        .unwrap();
+    let taken = |findings: &[bembel_core::record::Finding]| {
+        let mut out: Vec<String> = findings
+            .iter()
+            .filter(|f| f.rule == PTR_TAKEN)
+            .map(|f| f.thing.to_string())
+            .collect();
+        out.sort();
+        out
+    };
+    let all: Vec<_> = [&a, &b, &c, &d].into_iter().map(ulid_of).collect();
+    let findings = fx
+        .write(&BranchSel::Main, |cx| {
+            Box::pin(async { Network.findings(cx, &all).await })
+        })
+        .await
+        .unwrap();
+    let mut both = vec![a.to_string(), b.to_string(), c.to_string(), d.to_string()];
+    both.sort();
+    assert_eq!(taken(&findings), both);
+
+    // The removal of an address names the other address with its IP.
+    let affected = fx
+        .write(&BranchSel::Main, |cx| {
+            Box::pin(async {
+                remove(cx, &b).await?;
+                Network.affected(cx, &[ulid_of(&b)]).await
+            })
+        })
+        .await
+        .unwrap();
+    assert_eq!(affected, [ulid_of(&a)]);
+    // A new IP names the partner of the old IP.
+    let moved = fx
+        .write(&BranchSel::Main, |cx| {
+            Box::pin(async {
+                update(cx, &d, json!({"network/address.ip": "192.0.2.21"}), &[]).await?;
+                Network.affected(cx, &[ulid_of(&d)]).await
+            })
+        })
+        .await
+        .unwrap();
+    assert_eq!(moved, [ulid_of(&c)]);
+    // The stop findings of both partners are gone.
+    let findings = fx
+        .write(&BranchSel::Main, |cx| {
+            Box::pin(async { Network.findings(cx, &[ulid_of(&a), ulid_of(&c)]).await })
+        })
+        .await
+        .unwrap();
+    assert_eq!(taken(&findings), Vec::<String>::new());
+}

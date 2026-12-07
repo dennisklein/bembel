@@ -102,6 +102,29 @@ pub async fn findings(cx: &mut WriteCx<'_>, things: &[Ulid]) -> Result<Vec<Findi
     Ok(out)
 }
 
+/// The racks that changed devices were in before the change. A device
+/// that moves or goes away can bring its old rack under its capacity.
+pub async fn affected(cx: &mut WriteCx<'_>, changed: &[Ulid]) -> Result<Vec<Ulid>> {
+    let Some(seq) = overlay::seq_before(cx) else {
+        return Ok(Vec::new());
+    };
+    let sc = Scope::of(cx);
+    let input: Vec<Uuid> = changed.iter().copied().map(to_uuid).collect();
+    let devices: Vec<Uuid> = overlay::kinds(cx.conn, &input)
+        .await?
+        .into_iter()
+        .filter(|(_, kind)| kind == "physical/device")
+        .map(|(thing, _)| thing)
+        .collect();
+    let mut racks = BTreeSet::new();
+    for (_, values) in overlay::values_at(cx.conn, &sc, &devices, seq).await? {
+        if let Some(rack) = get_ref(&values, "physical/device.rack") {
+            racks.insert(rack.ulid);
+        }
+    }
+    Ok(racks.into_iter().collect())
+}
+
 async fn rack_id(cx: &mut WriteCx<'_>, rack: Uuid) -> Result<ThingId> {
     let row = bembel_store::state::thing(cx.conn, rack)
         .await

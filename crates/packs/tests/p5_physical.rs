@@ -817,3 +817,94 @@ async fn rack_power_and_free_units(pool: PgPool) {
     assert_eq!(call("freeUnits", "rear"), Ok(CelValue::Int(8)));
     assert_eq!(call("largestFreeBlock", "front"), Ok(CelValue::Int(8)));
 }
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_device_that_goes_away_names_its_old_rack(pool: PgPool) {
+    let fx = Fixture::new(pool, "phy", &Physical).await;
+    let lab = lab(&fx).await;
+    let (a, b) = fx
+        .write(&BranchSel::Main, |cx| {
+            Box::pin(async {
+                let a = create(
+                    cx,
+                    "physical/device",
+                    device("a", &lab.big, &lab.rack, json!({"from": 1, "to": 2})),
+                )
+                .await?;
+                let b = create(
+                    cx,
+                    "physical/device",
+                    device("b", &lab.half, &lab.rack, json!({"from": 5, "to": 5})),
+                )
+                .await?;
+                Ok((a, b))
+            })
+        })
+        .await
+        .unwrap();
+    // The two devices are above the capacity of the rack.
+    let findings = fx
+        .write(&BranchSel::Main, |cx| {
+            Box::pin(async { Physical.findings(cx, &[ulid_of(&a)]).await })
+        })
+        .await
+        .unwrap();
+    assert_eq!(findings.len(), 1);
+    assert_eq!(findings[0].rule, RACK_POWER);
+
+    // The removal of a device names the rack it was in, so that the run
+    // checks the rack again.
+    let affected = fx
+        .write(&BranchSel::Main, |cx| {
+            Box::pin(async {
+                remove(cx, &b).await?;
+                Physical.affected(cx, &[ulid_of(&b)]).await
+            })
+        })
+        .await
+        .unwrap();
+    assert_eq!(affected, [ulid_of(&lab.rack)]);
+    // The rack is below its capacity again.
+    let findings = fx
+        .write(&BranchSel::Main, |cx| {
+            Box::pin(async { Physical.findings(cx, &affected).await })
+        })
+        .await
+        .unwrap();
+    assert!(findings.is_empty(), "{findings:?}");
+
+    // A move to another rack names the old rack as well.
+    let other = fx
+        .write(&BranchSel::Main, |cx| {
+            Box::pin(async {
+                create(
+                    cx,
+                    "physical/rack",
+                    json!({
+                        "physical/rack.name": "r2",
+                        "physical/rack.height": 10,
+                        "physical/rack.power-capacity": {"value": "1", "unit": "kW"},
+                    }),
+                )
+                .await
+            })
+        })
+        .await
+        .unwrap();
+    let affected = fx
+        .write(&BranchSel::Main, |cx| {
+            Box::pin(async {
+                update(
+                    cx,
+                    &a,
+                    json!({"physical/device.rack": other.to_string()}),
+                    &[],
+                )
+                .await?;
+                Physical.affected(cx, &[ulid_of(&a)]).await
+            })
+        })
+        .await
+        .unwrap();
+    assert_eq!(affected, [ulid_of(&lab.rack)]);
+}
