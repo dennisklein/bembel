@@ -59,7 +59,7 @@ spec:
         - name: migrate
           image: {{ include "bembel.image" . }}
           imagePullPolicy: {{ .Values.image.pullPolicy }}
-          args: [migrate, up]
+          args: [migrate, up, --wait-db, 10m]
           env:
             - {name: BEMBEL_CONFIG, value: /etc/bembel/bembel.yaml}
           securityContext:

@@ -26,7 +26,7 @@ tests:
       - equal: {path: 'spec.template.spec.initContainers[0].name', value: config-check}
       - equal: {path: 'spec.template.spec.initContainers[0].args', value: [config, check, --offline]}
       - equal: {path: 'spec.template.spec.initContainers[1].name', value: migrate}
-      - equal: {path: 'spec.template.spec.initContainers[1].args', value: [migrate, up]}
+      - equal: {path: 'spec.template.spec.initContainers[1].args', value: [migrate, up, --wait-db, 10m]}
       - equal: {path: 'spec.template.spec.containers[0].args', value: [server]}
 
   - it: migrates as the owner and serves as the runtime role
