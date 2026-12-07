@@ -14,6 +14,40 @@ fn openapi_document() {
     insta::assert_json_snapshot!("openapi", document);
 }
 
+/// The OpenAPI 3.1 schema (`https://spec.openapis.org/oas/3.1/schema/2022-10-07`,
+/// Apache-2.0, OpenAPI Initiative). A copy keeps the test offline.
+const OAS_31_SCHEMA: &str = include_str!("data/openapi-3.1-schema.json");
+
+/// The document is valid OpenAPI 3.1, and each component schema is a
+/// valid JSON Schema 2020-12.
+#[test]
+fn openapi_document_is_valid_openapi_3_1() {
+    let document = openapi::document(&Registry::standard());
+    let schema: Value = serde_json::from_str(OAS_31_SCHEMA).expect("JSON");
+    let validator = jsonschema::draft202012::new(&schema).expect("the OpenAPI schema");
+    let errors: Vec<String> = validator
+        .iter_errors(&document)
+        .map(|e| format!("{}: {e}", e.instance_path()))
+        .collect();
+    assert!(errors.is_empty(), "{errors:#?}");
+    // The check finds a broken operation.
+    let mut broken = document.clone();
+    broken["paths"]["/broken"] = serde_json::json!({"get": {"responses": "none"}});
+    assert!(!validator.is_valid(&broken));
+
+    let components = document["components"]["schemas"]
+        .as_object()
+        .expect("component schemas");
+    assert!(!components.is_empty());
+    for (name, schema) in components {
+        let checked = jsonschema::draft202012::meta::validate(schema);
+        assert!(checked.is_ok(), "{name}: {checked:?}");
+    }
+    assert!(!jsonschema::draft202012::meta::is_valid(
+        &serde_json::json!({"type": 5})
+    ));
+}
+
 #[test]
 fn mcp_tool_list() {
     let tools = mcp::tools(&Registry::standard());

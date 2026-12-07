@@ -362,6 +362,7 @@ dependencies = [
  "bembel-core",
  "clap",
  "insta",
+ "jsonschema",
  "schemars",
  "serde",
  "serde_json",
