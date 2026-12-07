@@ -1,8 +1,8 @@
 ---
 title: Rules
-description: The CEL environment of Bembel, its variables and custom functions, the cost limits, the levels, and where rules run.
+description: The CEL environment of Bembel, its variables and custom functions, the rule snapshot, the cost limits, the levels, and where rules run.
 sidebar:
-  order: 5
+  order: 6
 ---
 
 A rule is a word with a CEL expression and a level. The engine runs rules; no LLM runs in a rule check. The same CEL environment serves filters, computed fields, profiles, gates and translations.
@@ -11,16 +11,16 @@ A rule is a word with a CEL expression and a level. The engine runs rules; no LL
 
 | Place | Expression | Result | Effect |
 |---|---|---|---|
-| Command on a branch | Rules of the touched records and of records one hop away | Findings | Returned with the command. A `stop` finding does not block on a branch. |
+| Command on a branch | Rules of the touched records and their impact set | Findings | Returned with the command. A `stop` finding does not block on a branch. |
 | Command on main | The same | Findings | A new `stop` finding rejects the batch (`422 rule.stop`). |
 | Join forecast | Rules on the merged result for the impact set | New, cleared, unchanged findings | A new `stop` finding blocks the join. |
 | Profile gate, export gate | The rules and required fields of a profile | Pass or gap | A gap blocks the join or leaves the record out of the export. |
-| Check gate | A boolean expression over another space | Pass or fail | A fail blocks the join. |
+| Check gate | A boolean expression over another space | Pass or fail | A fail blocks the join (Later). |
 | Profile check | `records.profile-gap` | Gap list | Shown in forms. No block. |
 | Computed field | `compute` of a field | A value | Read only. Computed at read time. |
-| Query filter | `where` of a query, a screen or a computed group | Boolean per record | Selects records. |
-| Translation | `convert` and `fill` steps | A value | Applied at the join. |
-| Signal | A rule of the `meta` space | A proposal | Optional component. See [atlas](/bembel/design/atlas/). |
+| Query filter | `where` of a query, a screen or a computed group, with `params` | Boolean per record | Selects records. |
+| Translation | `convert` and `fill` steps | A value | Applied at the join (Later). |
+| Signal | A signal rule over the atlas projection | A proposal | Later. See [atlas](/bembel/design/atlas/). |
 
 ## Rule declaration
 
@@ -29,27 +29,23 @@ word: rule
 name: facility/mixed-airflow
 release: 1
 description: A rack does not mix front-to-back and back-to-front airflow.
-on: phy:physical/rack@1
-uses:
-  rack: phy:physical/rack@1
-  device: phy:physical/device@1
-  cooling: phy:facility/cooling@2
+on: physical/rack
 when: self.state != 'retired'
 check: >-
   !(children(self, 'physical/device').exists(d, d.cooling.airflow == 'front-to-back') &&
     children(self, 'physical/device').exists(d, d.cooling.airflow == 'back-to-front'))
 level: warning
-message: "Devices in rack {self.rack.name} move air in opposite directions."
+message: "Devices in rack {rack.name} move air in opposite directions."
 ```
 
 | Key | Rule |
 |---|---|
-| `on` | The pinned kind or aspect. The rule runs for each record of that kind, or with that aspect. |
-| `uses` | Aliases for pinned words. Only these words are visible in the expression. |
+| `on` | The kind or aspect (pinned when it lives in another space). The rule runs for each record of that kind, or with that aspect. |
+| `uses` | Optional aliases. The engine derives an alias from the last segment of each word name (`physical/rack` → `rack`). `uses` is needed only when two names clash. |
 | `when` | Optional precondition. `false` skips the record. |
 | `check` | Boolean. `true` means the record passes. |
 | `level` | `info`, `warning` or `stop`. |
-| `message` | Text with `{path}` placeholders. A placeholder is a plain field path, not CEL. |
+| `message` | Text with `{path}` placeholders. A placeholder is a plain field path, not CEL. A placeholder must not name a `sensitive` field. |
 
 ## Levels
 
@@ -65,21 +61,9 @@ message: "Devices in rack {self.rack.name} move air in opposite directions."
 
 ## CEL engine
 
-Bembel evaluates CEL with the `cel-interpreter` crate. Bembel adds its own checker, its own cost limits and its own functions.
+Bembel evaluates CEL with the maintained `cel` crate. Only `bembel-rules` imports it, at a pinned version, because the crate is before 1.0. Bembel adds its own checker, its own cost limits and its own functions.
 
-### Supported CEL features
-
-| Feature | Supported |
-|---|---|
-| Literals: `int`, `uint`, `double`, `string`, `bytes`, `bool`, `null`, lists, maps | Yes |
-| Operators: `+ - * / %`, `== != < <= > >=`, `&& \|\| !`, `? :`, `in`, `[]`, field selection | Yes |
-| Macros: `has`, `all`, `exists`, `exists_one`, `map`, `filter` | Yes |
-| Functions: `size`, `contains`, `startsWith`, `endsWith`, `matches`, `string`, `int`, `uint`, `double`, `bytes`, `timestamp`, `duration`, `max`, `min` | Yes |
-| Timestamp and duration arithmetic and comparison | Yes |
-| Protocol buffer message types, `type()` names | No |
-| Optional values (`?.`, `optional.of`) | No |
-| CEL extension libraries (strings, math, sets, encoders) | No. Bembel functions replace the parts that rules need. |
-| CEL type checker | No. The Bembel checker replaces it. |
+The supported subset has no protocol buffer types, no optional values and no extension libraries. Bembel functions replace the parts that rules need. See the [CEL reference](/bembel/reference/cel/).
 
 ### Declaration check
 
@@ -88,8 +72,10 @@ The engine checks each CEL expression when a command puts a word, a screen or a 
 1. The text has at most 4 KiB. The parsed tree has at most 1000 nodes. Comprehensions nest at most 2 deep.
 2. Each identifier is a variable of the table below, or a comprehension variable.
 3. Each function is in the allow list, with the right number of arguments.
-4. Each field path exists in the words of `uses`. Where the field type is known, the checker compares types. A comparison of an `enum` field with a string checks that the list holds the value.
+4. Each field path exists in the words that the expression can see. Where the field type is known, the checker compares types. A comparison of an `enum` field with a string checks that the list holds the value.
 5. The static cost is at most `rules.max_static_cost`.
+6. Relation calls take only literals, `self`, fields of `self`, `params` or another relation call as arguments. They nest at most 2 deep.
+7. For an agent, the checker refuses an expression that names a `sensitive` or `secret-ref` field.
 
 ### Variables
 
@@ -98,6 +84,7 @@ The engine checks each CEL expression when a command puts a word, a screen or a 
 | `self` | record | The record under check. |
 | `now` | timestamp | The start time of the run. Equal for all records of one run. |
 | `ctx` | map | `space` (name), `branch` (`main` or the branch id), `change_set` (id or `null`). |
+| `params` | map | Typed screen and query parameters. Only in filters of screens and queries. |
 
 A record value has these members:
 
@@ -109,11 +96,13 @@ A record value has these members:
 | `state` | The life-cycle state. |
 | `sketch` | `true` for a sketch. |
 | `estimates` | The list of estimated field paths. |
-| `<alias>.<field>` | A field value of a word in `uses`. Absent when not set. |
+| `<alias>.<field>` | A field value of a word that the expression can see. Absent when not set. |
+
+`selection(panel)` and `gap(profile)` are keywords of the screen declaration, not CEL.
 
 ### Custom functions
 
-Relation functions return records of the current context. A list result has a maximum size; the checker uses it for the static cost.
+Relation functions read the [rule snapshot](#rule-snapshot), never the database. A list result has a maximum size; the checker uses it for the static cost.
 
 | Function | Returns | Max size |
 |---|---|---|
@@ -128,50 +117,31 @@ Relation functions return records of the current context. A list result has a ma
 | `groups(r)` | Group records of `r` | 1000 |
 | `find('space:team/kind', 'alias.field', value)` | Records with that value in a key or a unique field | 100 |
 
-| Function | Returns |
-|---|---|
-| `observed(r, 'alias.field')` | `{value, source, as_of}` of the effective observed value, or `null` |
-| `drift(r, 'alias.field')` | `true` when intended and observed values differ |
-| `estimate(r, 'alias.field')` | `true` when the value is an estimate |
-| `passes(r, 'team/profile')` | `true` when the record passes the profile. Not allowed inside a profile. |
-| `quantity(q, 'unit')` | The value of a `quantity` in that unit, as `double` |
-| `sum(list)` | Sum of a list of numbers |
-| `lower(s)`, `upper(s)`, `trim(s)` | String |
-| `split(s, sep)`, `join(list, sep)` | List, string |
-| `inWindow(t, w)` | `true` when time `t` is inside window `w` |
-| `nextWindow(t, w)` | Start of the next window after `t` |
+Value, string, window, Network and Physical functions: see the [CEL reference](/bembel/reference/cel/).
 
-Network pack functions take strings in canonical form:
+## Rule snapshot
 
-| Function | Returns |
-|---|---|
-| `isIP(s)`, `isCIDR(s)` | `bool` |
-| `ipFamily(s)` | `4` or `6` |
-| `cidrContains(c, x)` | `true` when CIDR `c` contains the address or CIDR `x` |
-| `cidrOverlaps(a, b)` | `bool` |
-| `cidrPrefixLength(c)` | `int` |
-| `cidrHost(c, n)` | The `n`-th host address of `c` |
+Before a run, the engine loads one in-memory snapshot. It holds the impact set and the records that the rules reach through relation functions, as the run sees them: main, plus the branch overlay, plus the merge result in a forecast.
 
-Physical pack functions:
-
-| Function | Returns |
-|---|---|
-| `freeUnits(rack, 'front' \| 'rear')` | Free rack units, `int` |
-| `largestFreeBlock(rack, 'front' \| 'rear')` | Largest contiguous free units, `int` |
+- The checker lists the relation calls of each rule from the parsed tree. The loader runs one SQL query per call for all records of the run, in the open transaction. Nested calls load in a second pass.
+- `find` reads `thing_key` and `record_unique` of main, plus the keys in the snapshot.
+- A lookup that misses the snapshot gives `rule.error`.
+- Commands, the forecast, the nightly run and queries use the same snapshot code. A query loads it for each batch of candidates.
 
 ## Cost limits
 
-`cel-interpreter` has no cost model. Bembel bounds each evaluation with three guards.
+The `cel` crate gives an iteration limit and a cancellation deadline. Bembel sets both for each evaluation. It adds a static cost, a runtime budget and limits for each call.
 
 | Guard | How | Default | Setting |
 |---|---|---|---|
-| Static cost | The checker walks the tree. Each node costs 1. A comprehension over a function result multiplies the cost of its body by the max size of the result. | 1 000 000 | `rules.max_static_cost` |
-| Runtime budget | Each custom function charges 10 units per call and 1 unit per returned record against a counter of the evaluation. | 100 000 | `rules.max_runtime_cost` |
-| Time | Each custom function checks a deadline. Evaluations run on a bounded blocking pool. | 50 ms per evaluation; 2 s per command; 30 s per forecast | `rules.eval_timeout`, `rules.command_timeout`, `join.rules_timeout` |
+| Static cost | The checker walks the tree. Each node costs 1. A comprehension over any list multiplies the cost of its body by the maximum size of the list: 1000 for value lists, the max size for function results. | 1 000 000 | `rules.max_static_cost` |
+| Runtime budget | Each custom function charges 10 units per call and 1 unit per returned record against a counter of the evaluation. The iteration limit counts comprehension steps. | 100 000 | `rules.max_runtime_cost` |
+| Time | The evaluation runs on a bounded blocking pool with no database handle. The deadline ends it. | 50 ms per evaluation; 2 s per command; 20 s per forecast | `rules.eval_timeout`, `rules.command_timeout`, `join.rules_timeout` |
+| Query | One call of `records.query`, `queries.run`, `search.run` or the inventory | 5 s; 10 000 candidates | `query.timeout`, `query.max_scan` |
 
 - An exceeded budget or deadline ends the evaluation with the finding `rule.cost-exceeded` at level `warning`.
 - Lists in record values are at most 1000 items. Thus macros over values stay bounded.
-- In one run, the engine caches each relation result for each record.
+- A string result is at most 64 KiB.
 
 ## Findings and tasks
 
@@ -180,7 +150,7 @@ Physical pack functions:
 | `finding` | Current findings of each branch: computed, replaced on each run. |
 | `task` | Findings that persist: drift with `task: true`, orphan facets, retired references, signals. A team works on them. |
 
-- After each command: rules for the touched records and records one hop away.
+- After each command: rules for the touched records and their impact set.
 - After each join: rules for the impact set in main.
 - Each night: a full run of all rules in main of each space (worker `rules.full_run`).
 
@@ -212,6 +182,7 @@ CREATE TABLE task (
 ## Profiles
 
 - A profile passes for a record when the record has all `requires` fields, every rule of the profile passes, and the `no_sketch` and `no_estimates` flags hold.
+- A profile can have `when`, as a rule has. A record whose `when` is false passes the profile.
 - The gap is the list of missing fields and failing rules, with their messages.
 - `records.profile-gap` returns the gap of a record. A form shows only the gap when the screen asks for it.
 - A profile gate and an export gate use the same evaluation.

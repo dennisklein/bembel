@@ -1,8 +1,8 @@
 ---
 title: Branch and join
-description: Commands, branches, change sets, holds, gates, the join algorithm with its three steps, review rules, idempotency and ordering.
+description: Commands, branches, change sets, holds, gates, the join with its steps, review rules, idempotency and ordering.
 sidebar:
-  order: 4
+  order: 5
 ---
 
 Every change to words and data is a command on a branch. The change is in use on that branch at once. A join brings the branch into main after the space owner reviews the forecast.
@@ -35,22 +35,19 @@ Content-Type: application/json
 | `op` | Input | Events | Notes |
 |---|---|---|---|
 | `record.create` | `kind` (home) or `thing` (facet), `set`, `estimate`, `sketch`, `template`, `state` | `record.created` | A home record proposes a new thing. A template adds child records. |
-| `record.update` | `thing`, `set`, `unset`, `estimate`, `final`, `expect_seq` | `record.updated` | See patch rules below. |
+| `record.update` | `thing`, `set`, `unset`, `estimate`, `final`, `sketch`, `expect_seq` | `record.updated` | See patch rules below. `sketch: false` ends a sketch; it fails while a required field is missing. `final` lists paths whose estimate marks go. |
 | `record.set-state` | `thing`, `state` | `record.state-changed` | Life-cycle transition. |
 | `record.adopt` | `thing`, `field`, `source` | `record.updated` | Copies the effective observed value into the intended value. |
-| `record.retire` | `thing`, `merged_into` | `record.retired` | Home records only. The thing retires at the join. |
+| `record.retire` | `thing` | `record.retired` | Home records only. The thing retires at the join. |
 | `record.delete` | `thing` | `record.deleted` | Facets, and records that this branch proposed. |
 | `edge.connect` | `kind`, `a`, `b`, `set` | `record.created` | An edge is a thing. |
 | `edge.disconnect` | `edge` | `record.retired` | — |
-| `member.add` | `group`, `member`, `role` | `member.added` | Not for computed groups. |
-| `member.remove` | `group`, `member` | `member.removed` | — |
-| `pool.allocate` | `pool`, `holder`, `size` or `span`, `strategy`, `hold` | `pool.allocated` | The server chooses the span. |
+| `pool.allocate` | `pool`, `holder`, `size` or `span`, `strategy`, `hold` | `pool.allocated` | The server chooses the span. On a branch the span becomes a branch hold on main at once. |
 | `pool.release` | `pool`, `holder`, `grace` | `pool.released` | — |
-| `word.put` | `declaration` | `word.changed` | Create or change a word. A breaking change needs `translation`. |
+| `word.put` | `declaration` | `word.changed` | Create or change a word. A breaking change gives `422 word.breaking` (translations are Later). |
 | `word.deprecate` | `name` | `word.deprecated` | — |
 | `word.retire` | `name` | `word.retired` | Removes current values at the join. History keeps them. |
 | `word.publish` | `name`, `published` | `word.published` | Adds the word to the front door, or removes it. |
-| `crosswalk.put` | `declaration` | `word.changed` | See the words step. |
 | `conflict.resolve` | `thing` or `word`, `path`, `take` (`ours`, `theirs`, `value`), `value` | `conflict.resolved` | Clears one conflict of the last forecast. |
 
 ### Patch rules
@@ -84,13 +81,15 @@ Observations and holds do not use commands on main. They have their own operatio
 | Transition | Trigger |
 |---|---|
 | `open` → `review` | `branches.request-review` |
-| `review` → `approved` | `branches.approve` by a valid approver |
+| `review` → `approved` | `branches.approve` by a valid approver (policy `four-eyes`) |
 | `review` → `open` | `branches.reject` |
 | `review`, `approved` → `open` | A new command on the branch. The approval is void. |
 | `approved` → `joined` | `branches.join` |
+| `open`, `review` → `joined` | `branches.join` by a valid approver under the policy `owner`. It approves and joins in one call. |
 | `open`, `review`, `approved` → `closed` | `branches.close`, or the stop of its change set |
 
-- A closed branch keeps its events. Its proposed things leave the registry.
+- Who writes: a person with `branch.write` on any open branch with visibility `space`; on a `private` branch only its author and the person it acts for; an agent only on branches that it opened.
+- A closed branch keeps its events. Its proposed things go to state `discarded`; their ids stay reserved.
 - An agent has at most 20 open branches. The reaper closes an agent branch with no command for 30 days.
 - Evidence is a file or a link on a branch, for example the diff of an Ansible check run. The review shows it.
 
@@ -102,56 +101,54 @@ A change set spans spaces: one id, one branch in each space that it touches. Eac
 |---|---|
 | `id` | `cs_<ULID>`. |
 | `title`, `external_ref` | Text, and an optional link, for example the issue that opened it. |
-| `branches` | One branch per space. A space joins the set with `change-sets.add-space`. |
-| `gates` | Order gates between its branches. |
+| `branches` | One branch per space. `change-sets.create` takes `spaces[]` and `branches[]` (open branches that join the set). A space joins later with `change-sets.add-space`. |
+| `gates` | Order gates between its branches. Later. |
 | `state` | Derived: `open` (no branch joined), `joining` (some joined), `joined` (all joined or closed, at least one joined), `stopped`. |
 
-- A record on one branch of the set may refer to a thing that another branch of the set proposes.
+- A record on one branch of the set may refer to a thing that another branch of the set proposes. The data step then gives the conflict `ref.proposed` until that branch joins. So the proposing branch joins first.
 - `change-sets.stop` closes all open branches of the set and releases its holds.
-- There is no lock across spaces. Each join is local.
 
 ## Holds
 
-A hold reserves a span of a pool on main, for one change set, with an expiry. Other branches cannot allocate in it.
+A hold is a span of a pool on main that an open branch or a change set takes. Other branches and main skip it. A hold needs no review.
 
-| Property | Rule |
-|---|---|
-| `pool`, `span` or `size` | The span. With `size`, the server chooses it with `best-fit`. |
-| `change_set` | Required. |
-| `expires_at` | Default now + `P14D`. At most now + `P90D`. |
-| `state` | `active`, `converted`, `released`, `expired`. |
+| Hold | Made by | Ends |
+|---|---|---|
+| Branch hold | Each `pool.allocate` on a branch | The join turns it into an allocation. `branches.close` frees it. |
+| Change set hold | `holds.create`: `pool`, `size` or `span`, `change_set`, `expires_at` (default now + `P14D`, at most now + `P90D`) | A `pool.allocate` with `hold` on a branch of the set takes a span inside it; the join turns that span into an allocation. The rest stays until `holds.release` or expiry. |
 
-- The pool owner sets the hold policy in the pool record: `free` (anyone with `hold.write` in the space) or `none` (no holds; `409 hold.not-allowed`).
-- A hold applies on main at once. It needs no review.
-- A `pool.allocate` with `hold` on a branch of the same change set takes a span inside the hold.
-- At the join of that branch, the allocated spans replace the hold. The rest of the hold stays until it expires or a person releases it.
-- The reaper expires holds. Event `hold.expired` goes to the change set author.
+- Only the change set author, the person the author acts for, or a holder of `space.admin` creates, extends or releases a change set hold. Agents never do.
+- `holds.create` and `pool.allocate` choose the span under the sequence lock of the space.
+- The reaper expires change set holds. Event `hold.expired` goes to the change set author.
 
 ## Gates
 
 | Gate | Defined in | Passes when | Example |
 |---|---|---|---|
-| Order | The change set | The branch of the named other space in this set is joined. | Config joins after Physical. |
+| Order | The change set | The branch of the named other space in this set is joined. Later. | Config joins after Physical. |
 | Profile | Space settings | Each record that the branch creates or changes, of the named kinds, passes the profile. | Hosts must pass `config/ready-to-provision`. |
-| Check | Space settings | A CEL check over published words of another space passes, read at the main `seq` of that space. | Each new device has a management address in `net`. |
+| Check | Space settings | A CEL check over published words of another space passes, read at the main `seq` of that space. Later. | Each new device has a management address in `net`. |
 
 - The engine refuses an order gate that closes a cycle (`409 gate.cycle`).
-- The forecast records the `seq` of each space that a gate reads.
+- A profile can have `when`. A record whose `when` is false passes the profile and the gate.
+- The read set of the forecast holds the inputs of each gate.
 - A closed gate blocks the join (`409 join.gate-closed`).
 
 ## The join
 
 ### Forecast
 
-`branches.forecast` runs the join steps in one read-only transaction (`REPEATABLE READ`). It changes nothing.
+`branches.forecast` runs the join steps in one `REPEATABLE READ` transaction. It changes no record and no word.
 
 1. **Words step.** Combine the word changes of the branch with main.
 2. **Data step.** Merge each changed record, field by field, with three versions.
 3. **Rules step.** Run the rules on the merged result and compare the findings with main.
 4. **Gates.** Evaluate all gates of the space and the change set.
-5. **Hash.** SHA-256 over the branch head `seq`, the main `seq`, the `seq` of each gated space, and the sorted results of steps 1 to 4.
+5. **Hash.** SHA-256 over the RFC 8785 (JCS) form of the result of steps 1 to 4: word results, merged values, conflicts, the new, cleared and accepted findings, gate results. It holds no `seq`.
 
-The forecast holds the hash, the word results, the conflicts, the new, cleared and accepted findings, the gate results, and counts of created, changed and retired records.
+The forecast stores its result, its hash and its read set: the `seq` of each record, word, pack row and gate input that it read. It also holds counts of created, changed and retired records.
+
+The words step, the data step, the conflict rules and the hash are pure functions over in-memory words and records. The store loads their input and writes their output.
 
 ### Words step
 
@@ -160,30 +157,8 @@ The forecast holds the hash, the word results, the conflicts, the new, cleared a
 | Word only on the branch | Added. |
 | Same word, additive changes on both sides | Union: fields, list values (main order first), rules. |
 | Same word, both sides add a field with the same name and other definitions | Conflict `word.both-changed`. |
-| Breaking change on the branch, word unchanged in main | The release goes up. The translation runs on all main records at the join. |
-| Breaking change on both sides | Conflict `word.both-changed`. |
+| Breaking change on the branch | Refused at the command (`422 word.breaking`). Translations are Later; see [words](/bembel/design/words/#breaking-changes). |
 | Word retired in main, still used on the branch | Conflict `word.retired`. |
-| Crosswalk on the branch | Applied: see below. |
-
-A translation is an ordered list of steps:
-
-| Step | Effect |
-|---|---|
-| `rename-field` | `from`, `to` |
-| `map-values` | Value map for a list or an `enum` field, for a split or a merge of values |
-| `convert` | A CEL expression from the old value to the new value, for example a new unit |
-| `fill` | A CEL expression that gives a value where a field becomes required |
-| `remove-field` | The value leaves the current state. History keeps it. |
-
-A crosswalk maps a field of one word to a field of another word with one meaning, with a value map. At the join:
-
-- Values of the `from` field fill empty `to` fields.
-- Different values in both give the conflict `field.both-changed`.
-- The `from` word becomes `deprecated` with `replaced_by`.
-- Later commands that write the `from` field write the `to` field.
-- The crosswalk stays, so the next join asks nothing.
-
-At a join with a translation, the engine also translates the overlay rows of all other open branches in the space. Thus every branch always uses the words of main plus its own changes.
 
 ### Data step
 
@@ -203,23 +178,25 @@ For each record in the overlay: `base` is the main value at first touch, `ours` 
 | `record.deleted-on-main` | The branch changed a record that main retired or deleted. |
 | `record.changed-on-main` | The branch deleted a record that main changed. |
 | `key.taken` | A new record has a key or a unique value that main now holds. |
-| `pool.overlap` | An allocation of the branch overlaps a span or a hold in main. |
 | `graph.end-full` | An edge of the branch meets an end that main has filled. |
 | `ref.retired` | A reference of the branch points to a thing that retired. |
+| `ref.proposed` | A merged record refers to a thing that another branch of the change set still proposes. |
 | `lifecycle.transition` | The merged state change is not an allowed transition. |
 | `word.both-changed`, `word.retired` | From the words step. |
 
-- `conflict.resolve` on the branch clears a conflict. `take: theirs` drops the branch value, `take: ours` keeps it, `value` sets a new one.
-- A resolution sets `base` of the record to the current main value. The next forecast does not report the conflict again.
+- `conflict.resolve` on the branch clears a conflict and changes only its field path. `base` at that path becomes the current main value; other paths keep their `base`. The next forecast does not report the conflict again.
+- `take: ours` keeps the branch value. `take: theirs` sets the branch value at that path to the current main value; `value` sets it to the given value.
 - The engine notifies the actor of the last main event on that field. That person may work in any space.
 
 ### Rules step
 
-- The impact set is: records that the branch changed; records one hop away by reference, edge or parent; all records of kinds whose rules the branch changed.
-- The engine runs the rules on the merged result for the impact set. See [rules](/bembel/design/rules/).
+- The checker stores the read paths of each rule: the kinds that its relation functions reach from `on`. The impact set is the changed records, plus the records of the `on` kind of each rule whose read paths reach a changed record. A rule with `find()` or more than 3 hops impacts all records of its `on` kind.
+- The engine runs the rules on the merged result for the impact set, over the rule snapshot. See [rules](/bembel/design/rules/#rule-snapshot).
 - It compares the result with the findings in main: new, cleared, unchanged.
 - A new finding at level `stop` blocks the join (`409 join.stop-findings`).
-- A new finding at level `warning` does not block. The approver accepts it by id.
+- A new finding at level `warning` does not block. The approver accepts it by its `thing` and `rule`.
+- A forecast that reaches `join.rules_timeout` fails with `409 join.rules-timeout` and names the records that it did not check. It never passes them.
+- After each join, the findings of main equal a full rule run on main.
 
 ### Review
 
@@ -228,44 +205,38 @@ For each record in the overlay: `base` is the main value at first touch, `ours` 
 | `owner` (default) | A person with `join.approve` in the space. The author may approve their own branch. |
 | `four-eyes` | A person with `join.approve` who is not the author, not the person the branch acts for, and not an actor of any command on the branch. |
 
-- Four-eyes applies always, whatever the policy, when the forecast holds: a breaking change of a published word; the retire of a word that has values; more than `join.bulk_threshold` (default 50) retired or deleted records.
+- The `four-eyes` policy applies always, whatever the space setting, when the forecast holds: the retire of a word that has values; more than `join.bulk_threshold` (default 50) retired or deleted records; later, a breaking change of a published word.
 - Agents and services never approve and never join (`403 join.approver-kind`).
-- An approval binds to the forecast hash. It also lists the accepted warning findings.
+- An approval binds to the forecast hash. It lists the accepted warnings as (`thing`, `rule`) pairs. Under the policy `owner`, `branches.join` by a valid approver approves and joins in one call.
 
 ### Join transaction
 
 `branches.join` runs in one transaction:
 
 1. Take the sequence lock of the space.
-2. Compute the forecast again on current main. A hash other than the approved hash gives `409 join.stale` and sets the branch back to `review`.
-3. Apply the translations to main and to the overlays of the other open branches.
-4. Write the merged records and words into main, with history. Write the pack rows with `on_main = true`. The database constraints check them.
-5. Convert the holds that the branch used into allocations.
+2. Compare the read set of the approved forecast with the current `seq` values. Unchanged: use the stored result. Changed: run the forecast again; a hash other than the approved hash gives `409 join.stale` and sets the branch back to `review`.
+3. Apply the translations to main (Later).
+4. Convert the holds of the branch: delete or cut each hold span that the branch allocates.
+5. Write the merged records and words into main, with history. Write the pack rows with `on_main = true` and the rows of `thing_key` and `record_unique`. The database constraints check them.
 6. Set the proposed things to `active` and their keys to active.
 7. Append the events of the merged changes, then `branch.joined`. They are contiguous in the event log.
-8. Increase `words_version` when words changed. Store each new word release.
+8. Store each new word release. Increase `words_version` when words changed.
 9. Update the findings and tasks of main.
 10. Set the branch to `joined`. Write the audit row and the outbox rows. Commit.
 
-After the commit, the workers start what follows from the outbox: webhooks, export builds, adapter actions at level L4.
+The transaction runs with `SET LOCAL statement_timeout` set to `join.timeout`. After the commit, the workers start what follows from the outbox: export builds; later webhooks and adapter actions.
 
 ## Idempotency and ordering
 
 - Each command call, `branches.join`, `holds.create`, `change-sets.create` and each import needs an `Idempotency-Key`. A retry with the same key returns the stored answer. See [contract](/bembel/design/contract/#idempotency).
 - A second `branches.join` on a joined branch returns the stored join result with `200`.
 - Commands and joins of one space serialise on its sequence lock. Their events are in commit order, gap-free.
-- Joins of different spaces run in parallel. Only order gates order them.
-- The landscape feed orders events of all spaces by commit time of their outbox rows.
+- Commands wait at most 5 s for the sequence lock, then get `409 space.busy` with `Retry-After`.
+- Joins of different spaces run in parallel. There is no lock across spaces. Only order gates (Later) order them.
 
 ## Limits
 
-| Limit | Default | Setting |
-|---|---|---|
-| Records in one join | 100 000 | `join.max_records` |
-| Join transaction time | 60 s | `join.timeout` |
-| Rule evaluation time in one forecast | 30 s | `join.rules_timeout` |
-| Open branches of one agent | 20 | `agents.max_open_branches` |
-| Idle time before an agent branch closes | 30 days | `agents.branch_idle` |
+Limits and their settings are in the [configuration reference](/bembel/reference/config/#join): `join.max_records` (20 000; more gives `422 join.too-large`), `join.timeout` (25 s), `join.rules_timeout` (20 s), `agents.max_open_branches` (20), `agents.branch_idle` (30 days).
 
 ## Tables
 
@@ -283,10 +254,12 @@ CREATE TABLE hold (
   space       smallint NOT NULL,
   pool        uuid NOT NULL,
   pool_name   text NOT NULL DEFAULT '',
-  change_set  uuid NOT NULL REFERENCES change_set,
-  expires_at  timestamptz NOT NULL,
-  state       text NOT NULL CHECK (state IN ('active', 'converted', 'released', 'expired'))
-);  -- the span itself is a row in pool_span or a pack table, with hold = id
+  change_set  uuid REFERENCES change_set,
+  branch      uuid REFERENCES branch,
+  expires_at  timestamptz,                -- NULL for branch holds
+  state       text NOT NULL CHECK (state IN ('active', 'converted', 'released', 'expired')),
+  CHECK (num_nonnulls(change_set, branch) = 1)
+);  -- the span is a row in pool_span or net_span, with hold = id
 
 CREATE TABLE gate (
   id          uuid PRIMARY KEY,
@@ -300,6 +273,7 @@ CREATE TABLE forecast (
   branch      uuid NOT NULL,
   hash        bytea NOT NULL,
   result      jsonb NOT NULL,
+  read_set    jsonb NOT NULL,
   created_at  timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (branch, hash)
 );
@@ -308,7 +282,7 @@ CREATE TABLE approval (
   branch      uuid NOT NULL,
   hash        bytea NOT NULL,
   approver    uuid NOT NULL,
-  accepted    uuid[] NOT NULL DEFAULT '{}',  -- accepted warning findings
+  accepted    jsonb NOT NULL DEFAULT '[]',  -- accepted warnings: [{thing, rule}]
   at          timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (branch, hash)
 );

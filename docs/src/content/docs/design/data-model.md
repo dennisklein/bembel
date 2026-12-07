@@ -1,11 +1,11 @@
 ---
 title: Data model
-description: Spaces, things, records, facets, words, intended and observed values, contexts, and the PostgreSQL storage with event log, state per branch and history.
+description: Spaces, things, records, facets, intended and observed values, contexts, storage and erasure.
 sidebar:
   order: 2
 ---
 
-This page defines what Bembel stores and how. The [primitives](/bembel/design/primitives/) page adds the tables of the primitives. The [branch and join](/bembel/design/branch-and-join/) page adds branches, holds and gates.
+The [words](/bembel/design/words/) page defines words. The [primitives](/bembel/design/primitives/) page adds the tables of the primitives. The [branch and join](/bembel/design/branch-and-join/) page adds branches, holds and gates.
 
 ## Landscape and spaces
 
@@ -14,7 +14,6 @@ An instance holds one landscape. The landscape holds the spaces, the registry, t
 | Space property | Type | Rule |
 |---|---|---|
 | `name` | text | `^[a-z][a-z0-9-]{0,15}$`. Unique. Part of each id. Never changes. |
-| `title` | text | Display name. |
 | `kind` | enum | `native`, `foreign` or `system`. |
 | `owner_team` | team | The team that owns the space. Its members get the role `owner` by a grant. |
 | `settings` | object | Join policy, direct-main policy, gates, export targets. Only an owner changes them. |
@@ -28,14 +27,12 @@ Example landscape of a department:
 | Network | `net` | VRFs, prefixes, ranges, addresses, VLANs, DNS zones and records, DHCP scopes | Network pack |
 | Config | `cfg` | Hosts, VMs, groups, intended role or image, observed facts | — |
 | Services | `svc` | Services, offerings, dependencies | — |
-| Projects | `prj` | Projects, tasks, milestones | — |
+| Projects | `prj` | Projects, work items, milestones | — |
 | Identity | `idn` | Roles, grants, access requests. Accounts stay in the OIDC provider. | — |
 
-Two system spaces always exist. `landscape` holds the landscape words, for example `landscape/owner` or `landscape/site`. `meta` holds the atlas, and only the projector writes it.
+One system space always exists: `landscape`. It holds the landscape words, for example `landscape/owner` or `landscape/site`. Its owner team is the admin team from bootstrap.
 
 A second instance is only for trust, law, availability or another operator. Ids contain the instance, so a later split moves data without new ids.
-
-Federation is an optional component. Reads of a space in another instance go through its contract, with a cache and an "as of" time.
 
 ## Ids
 
@@ -51,8 +48,9 @@ Federation is an optional component. Reads of a space in another instance go thr
 - The server makes each ULID. A client never sends a new id.
 - PostgreSQL stores a ULID as `uuid`. The text form is 26 characters of Crockford base32.
 - The kind segment is the short name of the kind at creation. A kind name is unique in its space.
-- The registry stores the id text. An id never changes, also when the kind is renamed.
-- A call with an id that the registry does not hold gets `404`.
+- The registry stores the id text. An id never changes, also when the kind is renamed. A call with an id that the registry does not hold gets `404`.
+- Inside its own space a word is named `team/name`. A pin `space:team/name@release` names a published word of another space.
+- A thing in a URL path is its bare ULID. Bodies, events and the UI use the full id.
 
 ## Things and the registry
 
@@ -64,7 +62,7 @@ A thing has one home: the space where its life starts. The home record gives the
 | `home_space` | The home. |
 | `kind` | The full name of the kind in the home. |
 | `keys` | Landscape keys, for example `serial`, `asset-tag`, `fqdn`. Each active key value is unique in the landscape. |
-| `state` | `proposed`, `active`, `retired` or `merged`. |
+| `state` | `proposed`, `active`, `retired`, `discarded`, or `merged` (reserved for thing merge, Later). |
 | `branch` | The branch that proposed the thing. Set only in state `proposed`. |
 | `merged_into` | The surviving thing. Set only in state `merged`. |
 
@@ -73,11 +71,10 @@ A thing has one home: the space where its life starts. The home record gives the
 | `proposed` | `record.create` on a branch | That branch, and the other branches of its change set |
 | `active` | The join of that branch | All contexts |
 | `retired` | The join of `record.retire` in the home | History. The id stays reserved. |
-| `merged` | The join of a thing merge | Reads follow `merged_into`. |
+| `discarded` | The close of the branch that proposed it | Nowhere. The id stays reserved; reads give `410`. |
+| `merged` | The join of a thing merge (Later) | Reads follow `merged_into`. |
 
-A thing merge declares two things to be one thing. It is a change set with one branch in each home space.
-
-The branch of the losing home retires its record with `merged_into`. Each owner joins their own branch.
+Thing merge is Later. The state `merged` and the column `merged_into` stay reserved for it.
 
 ## Records and facets
 
@@ -87,169 +84,15 @@ A record is the set of values that one space holds about one thing. A space has 
 |---|---|
 | `thing` | The thing id. |
 | `is_home` | True in the home space. |
-| `values` | JSONB, keyed by word and field: `{"physical/device": {"name": "gpu-017"}, "facility/cooling": {"airflow": "front-to-back"}}`. |
+| `values` | JSONB, keyed by field path, the same keys as `set`: `{"physical/device.name": "gpu-017", "facility/cooling.airflow": "front-to-back"}`. |
 | `estimates` | The field paths whose values are estimates. |
 | `sketch` | True while the record is a sketch. |
 | `state` | The life-cycle state of the kind. |
 | `seq` | The sequence number of the last change. |
 
-- A facet is a record in a space that is not the home.
-- A facet uses aspects of its own space. Each aspect applies to the kind through the front door of the home, for example `applies_to: [phy:physical/device@1]`.
+- A facet is a record in a space that is not the home. It uses aspects of its own space. Each aspect applies to the kind through the published words of the home, for example `applies_to: [phy:physical/device@1]`.
+- Use a facet when a space adds fields to the same object and gives it no own life cycle, for example `net` adds `mgmt-vlan` to a device. Use a new thing with a `ref` when the space runs its own object, for example a `cfg` host on a `phy` device.
 - When the home retires a thing, each facet gets the finding `facet.orphan` and a task for the owner of its space. Nothing deletes a facet by itself.
-
-## Words
-
-Words are data. They live in a space and change by commands on a branch, as records do.
-
-| Word type | It defines | Example |
-|---|---|---|
-| `kind` | A type of thing: its keys, its own fields, its parent kind, its life cycle. | `physical/device` |
-| `aspect` | A group of fields and rules for one or more kinds. | `facility/cooling` |
-| `list` | Ordered allowed values for `enum` and `set` fields. | `facility/airflow` |
-| `rule` | A CEL check with a level. | `facility/mixed-airflow` |
-| `profile` | A named set of rules and required fields. | `config/ready-to-provision` |
-| `template` | Default values and child records for a new record. | `physical/gpu-node-4u` |
-
-Two more declarations take part in the join of words: a translation is part of a breaking word change, and a crosswalk maps two words with one meaning. See [branch and join](/bembel/design/branch-and-join/).
-
-### Properties of every word
-
-| Property | Rule |
-|---|---|
-| Full name | `team/name`. The team part is the owner team. `name` matches `^[a-z][a-z0-9-]{0,47}$`. Unique in the space. |
-| `release` | Integer from 1. Goes up only with a breaking change. A breaking change needs a translation. |
-| `revision` | Integer from 1. Goes up with each additive change in a release. |
-| `description` | Required. Plain text, at most 2000 characters. |
-| `state` | `draft` (only on a branch), `active`, `deprecated` (accepted, warns on write, hidden in new forms), `retired` (no new values; old values stay in history). |
-| `published` | True when the word is in the front door of the space. |
-| Reach | Derived from where the word lives: `branch` (not joined), `space` (in main), `landscape` (in the `landscape` space). |
-| Use counts | Computed: records with a value, applicable records, fill rate, time of the last value, rules and screens that use the word. |
-
-| Change | Additive (revision + 1) | Breaking (release + 1, translation) |
-|---|---|---|
-| Field | New optional field | Rename, remove, new type, new unit, now required |
-| List | New value at the end, new label | Remove, rename, split or merge values |
-| Rule | New rule at `info` or `warning` | New rule at `stop`, stricter check |
-| Kind | New aspect applies, new optional key | New required key, new life-cycle rule |
-
-### Declaration examples
-
-```yaml
-word: aspect
-name: facility/cooling
-release: 2
-description: How a device moves air.
-applies_to: [phy:physical/device@1, phy:physical/device-type@1]
-published: true
-fields:
-  airflow:
-    type: enum
-    list: facility/airflow@1
-    from: type            # take the value of the device type unless set
-    label: Airflow
-  inlet-max:
-    type: quantity
-    unit: degC
-rules: [facility/mixed-airflow@1]
-```
-
-```yaml
-word: kind
-name: config/host
-release: 1
-description: A named logical system with interfaces.
-keys: [fqdn]
-fields:
-  fqdn: {type: string, pattern: '^[a-z0-9.-]+$', key: fqdn}
-  role: {type: enum, list: config/host-role@1}
-  device: {type: ref, target: phy:physical/device@1}
-  kernel: {type: string, mode: observed, sources: [ansible, chef]}
-  os-image: {type: string, mode: both, sources: [ansible, chef], drift: {level: warning, task: true}}
-  bmc-password: {type: secret-ref}
-life_cycle:
-  states: [planned, provisioning, active, maintenance, retired]
-  initial: planned
-  transitions: {planned: [provisioning, retired], provisioning: [active, planned], active: [maintenance, retired], maintenance: [active, retired]}
-```
-
-```yaml
-word: profile
-name: config/ready-to-provision
-release: 1
-description: A host has what a provisioning run needs.
-applies_to: [cfg:config/host@1]
-no_sketch: true
-no_estimates: true
-requires: [config/host.fqdn, config/host.role, config/host.device]
-rules: [network/host-has-address@1]
-```
-
-```yaml
-word: template
-name: physical/gpu-node-4u
-release: 1
-description: A 4U GPU server with 8 fabric ports.
-kind: phy:physical/device@1
-values: {physical/device: {height: 4, role: gpu-node}}
-children:
-  - kind: phy:physical/port@1
-    count: 8
-    name: "ib{n}"          # n = 0..7
-    link: physical/port.device
-```
-
-### Field definition
-
-| Property | Meaning |
-|---|---|
-| `type` | A field type from the table below. |
-| `label`, `description` | Text for forms and docs. |
-| `list` | For `enum` and `set`: the pinned list. |
-| `target` | For `ref`: the pinned published kind. |
-| `unit` | For `quantity`: a unit from the unit table of the grammar. |
-| `default` | A value for new records. |
-| `from` | A field path of a referenced record. The value comes from there unless the record sets it. |
-| `compute` | A CEL expression. The field is read only. |
-| `key` | A landscape key name. The value becomes a registry key. |
-| `unique` | `space`: unique in main of the space. |
-| `mode` | `intended` (default), `observed` or `both`. |
-| `sources` | For `observed` and `both`: allowed sources in priority order. |
-| `max_age` | For observed values: older values do not count. Default `P7D`. |
-| `drift` | For `both`: `{level, task, after}`. |
-| `sensitive` | True: never sent to a chat, a log, or an export that the target marks as global. |
-
-### Field types
-
-| Type | JSON form | Rules |
-|---|---|---|
-| `string` | string | At most 1 KiB. Optional `pattern`. |
-| `text` | string | At most 64 KiB. |
-| `integer` | number | Signed 64-bit. Optional `min`, `max`. |
-| `decimal` | string | Up to 38 digits, for example `"2.40"`. |
-| `boolean` | boolean | — |
-| `date` | string | RFC 3339 full date. |
-| `timestamp` | string | RFC 3339 in UTC. |
-| `duration` | string | ISO 8601, for example `PT10M`. |
-| `quantity` | object | `{"value": "2.4", "unit": "kW"}`. The unit is in the dimension of the field. |
-| `enum` | string | One value of the list. |
-| `set` | array | Values of a list, or strings. No duplicates. Unordered. |
-| `ref` | string | A thing id of the target kind. |
-| `url` | string | `https` or `http`. |
-| `json` | object | At most 16 KiB. Optional JSON Schema. |
-| `secret-ref` | string | A URI with a configured scheme, for example `vault:kv/hpc/bmc#password`. |
-| `window` | object | `{"rrule": "FREQ=WEEKLY;BYDAY=TU", "start": "06:00", "duration": "PT2H", "tz": "Europe/Berlin"}`. |
-| `ip` | string | Network pack. A host address, RFC 5952 form for IPv6. |
-| `cidr` | string | Network pack. Host bits are zero. |
-| `mac` | string | Network pack. Lower case with colons. |
-| `units` | object | Physical pack. `{"from": 12, "to": 15, "face": "front"}`. |
-
-### Front door
-
-- A published word is in the front door of its space. Other spaces refer only to published words, pinned to a release.
-- A `ref` field, a rule, a screen and a saved query in another space may read only published words of the target space.
-- The engine keeps backlinks: who uses which published word, and how often.
-- A breaking change of a published word needs four-eyes review. The forecast lists the backlinks.
-- After the join, each space that pins the old release gets a task. Reads give values in the current release.
 
 ## Intended and observed values
 
@@ -263,12 +106,14 @@ children:
 - The effective observed value is the newest value of the first source in `sources` whose "as of" time is inside `max_age`.
 - An observed value never overwrites an intended value. To take an observed value as intended, a person runs `record.adopt` on a branch.
 - Drift is a difference between the intended value in main and the effective observed value. After the time `drift.after`, drift gives a finding at `drift.level`. With `task: true` it also opens a task for the owner team of the field.
-- Raw observations stay 30 days. The latest value for each source stays until the thing retires.
+- An observation equal to the latest value of its source only moves `as_of` in `observed_value`. It adds no raw row.
+- Raw observations stay `observations.retention` (default 30 days). The latest value for each source stays until the thing retires.
 
 ## Sketches and estimates
 
 - `record.create` with `sketch: true` makes a sketch. A sketch may miss required fields.
-- A command can mark a value as an estimate: `{"set": {"physical/device.power": "1.8 kW"}, "estimate": ["physical/device.power"]}`.
+- A command can mark a value as an estimate: `{"set": {"physical/device.power": {"value": "1800", "unit": "W"}}, "estimate": ["physical/device.power"]}`.
+- `record.update` with `sketch: false` ends the sketch. The engine refuses it while a required field is missing. `final: [paths]` removes the estimate marks of these paths.
 - A profile with `no_sketch` or `no_estimates` fails for a sketch or an estimate.
 - The gap of a record to a profile is the list of failing rules and missing fields. A form can show only the gap.
 
@@ -278,6 +123,14 @@ children:
 - The configuration lists the allowed URI schemes, for example `vault` and `k8s`.
 - Bembel never resolves a secret reference. The tool that uses the value resolves it.
 
+## Erasure
+
+- Events, history and audit rows store a subject only as its id. Names come from the `subject` table at read time.
+- `subjects.forget` pseudonymises a person. It sets the handle to `former-<8 hex>` and clears `issuer`, `external_id` and `last_login`. History then shows the pseudonym.
+- `subjects.forget` also deletes the team rows, tokens, sessions, follows, own screens, own queries and chats of the person. It disables the agents of the person.
+- Words hold persons as subject ids, never as names or e-mail addresses. Personal data stays in the directory.
+- An erasure is complete when the backups of that time expire (30 days). Erasure of record values is Later.
+
 ## Contexts and "as of"
 
 | Context | Reads |
@@ -286,19 +139,22 @@ children:
 | `branch:<id>` | The overlay of the branch over the current main of its space. Other spaces: main. |
 | `changeset:<id>` | For each space: the branch of the change set, if one exists, else main. |
 
-- Each context accepts `as_of`, an RFC 3339 time. The read then sees the state committed at that time.
+- Each context accepts `as_of`, an RFC 3339 time. The engine maps it, for each space, to the last `seq` whose event time is at or before `as_of`.
+- The answer returns this `seq` for each space. `as_of_seq` repeats a read exactly. An `as_of` within the last `join.timeout` can still change.
+- In the first release, `as_of` works on main. On branches and change sets it is Later.
 - Observed values in a context come from the observation tables, at the current time or at `as_of`.
-- An edit in a context goes to the space that owns the fact, on the branch of the context.
+- An edit in a context goes to the space that owns the fact. See [screens](/bembel/design/screens/#context).
 
 ## Storage
 
 ![A command writes events, the state of its branch and the history in one transaction](../../../assets/design/storage.svg)
 
-- The event log is the truth. The state tables are a projection. The operation `spaces.rebuild` (CLI `bembel spaces rebuild <name>`) replays the log into empty state tables and compares the result.
+- The event log is the truth. The state tables are a projection. The operation `spaces.rebuild` (Later; CLI `bembel spaces rebuild <name>`) replays the log into empty state tables and compares the result.
 - One transaction holds a command batch: events, state, history, findings, audit row, outbox row.
-- The row of the space is the sequence lock. `UPDATE space SET last_seq = last_seq + n` holds the lock until commit. Thus `seq` is gap-free and in commit order inside a space.
+- The row of the space is the sequence lock: `UPDATE space SET last_seq = last_seq + n, last_at = greatest(clock_timestamp(), last_at + interval '1 microsecond') RETURNING last_seq, last_at`. Thus `seq` is gap-free and in commit order inside a space, except at a `space.restored` event after a point-in-time restore (see [operations](/bembel/design/operations/#backup-and-restore)).
+- All events, history rows and audit rows of the transaction use this `last_at`. Thus time grows with `seq` in each space. SQL never uses `now()` for them.
 - Word values are JSONB. Keys, pools and primitives use typed columns with database constraints.
-- The event log and the audit log only grow. A trigger refuses `UPDATE` and `DELETE` on them.
+- The event log and the audit log only grow. The runtime database role has only `SELECT` and `INSERT` on them, and a trigger refuses `UPDATE` and `DELETE`. Retention drops whole audit partitions; see [access](/bembel/design/access/#audit-log).
 
 ### State per branch
 
@@ -311,18 +167,15 @@ Main has full state. A branch has an overlay: a row only for each record or word
 
 ### History
 
-Each state table has a history table with a validity range. A change closes the open history row and inserts a new one.
+Each state table has a history table with a `seq` range (`seqs int8range`). A change closes the open history row at the new `seq` and inserts a new one. An "as of" read selects the history rows whose `seqs` contain the mapped `seq`.
 
-- An "as of" read on main selects history rows whose `valid` range contains the time.
-- An "as of" read on a branch takes the overlay history at that time over the main history at that time.
+On a branch, an "as of" read takes the overlay history over the main history at that `seq` (Later).
 
 ### Schema sketch
 
 The migrations hold the full schema. Each page shows the tables of its topic.
 
 ```sql
-CREATE EXTENSION IF NOT EXISTS btree_gist;
-
 CREATE TABLE team (
   id          uuid PRIMARY KEY,
   handle      text NOT NULL UNIQUE CHECK (handle ~ '^[a-z][a-z0-9-]{1,31}$'),
@@ -338,6 +191,7 @@ CREATE TABLE space (
   owner_team    uuid NOT NULL REFERENCES team,
   settings      jsonb NOT NULL DEFAULT '{}',
   last_seq      bigint NOT NULL DEFAULT 0,
+  last_at       timestamptz NOT NULL DEFAULT '-infinity',
   words_version bigint NOT NULL DEFAULT 0
 );
 
@@ -363,9 +217,9 @@ CREATE TABLE thing (
   id_text      text NOT NULL UNIQUE,
   home_space   smallint NOT NULL REFERENCES space,
   kind         text NOT NULL,
-  state        text NOT NULL CHECK (state IN ('proposed', 'active', 'retired', 'merged')),
+  state        text NOT NULL CHECK (state IN ('proposed', 'active', 'retired', 'discarded', 'merged')),
   branch       uuid REFERENCES branch,
-  merged_into  uuid REFERENCES thing,
+  merged_into  uuid REFERENCES thing,     -- thing merge, Later
   CHECK ((state = 'proposed') = (branch IS NOT NULL)),
   CHECK ((state = 'merged') = (merged_into IS NOT NULL))
 );
@@ -392,9 +246,10 @@ CREATE TABLE event (
   acts_for  uuid,
   origin    text NOT NULL,
   call_id   text,
-  at        timestamptz NOT NULL DEFAULT now(),
+  at        timestamptz NOT NULL,      -- space.last_at of the transaction
   PRIMARY KEY (space, seq)
 ) PARTITION BY LIST (space);
+CREATE INDEX event_at ON event (space, at);
 
 CREATE TABLE record (
   space      smallint NOT NULL,
@@ -422,16 +277,15 @@ CREATE TABLE record_history (
   sketch     boolean NOT NULL,
   lc_state   text,
   deleted    boolean NOT NULL,
-  seq_from   bigint NOT NULL,
-  valid      tstzrange NOT NULL,
-  EXCLUDE USING gist (space WITH =, branch WITH =, thing WITH =, valid WITH &&)
+  seqs       int8range NOT NULL,
+  EXCLUDE USING gist (space WITH =, branch WITH =, thing WITH =, seqs WITH &&)
 );
 
 CREATE TABLE word (
   space      smallint NOT NULL,
   branch     uuid NOT NULL REFERENCES branch,
   name       text NOT NULL,            -- team/name
-  wtype      text NOT NULL CHECK (wtype IN ('kind', 'aspect', 'list', 'rule', 'profile', 'template', 'crosswalk')),
+  wtype      text NOT NULL CHECK (wtype IN ('kind', 'aspect', 'list', 'rule', 'profile', 'template')),
   release    integer NOT NULL CHECK (release >= 1),
   revision   integer NOT NULL CHECK (revision >= 1),
   state      text NOT NULL CHECK (state IN ('draft', 'active', 'deprecated', 'retired')),
@@ -441,7 +295,7 @@ CREATE TABLE word (
   seq        bigint NOT NULL,
   PRIMARY KEY (space, branch, name)
 );
--- word_history has the same columns plus valid tstzrange.
+-- word_history has the same columns plus seqs int8range.
 
 CREATE TABLE word_release (          -- every joined release, for pins and schemas
   space        smallint NOT NULL,
