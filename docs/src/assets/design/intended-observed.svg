@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 392" width="720" height="392" role="img" aria-labelledby="title desc" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="13">
   <title id="title">Intended and observed values</title>
-  <desc id="desc">Bembel holds intended values. A client door, the inventory plugin or the Ohai plugin, gives them to the team runner. The team runs its code on the hosts. Facts and run status come back as observed values with source and as-of time. A drift check compares intended and observed values and gives a finding or a task. A person fixes the cause on a branch and joins. A join event can start a job through a webhook.</desc>
+  <desc id="desc">Bembel holds intended values. It serves them to the team runner as inventory, node data and git files. The team runs its code on the hosts. Facts and run status come back as observed values with source and as-of time. A drift check compares intended and observed values and gives a finding or a task. A person fixes the cause on a branch and joins. Later, a join event can start a job through a webhook.</desc>
   <style>
     svg { color: #1f2430; }
     .bg { fill: #ffffff; }
@@ -27,7 +27,7 @@
   <rect class="bg" x="0" y="0" width="720" height="392" rx="8"/>
 
   <!-- Bembel column -->
-  <rect class="group" x="12" y="48" width="236" height="334" rx="6"/>
+  <rect class="group" x="12" y="48" width="448" height="334" rx="6"/>
   <text x="22" y="378" class="s">Bembel, space cfg</text>
   <rect class="acc" x="24" y="56" width="212" height="64" rx="6"/>
   <text x="130" y="82" text-anchor="middle" class="t">Intended values</text>
@@ -46,8 +46,9 @@
 
   <!-- Middle column -->
   <rect class="box" x="292" y="56" width="160" height="64" rx="6"/>
-  <text x="372" y="82" text-anchor="middle" class="t">Client door</text>
-  <text x="372" y="102" text-anchor="middle" class="s">inventory, Ohai plugin</text>
+  <text x="372" y="76" text-anchor="middle" class="t">Inventory, node data</text>
+  <text x="372" y="95" text-anchor="middle" class="s">inventory, node JSON,</text>
+  <text x="372" y="110" text-anchor="middle" class="s">git files</text>
   <path class="line" d="M236,88 H290" marker-end="url(#a)"/>
   <text x="263" y="80" text-anchor="middle" class="s">read</text>
 
@@ -84,5 +85,5 @@
 
   <!-- Join event -->
   <path class="line ev" d="M100,56 V30 H640 V54" marker-end="url(#a)"/>
-  <text x="370" y="24" text-anchor="middle" class="s">join event: a webhook starts a job (L4)</text>
+  <text x="370" y="24" text-anchor="middle" class="s">Later: a join event starts a job through a webhook</text>
 </svg>
