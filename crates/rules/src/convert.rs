@@ -274,10 +274,11 @@ pub(crate) fn record_count(value: &Value) -> u64 {
     }
 }
 
-/// The largest string of a value, in bytes.
+/// The largest string or bytes value of a value, in bytes.
 pub(crate) fn longest_string(value: &Value) -> usize {
     match value {
         Value::String(s) => s.len(),
+        Value::Bytes(b) => b.len(),
         Value::List(items) => items.iter().map(longest_string).max().unwrap_or(0),
         Value::Map(entries) => entries
             .iter()

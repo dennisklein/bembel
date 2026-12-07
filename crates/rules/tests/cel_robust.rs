@@ -286,6 +286,31 @@ fn string_and_list_growth_ends_at_the_limits() {
 }
 
 #[test]
+fn a_result_of_more_than_64_kib_is_an_error() {
+    let mut fx = Fixture::with(CelRules::new(slow(), Vec::new()));
+    let mut rack = (**fx.snapshot.record(u(RACK)).unwrap()).clone();
+    rack.values.insert(
+        "phys/rack.notes".parse().unwrap(),
+        json!("x".repeat(64 * 1024 + 1)),
+    );
+    fx.snapshot.insert(Arc::new(rack));
+    // A string, a bytes value and a value inside a map or a list.
+    for source in [
+        "self.rack.notes",
+        "bytes(self.rack.notes)",
+        "{(now == now): bytes(self.rack.notes)}",
+        "[bytes(self.rack.notes)]",
+    ] {
+        failed(&fx, source, "64 KiB");
+    }
+    gives(
+        &fx,
+        "size(bytes(self.rack.notes))",
+        Value::Int(64 * 1024 + 1),
+    );
+}
+
+#[test]
 fn integer_arithmetic_overflows_to_an_error() {
     let fx = Fixture::new();
     for source in [

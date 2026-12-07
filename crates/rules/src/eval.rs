@@ -465,7 +465,7 @@ impl Runtime {
             convert::to_value(&value, input.snapshot, input.this).map_err(EvalError::Error)?;
         if convert::longest_string(&value) > MAX_STRING {
             return Err(EvalError::Error(
-                "a string result has more than 64 KiB".into(),
+                "a string or bytes result has more than 64 KiB".into(),
             ));
         }
         Ok(value)
