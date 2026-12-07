@@ -75,6 +75,33 @@ impl WordSet {
         main: Uuid,
     ) -> Result<Self> {
         let rows = state::words_on_branch(conn, id, branch, main).await.db()?;
+        Self::of_rows(conn, space, &rows).await
+    }
+
+    /// Loads the words of main as they were at a `seq`, from the history.
+    /// Pins load as in [`WordSet::load`].
+    pub async fn load_as_of(
+        conn: &mut Conn,
+        space: &SpaceName,
+        id: i16,
+        main: Uuid,
+        seq: i64,
+    ) -> Result<Self> {
+        let rows: Vec<WordRow> = sqlx::query_as(
+            "SELECT space, branch, name, wtype, release, revision, state, published, body, \
+             NULL::jsonb AS base, NULL::bigint AS base_seq, lower(seqs) AS seq \
+             FROM word_history WHERE space = $1 AND branch = $2 AND seqs @> $3::bigint",
+        )
+        .bind(id)
+        .bind(main)
+        .bind(seq)
+        .fetch_all(&mut *conn)
+        .await
+        .db()?;
+        Self::of_rows(conn, space, &rows).await
+    }
+
+    async fn of_rows(conn: &mut Conn, space: &SpaceName, rows: &[WordRow]) -> Result<Self> {
         let words = rows.iter().map(word_of_row).collect::<Result<Vec<_>>>()?;
         let mut set = Self::new(space.clone(), words);
         let pins: BTreeSet<WordRef> = set

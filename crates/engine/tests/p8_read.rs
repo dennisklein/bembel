@@ -252,6 +252,77 @@ async fn as_of_reads_main_at_a_time(pool: PgPool) {
 }
 
 #[sqlx::test(migrator = "bembel_store::MIGRATOR")]
+async fn as_of_reads_use_the_words_of_that_time(pool: PgPool) {
+    const OWNER: &str = "
+word: aspect
+name: config/owner
+description: The team of a host.
+applies_to: [config/host]
+fields:
+  team: {type: string}
+";
+    const SWITCH: &str = "
+word: kind
+name: config/switch
+description: A switch.
+fields:
+  name: {type: string}
+";
+    let s = seed(pool).await;
+    config_space(&s).await;
+    let cfg = name("cfg");
+    let h = s
+        .create("cfg", "config/host", host("cn-001.example.org", 8))
+        .await;
+    let created = s
+        .engine
+        .record_get(&s.actor, &cfg, h.ulid, &get(None))
+        .await
+        .unwrap();
+    let at = s.event_at("cfg", created.record.seq).await;
+    s.words("cfg", &[OWNER, SWITCH]).await;
+
+    // Now the new words are there.
+    let mut sorted = query_of("config/host");
+    sorted.sort = vec!["config/owner.team".into()];
+    let page = s
+        .engine
+        .records_query(&s.actor, &cfg, &sorted)
+        .await
+        .unwrap();
+    assert_eq!(page.items.len(), 1);
+    s.engine
+        .records_query(&s.actor, &cfg, &query_of("config/switch"))
+        .await
+        .unwrap();
+
+    // At the time of the record they were not.
+    sorted.as_of = Some(at);
+    let problem = s
+        .engine
+        .records_query(&s.actor, &cfg, &sorted)
+        .await
+        .unwrap_err();
+    assert!(problem.is(Code::ValidationFailed), "{problem:?}");
+    let mut switches = query_of("config/switch");
+    switches.as_of = Some(at);
+    let problem = s
+        .engine
+        .records_query(&s.actor, &cfg, &switches)
+        .await
+        .unwrap_err();
+    assert!(problem.is(Code::WordUnknown), "{problem:?}");
+    let mut hosts = query_of("config/host");
+    hosts.as_of = Some(at);
+    let page = s
+        .engine
+        .records_query(&s.actor, &cfg, &hosts)
+        .await
+        .unwrap();
+    assert_eq!(page.items.len(), 1);
+}
+
+#[sqlx::test(migrator = "bembel_store::MIGRATOR")]
 async fn pages_stay_stable_under_writes(pool: PgPool) {
     let s = seed(pool).await;
     config_space(&s).await;

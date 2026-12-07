@@ -493,8 +493,12 @@ impl Engine {
             _ => None,
         };
         let overlay = branch.as_ref().map_or(main, |b| b.id);
-        let words = WordSet::load(conn, space, row.id, overlay, main)
-            .await?
+        // An `as_of` read reads main with the words of that time.
+        let words = match as_of_seq {
+            Some(seq) => WordSet::load_as_of(conn, space, row.id, main, seq).await?,
+            None => WordSet::load(conn, space, row.id, overlay, main).await?,
+        };
+        let words = words
             .with_packs(self.packs.clone())
             .with_secret_ref_schemes(self.config.secret_ref_schemes.clone());
         let view = Arc::new(SpaceView {
