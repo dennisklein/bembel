@@ -13,26 +13,26 @@ Tests run in tiers. Each pull request runs the fast tiers in less than 15 minute
 |---|---|---|---|---|
 | Unit | Join core, CEL checker, pack arithmetic, renderers | Rust | Each PR | Yes |
 | Property | Generated words, records and command sequences (`proptest`) | Rust; PostgreSQL for state-machine cases | Each PR: 256 pure and 32 database cases. Nightly: 10 000 and 1 000. | Yes |
-| Database | `sqlx::test` with the store migrator | PostgreSQL | Each PR | Yes |
-| Contract | `bembel server` with PostgreSQL and a fake OIDC issuer; scenario files over REST, CLI and MCP | Containers | Each PR | Yes |
-| UI | Vitest; Playwright against the contract tier; axe-core | Node | Each PR | Yes |
-| Integrations | Ansible collection, Ohai plugin, data collector, bundles, puller | Python, Ruby, ISC images | Each PR | Yes |
-| Chart | `helm lint`, `helm-unittest`, `kubeconform` | No cluster | Each PR | Yes |
-| Upgrade | Release N-1 migrates and seeds; N migrates; the N-1 contract suite runs on the new schema | PostgreSQL | PRs that touch migrations or events; releases | Yes |
-| Concurrency | Two server processes on one database: parallel commands, joins, leases | PostgreSQL | Nightly | No |
+| Database | `sqlx::test` with the store migrator | PostgreSQL 16 | Each PR | Yes |
+| Contract | The server in the test process with PostgreSQL and a fake OIDC issuer; route and registry checks; snapshots; one scenario over REST, CLI and MCP | PostgreSQL 16 | Each PR | Yes |
+| UI | Vitest; Playwright with axe-core against a mocked API | Node | PRs that change `ui/` | Yes |
+| Integrations | Ansible collection and Cinc cookbook against fake APIs; data collector, bundles and puller in the Rust tests | Python, Ruby | PRs that change `integrations/`; the Rust parts on each PR | Yes |
+| Chart | `helm lint`, `helm-unittest`, `kubeconform` | No cluster | PRs that change the chart | Yes |
 | Cluster | kind, CloudNativePG, the chart, `helm test`, Keycloak | Docker | Nightly, release tags, PR label `e2e` | Releases only |
+| Upgrade (Later) | Release N-1 migrates and seeds; N migrates; the N-1 contract suite runs on the new schema | PostgreSQL | PRs that touch migrations or events; releases | Yes |
+| Concurrency (Later) | Two server processes on one database: parallel commands, joins, leases | PostgreSQL | Nightly | No |
 
 ## Shared rules
 
 - `crates/testkit` is a dev-dependency. It holds the generators, a reference model, `FakeClock`, a seeded `IdSource`, a fake OIDC issuer and the scenario runner.
 - All code reads time through a `Clock` trait and makes ULIDs through an `IdSource` trait. A test can advance a `FakeClock` by 14 days and run one reaper pass. Golden files stay stable.
-- Each row of the words-step, data-step and conflict tables is one scenario file in `crates/engine/tests/scenarios/`: words, commands on main and branch, the expected forecast.
-- One scenario covers a resolution: main changes field B; both sides change field A; A resolves with `take: ours`. After the join, B keeps the main value.
+- The tests in `crates/engine/tests` cover the words step, the data step, each conflict type of the forecast, and resolutions with `take: ours` and `take: value`.
+- (Later) Each row of the words-step, data-step and conflict tables is one scenario file in `crates/engine/tests/scenarios/`: words, commands on main and branch, the expected forecast.
 - Each event payload carries a format version `v`. `spaces.rebuild` (Later) replays a committed event corpus of each release.
 
 ## Join properties
 
-Pure properties compare with the reference model. Database properties use a state machine; each case runs in a database cloned from a migrated template. The repository commits the `proptest-regressions/` files.
+Pure properties compare with the reference model. Database properties use a state machine; each case runs on a new space in a migrated test database. The repository commits the `proptest-regressions/` files.
 
 1. A field that the branch did not write equals main after the join. A field that main did not change equals the branch.
 2. Equal inputs give an equal forecast hash in two processes.
@@ -42,39 +42,44 @@ Pure properties compare with the reference model. Database properties use a stat
 6. (Later) `spaces.rebuild` gives equal state tables after any history.
 7. A read `as_of` t on main equals the state after the last commit at or before t.
 8. The space JSON Schema accepts a record exactly when the engine accepts it.
-9. After each join, the findings of main equal a full rule run on main.
+9. (Later) After each join, the findings of main equal a full rule run on main.
 
 ## Rule tests
 
-- The cel-spec conformance files run for the supported features. A list in the test names the excluded files.
-- Each custom function has table tests with absent, `null`, wrong-type and maximum-size inputs.
-- A fuzz target and a property test check that each expression that passes the checker ends within `rules.eval_timeout` on a worst-case record: lists of 1000 items, 1000 children. 60 s per PR, 1 h nightly.
-- A canary value sits in a sensitive field. Each operation that is open to agents runs as an agent. The canary is in no answer.
+- Each function of the [CEL reference](/bembel/reference/cel/) has a test in `crates/rules/tests/p4_cel.rs`. Other tests cover absent fields, refused features, the static cost, the runtime budget, the deadline and the size limits.
+- Property tests check that the checker never panics and that integer arithmetic gives the result of Rust.
+- Tests read a sensitive field as an agent: records, diffs, forecasts, findings, views and rules. The value is in no answer.
+- (Later) The cel-spec conformance files run for the supported features. A list in the test names the excluded files.
+- (Later) A fuzz target and a property test check that each expression that passes the checker ends within `rules.eval_timeout` on a worst-case record: lists of 1000 items, 1000 children. 60 s per PR, 1 h nightly.
+- (Later) A canary value sits in a sensitive field. Each operation that is open to agents runs as an agent. The canary is in no answer.
 
 ## Contract tests
 
 1. Each axum route is in the registry, and each registry entry has a route.
 2. A lint rule forbids `fetch`, `XMLHttpRequest`, `EventSource` and `WebSocket` in `ui/src`, except in `ui/src/lib/api/`, which holds the generated client.
 3. Snapshot tests cover `openapi.json`, the MCP tool list with its schemas, and `bembel <group> --help`.
-4. A breaking change of the OpenAPI document against the last release fails CI. A check fails when an MCP tool goes away or an input becomes required.
-5. The OpenAPI document validates against the 3.1 meta-schema, and each input schema against JSON Schema 2020-12.
-6. MCP tool names are unique and match `^[a-zA-Z0-9_-]{1,64}$`. At most 25 entries have `mcp`.
-7. A generated valid input for each operation gives the same engine call through REST, the CLI and MCP.
-8. Each permission in the registry exists in the access model. Each entry with `agents: true` has an `access` that an agent can pass.
-9. Only `crates/bembel` depends on `crates/chat`. The full suite passes with the chat off.
+4. The OpenAPI document validates against the 3.1 meta-schema, and each component schema against JSON Schema 2020-12.
+5. MCP tool names are unique and match `^[a-zA-Z0-9_-]{1,64}$`. At most 25 entries have `mcp`. Each MCP tool is open to agents.
+6. One scenario runs the same steps over REST, the CLI and MCP against a running server.
+7. An agent gets `403` on each entry with `agents: false`.
+8. (Later) A breaking change of the OpenAPI document against the last release fails CI. A check fails when an MCP tool goes away or an input becomes required.
+9. (Later) A generated valid input for each operation gives the same engine call through REST, the CLI and MCP.
+10. (Later) Only `crates/bembel` depends on `crates/chat`. The full suite passes with the chat off.
 
 ## Integration tests
 
 - Ansible:
-  - CI copies `integrations/ansible` to `ansible_collections/bembel/core/` and runs `ansible-test sanity` and `ansible-test units` on each supported ansible-core.
-  - A test runs `ansible-inventory --list` against the contract tier and compares the result with a golden file.
-  - A playbook on `localhost` runs with the fact callback. The test checks `observations.list`.
+  - CI copies `integrations/ansible` to `ansible_collections/bembel/core/` and runs `ansible-test sanity` and the `pytest` unit tests on each supported ansible-core (2.16 to 2.22).
+  - A test runs `ansible-inventory --list` against a fake Bembel API and compares the result with a golden file.
+  - A playbook on `localhost` runs with the fact callback. The test checks the facts that the fake API receives.
   - A field with `{{ lookup('pipe','id') }}` prints as text.
 - Ohai: RSpec with WebMock for live fetch, cache fallback and file mode `0600`.
-- Data collector: tests post recorded `run_converge` messages to `chef.data-collector` and compare the observations with golden files.
-- Exports: golden bundles, byte for byte, from a seeded space. `named-checkconf -z`, `named-checkzone` and `kea-dhcp4 -t` from the ISC images check them. A fixed test key signs them.
+- Data collector: a test turns `run_converge` messages into observations. Another test posts to `chef.data-collector` and checks its body limit.
+- Exports: snapshot tests (`insta`) hold the rendered BIND and Kea files. An end-to-end test builds a BIND bundle from records, signs it with a fixed test key, and the puller installs it over HTTP.
+- The end-to-end test runs `named-checkconf` and `named-checkzone` when the host has them. Else it checks that each zone file has an SOA record.
+- (Later) `named-checkconf -z`, `named-checkzone` and `kea-dhcp4 -t` from the ISC images check each bundle in CI.
 - Puller: temporary directories, a fake bundle server, stub check and apply commands. Cases: bad signature, lower generation, failed check, `rollback`.
-- Git export: `bembel exports sync` against a temporary git checkout.
+- Git export: the file sync of `bembel exports sync` into a temporary work tree, also with a link in the work tree.
 
 ## Chart tests
 
@@ -82,18 +87,19 @@ Pure properties compare with the reference model. Database properties use a stat
 - `helm-unittest` suites in `deploy/helm/bembel/tests/`: pod security context, `automountServiceAccountToken: false`, NetworkPolicy egress, the init container `migrate`, `postgresql.mode: external` renders no `Cluster`, backup off renders no backup objects.
 - `helm template | kubeconform -strict` with pinned schemas for the CloudNativePG and Prometheus resources.
 - A `values.schema.json`, and a test that bad values fail.
-- A nightly job installs cert-manager, the barman-cloud plugin and an object store. It tests backup and a restore with `bembel admin restore-finish`.
+- (Later) A nightly job installs cert-manager, the barman-cloud plugin and an object store. It tests backup and a restore with `bembel admin restore-finish`.
 
 ## CI
 
-- Database tests run against PostgreSQL 16 and the newest PostgreSQL release, as service containers.
+- Database tests run against PostgreSQL 16 as a service container. (Later) Also against the newest PostgreSQL release.
 - A build needs no database. The database tests run each SQL query; see [development setup](/bembel/design/operations/#development-setup).
 - Tests run with `cargo nextest`.
-- The fake OIDC issuer serves discovery, JWKS, token and device endpoints. Keycloak runs only in the cluster tier.
+- The fake OIDC issuer serves discovery, JWKS, token and device endpoints. In CI, Keycloak runs only in the cluster tier.
 
 ## UI tests
 
-- Vitest tests the components. Playwright tests run against the contract tier, with axe-core in each test.
+- Vitest tests the components and the client modules. Playwright tests run against a mocked API, with axe-core (WCAG 2.2 AA) at the end of each test.
+- `npm run test:server` runs the page tests against a running server with a real OIDC login. CI does not run it.
 - One keyboard-only test per view type follows its keyboard model; see [screens](/bembel/design/screens/#accessibility).
 - Before each release, a person checks the main pages with NVDA and Firefox, and with VoiceOver and Safari.
 - Chat (Later): a fake OpenAI-compatible gateway replays scripted turns. Tests check the flow, the limits, the held writes and the redaction canary.
