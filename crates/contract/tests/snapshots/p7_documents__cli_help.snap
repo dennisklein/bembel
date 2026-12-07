@@ -2301,6 +2301,386 @@ Options:
 
 Operation inventory.chef-node: GET /v1/spaces/{space}/inventory/chef/nodes/{name}
 
+$ bembel exports --help
+Call the exports operations.
+
+Usage: bembel exports <COMMAND>
+
+Commands:
+  list    List the export targets of a space.
+  put     Create or change an export target.
+  delete  Delete an export target with its builds.
+  build   Build an export target now.
+  builds  List the builds of an export target with their deploy reports.
+  bundle  Get the signed bundle of an export target.
+  report  Report the deployment of a build.
+  pin     Pin an export target to the content of an older build.
+  unpin   Remove the pin of an export target.
+  help    Print this message or the help of the given subcommand(s)
+
+Options:
+  -h, --help  Print help
+
+$ bembel exports list --help
+List the export targets of a space.
+
+Usage: bembel exports list [OPTIONS] --space <SPACE>
+
+Options:
+      --space <SPACE>  The space in the path.
+  -o, --output <FORM>  The output form. Default: table on a terminal, else json. [possible values: table, json, yaml]
+      --url <URL>      The base URL of the server, for example https://bembel.example.org. [env: BEMBEL_URL]
+      --token <TOKEN>  A bmb_* token. [env: BEMBEL_TOKEN]
+  -h, --help           Print help
+
+Operation exports.list: GET /v1/spaces/{space}/exports
+
+$ bembel exports put --help
+Create or change an export target.
+
+A change needs `If-Match` with the `ETag` of the target. A new target needs no `If-Match`.
+
+Usage: bembel exports put [OPTIONS] --space <SPACE> --target <TARGET>
+
+Options:
+      --space <SPACE>
+          The space in the path.
+
+      --target <TARGET>
+          The target in the path.
+
+      --idempotency-key <IDEMPOTENCY_KEY>
+          The idempotency key: 8 to 255 characters. A retry with the same key and input gives the first answer. When it is missing, a new key is made.
+
+      --if-match <IF_MATCH>
+          The ETag that the declaration must have.
+
+      --export <EXPORT>
+          The target name. When given, it equals the name in the path.
+
+      --kind <VALUE>
+          The kind of an export target.
+          
+          [possible values: bind, kea-dhcp4, kea-dhcp6, git]
+
+      --trigger <VALUE>
+          `join`: a join in a space that the target reads starts a build. `manual`: only `exports.build` starts one.
+          
+          [possible values: join, manual]
+
+      --gate <GATE>
+          The export gate: a profile. A record that fails it stays out of the bundle; the build report lists it.
+
+      --reads <VALUE>
+          More spaces that the target reads. A join in one of them starts a build, and the snapshot holds their `seq`. Separate values with commas.
+
+      --query <QUERY>
+          `git`: a pinned team query, `name@revision`.
+
+      --format <VALUE>
+          `git`: the file format. Default `yaml`.
+          
+          [possible values: yaml, json]
+
+      --root <ROOT>
+          `git`: the directory that the target owns, for example `facts/hosts/`.
+
+      --path <PATH>
+          `git`: the path of a file below `root`, with field names in braces, for example `{host.fqdn}.yaml`.
+
+      --max-deletes <NUMBER>
+          `git`: the most files that one build deletes. Default 5.
+
+      --credential <CREDENTIAL>
+          The name of a credential of the configuration.
+
+      --settings <JSON>
+          Settings that the export source and the renderer read, for example `base_dir` of a BIND target. (JSON)
+
+      --json <JSON>
+          The full request body as JSON text. Flags go over it.
+
+      --file <PATH>
+          A file with the full request body (JSON). Flags go over it.
+
+  -o, --output <FORM>
+          The output form. Default: table on a terminal, else json.
+          
+          [possible values: table, json, yaml]
+
+      --url <URL>
+          The base URL of the server, for example https://bembel.example.org.
+          
+          [env: BEMBEL_URL]
+
+      --token <TOKEN>
+          A bmb_* token.
+          
+          [env: BEMBEL_TOKEN]
+
+  -h, --help
+          Print help (see a summary with '-h')
+
+Operation exports.put: PUT /v1/spaces/{space}/exports/{target}
+
+$ bembel exports delete --help
+Delete an export target with its builds.
+
+Usage: bembel exports delete [OPTIONS] --space <SPACE> --target <TARGET>
+
+Options:
+      --space <SPACE>    The space in the path.
+      --target <TARGET>  The target in the path.
+  -o, --output <FORM>    The output form. Default: table on a terminal, else json. [possible values: table, json, yaml]
+      --url <URL>        The base URL of the server, for example https://bembel.example.org. [env: BEMBEL_URL]
+      --token <TOKEN>    A bmb_* token. [env: BEMBEL_TOKEN]
+  -h, --help             Print help
+
+Operation exports.delete: DELETE /v1/spaces/{space}/exports/{target}
+
+$ bembel exports build --help
+Build an export target now.
+
+The answer is a long-running operation; its result names the new build, or no build when the content did not change.
+
+Usage: bembel exports build [OPTIONS] --space <SPACE> --target <TARGET>
+
+Options:
+      --space <SPACE>
+          The space in the path.
+
+      --target <TARGET>
+          The target in the path.
+
+      --idempotency-key <IDEMPOTENCY_KEY>
+          The idempotency key: 8 to 255 characters. A retry with the same key and input gives the first answer. When it is missing, a new key is made.
+
+  -o, --output <FORM>
+          The output form. Default: table on a terminal, else json.
+          
+          [possible values: table, json, yaml]
+
+      --url <URL>
+          The base URL of the server, for example https://bembel.example.org.
+          
+          [env: BEMBEL_URL]
+
+      --token <TOKEN>
+          A bmb_* token.
+          
+          [env: BEMBEL_TOKEN]
+
+  -h, --help
+          Print help (see a summary with '-h')
+
+Operation exports.build: POST /v1/spaces/{space}/exports/{target}/build
+
+$ bembel exports builds --help
+List the builds of an export target with their deploy reports.
+
+Usage: bembel exports builds [OPTIONS] --space <SPACE> --target <TARGET>
+
+Options:
+      --space <SPACE>            The space in the path.
+      --target <TARGET>          The target in the path.
+      --page-size <NUMBER>       
+      --page-token <PAGE_TOKEN>  
+  -o, --output <FORM>            The output form. Default: table on a terminal, else json. [possible values: table, json, yaml]
+      --url <URL>                The base URL of the server, for example https://bembel.example.org. [env: BEMBEL_URL]
+      --token <TOKEN>            A bmb_* token. [env: BEMBEL_TOKEN]
+  -h, --help                     Print help
+
+Operation exports.builds: GET /v1/spaces/{space}/exports/{target}/builds
+
+$ bembel exports bundle --help
+Get the signed bundle of an export target.
+
+A tar with `manifest.json`, `manifest.json.sig` and `bundle.tar`. `If-None-Match` with the `ETag` of the installed build gives `304`. The puller sends its generation and its served serials.
+
+Usage: bembel exports bundle [OPTIONS] --space <SPACE> --target <TARGET>
+
+Options:
+      --space <SPACE>
+          The space in the path.
+
+      --target <TARGET>
+          The target in the path.
+
+      --generation <NUMBER>
+          The generation of the installed bundle.
+
+      --serials <SERIALS>
+          BIND: the served serials, `<view>/<zone>:<serial>` separated by commas.
+
+      --if-none-match <IF_NONE_MATCH>
+          The ETag that the client has.
+
+  -o, --output <FORM>
+          The output form. Default: table on a terminal, else json.
+          
+          [possible values: table, json, yaml]
+
+      --url <URL>
+          The base URL of the server, for example https://bembel.example.org.
+          
+          [env: BEMBEL_URL]
+
+      --token <TOKEN>
+          A bmb_* token.
+          
+          [env: BEMBEL_TOKEN]
+
+  -h, --help
+          Print help (see a summary with '-h')
+
+Operation exports.bundle: GET /v1/spaces/{space}/exports/{target}/bundle
+
+$ bembel exports report --help
+Report the deployment of a build.
+
+Usage: bembel exports report [OPTIONS] --space <SPACE> --target <TARGET>
+
+Options:
+      --space <SPACE>
+          The space in the path.
+      --target <TARGET>
+          The target in the path.
+      --idempotency-key <IDEMPOTENCY_KEY>
+          The idempotency key: 8 to 255 characters. A retry with the same key and input gives the first answer. When it is missing, a new key is made.
+      --build <BUILD>
+          
+      --result <VALUE>
+          The result of a deployment. [possible values: ok, failed]
+      --detail <JSON>
+          What a puller reports beside the result. (JSON)
+      --json <JSON>
+          The full request body as JSON text. Flags go over it.
+      --file <PATH>
+          A file with the full request body (JSON). Flags go over it.
+  -o, --output <FORM>
+          The output form. Default: table on a terminal, else json. [possible values: table, json, yaml]
+      --url <URL>
+          The base URL of the server, for example https://bembel.example.org. [env: BEMBEL_URL]
+      --token <TOKEN>
+          A bmb_* token. [env: BEMBEL_TOKEN]
+  -h, --help
+          Print help
+
+Operation exports.report: POST /v1/spaces/{space}/exports/{target}/reports
+
+$ bembel exports pin --help
+Pin an export target to the content of an older build.
+
+The pin builds a new bundle with the content of the build and higher serials. A pinned target makes no other build.
+
+Usage: bembel exports pin [OPTIONS] --space <SPACE> --target <TARGET>
+
+Options:
+      --space <SPACE>
+          The space in the path.
+
+      --target <TARGET>
+          The target in the path.
+
+      --idempotency-key <IDEMPOTENCY_KEY>
+          The idempotency key: 8 to 255 characters. A retry with the same key and input gives the first answer. When it is missing, a new key is made.
+
+      --build <BUILD>
+          
+
+      --reason <REASON>
+          
+
+      --json <JSON>
+          The full request body as JSON text. Flags go over it.
+
+      --file <PATH>
+          A file with the full request body (JSON). Flags go over it.
+
+  -o, --output <FORM>
+          The output form. Default: table on a terminal, else json.
+          
+          [possible values: table, json, yaml]
+
+      --url <URL>
+          The base URL of the server, for example https://bembel.example.org.
+          
+          [env: BEMBEL_URL]
+
+      --token <TOKEN>
+          A bmb_* token.
+          
+          [env: BEMBEL_TOKEN]
+
+  -h, --help
+          Print help (see a summary with '-h')
+
+Operation exports.pin: PUT /v1/spaces/{space}/exports/{target}/pin
+
+$ bembel exports unpin --help
+Remove the pin of an export target.
+
+Usage: bembel exports unpin [OPTIONS] --space <SPACE> --target <TARGET>
+
+Options:
+      --space <SPACE>    The space in the path.
+      --target <TARGET>  The target in the path.
+  -o, --output <FORM>    The output form. Default: table on a terminal, else json. [possible values: table, json, yaml]
+      --url <URL>        The base URL of the server, for example https://bembel.example.org. [env: BEMBEL_URL]
+      --token <TOKEN>    A bmb_* token. [env: BEMBEL_TOKEN]
+  -h, --help             Print help
+
+Operation exports.unpin: DELETE /v1/spaces/{space}/exports/{target}/pin
+
+$ bembel imports --help
+Call the imports operations.
+
+Usage: bembel imports <COMMAND>
+
+Commands:
+  create  Import a command file into a new branch.
+  help    Print this message or the help of the given subcommand(s)
+
+Options:
+  -h, --help  Print help
+
+$ bembel imports create --help
+Import a command file into a new branch.
+
+The part `file` holds the command file. The answer is a long-running operation; its result names the branch.
+
+Usage: bembel imports create [OPTIONS] --space <SPACE> --file <PATH>
+
+Options:
+      --space <SPACE>
+          The space in the path.
+
+      --idempotency-key <IDEMPOTENCY_KEY>
+          The idempotency key: 8 to 255 characters. A retry with the same key and input gives the first answer. When it is missing, a new key is made.
+
+      --file <PATH>
+          The command file to upload.
+
+  -o, --output <FORM>
+          The output form. Default: table on a terminal, else json.
+          
+          [possible values: table, json, yaml]
+
+      --url <URL>
+          The base URL of the server, for example https://bembel.example.org.
+          
+          [env: BEMBEL_URL]
+
+      --token <TOKEN>
+          A bmb_* token.
+          
+          [env: BEMBEL_TOKEN]
+
+  -h, --help
+          Print help (see a summary with '-h')
+
+Operation imports.create: POST /v1/spaces/{space}/imports
+
 $ bembel operations --help
 Call the operations operations.
 

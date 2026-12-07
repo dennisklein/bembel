@@ -112,10 +112,8 @@ fn each_handler_binds_an_entry() {
     }
 }
 
-/// Each REST entry has a handler. It passes when all areas have their
-/// handlers.
+/// Each REST entry has a handler.
 #[test]
-#[ignore = "passes when all areas have their handlers"]
 fn each_entry_has_a_handler() {
     let registry = Registry::standard();
     let handlers: BTreeSet<&str> = api::routes().iter().map(|r| r.operation).collect();

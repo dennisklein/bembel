@@ -5392,6 +5392,848 @@ expression: document
         ]
       }
     },
+    "/spaces/{space}/exports": {
+      "get": {
+        "operationId": "exports.list",
+        "tags": [
+          "exports"
+        ],
+        "summary": "List the export targets of a space.",
+        "parameters": [
+          {
+            "name": "space",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,15}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page15"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "x-bembel-access": {
+          "permission": "space.read",
+          "space": "path"
+        },
+        "x-bembel-agents": true,
+        "x-bembel-auth": [
+          "session",
+          "personal",
+          "service",
+          "agent",
+          "jwt"
+        ],
+        "x-bembel-idempotency": "none",
+        "x-bembel-timeout": 30,
+        "x-bembel-clients": [
+          "rest",
+          "cli",
+          "ui"
+        ]
+      }
+    },
+    "/spaces/{space}/exports/{target}": {
+      "put": {
+        "operationId": "exports.put",
+        "tags": [
+          "exports"
+        ],
+        "summary": "Create or change an export target.",
+        "description": "A change needs `If-Match` with the `ETag` of the target. A new target needs no `If-Match`.",
+        "parameters": [
+          {
+            "name": "space",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,15}$"
+            }
+          },
+          {
+            "name": "target",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,47}$"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TargetDeclaration"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Target"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "x-bembel-access": {
+          "permission": "export.admin",
+          "space": "path"
+        },
+        "x-bembel-agents": false,
+        "x-bembel-auth": [
+          "session",
+          "personal",
+          "service",
+          "agent",
+          "jwt"
+        ],
+        "x-bembel-idempotency": "required",
+        "x-bembel-timeout": 30,
+        "x-bembel-clients": [
+          "rest",
+          "cli",
+          "ui"
+        ]
+      },
+      "delete": {
+        "operationId": "exports.delete",
+        "tags": [
+          "exports"
+        ],
+        "summary": "Delete an export target with its builds.",
+        "parameters": [
+          {
+            "name": "space",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,15}$"
+            }
+          },
+          {
+            "name": "target",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,47}$"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "x-bembel-access": {
+          "permission": "export.admin",
+          "space": "path"
+        },
+        "x-bembel-agents": false,
+        "x-bembel-auth": [
+          "session",
+          "personal",
+          "service",
+          "agent",
+          "jwt"
+        ],
+        "x-bembel-idempotency": "none",
+        "x-bembel-timeout": 30,
+        "x-bembel-clients": [
+          "rest",
+          "cli",
+          "ui"
+        ]
+      }
+    },
+    "/spaces/{space}/exports/{target}/build": {
+      "post": {
+        "operationId": "exports.build",
+        "tags": [
+          "exports"
+        ],
+        "summary": "Build an export target now.",
+        "description": "The answer is a long-running operation; its result names the new build, or no build when the content did not change.",
+        "parameters": [
+          {
+            "name": "space",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,15}$"
+            }
+          },
+          {
+            "name": "target",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,47}$"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Accepted: the work goes on; read it with `operations.get`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperationAnswer"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "x-bembel-access": {
+          "permission": "export.admin",
+          "space": "path"
+        },
+        "x-bembel-agents": false,
+        "x-bembel-auth": [
+          "session",
+          "personal",
+          "service",
+          "agent",
+          "jwt"
+        ],
+        "x-bembel-idempotency": "required",
+        "x-bembel-timeout": 30,
+        "x-bembel-clients": [
+          "rest",
+          "cli",
+          "ui"
+        ]
+      }
+    },
+    "/spaces/{space}/exports/{target}/builds": {
+      "get": {
+        "operationId": "exports.builds",
+        "tags": [
+          "exports"
+        ],
+        "summary": "List the builds of an export target with their deploy reports.",
+        "parameters": [
+          {
+            "name": "space",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,15}$"
+            }
+          },
+          {
+            "name": "target",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,47}$"
+            }
+          },
+          {
+            "name": "page_size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "uint32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "page_token",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page16"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "x-bembel-access": {
+          "permission": "space.read",
+          "space": "path"
+        },
+        "x-bembel-agents": true,
+        "x-bembel-auth": [
+          "session",
+          "personal",
+          "service",
+          "agent",
+          "jwt"
+        ],
+        "x-bembel-idempotency": "none",
+        "x-bembel-timeout": 30,
+        "x-bembel-clients": [
+          "rest",
+          "cli",
+          "ui"
+        ]
+      }
+    },
+    "/spaces/{space}/exports/{target}/bundle": {
+      "get": {
+        "operationId": "exports.bundle",
+        "tags": [
+          "exports"
+        ],
+        "summary": "Get the signed bundle of an export target.",
+        "description": "A tar with `manifest.json`, `manifest.json.sig` and `bundle.tar`. `If-None-Match` with the `ETag` of the installed build gives `304`. The puller sends its generation and its served serials.",
+        "parameters": [
+          {
+            "name": "space",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,15}$"
+            }
+          },
+          {
+            "name": "target",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,47}$"
+            }
+          },
+          {
+            "name": "generation",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64",
+              "description": "The generation of the installed bundle."
+            },
+            "description": "The generation of the installed bundle."
+          },
+          {
+            "name": "serials",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "BIND: the served serials, `<view>/<zone>:<serial>` separated by\ncommas."
+            },
+            "description": "BIND: the served serials, `<view>/<zone>:<serial>` separated by\ncommas."
+          },
+          {
+            "name": "If-None-Match",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/x-tar": {
+                "schema": {}
+              }
+            }
+          },
+          "304": {
+            "description": "Not Modified"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "x-bembel-access": {
+          "permission": "export.pull",
+          "space": "path"
+        },
+        "x-bembel-agents": false,
+        "x-bembel-auth": [
+          "service",
+          "session",
+          "personal"
+        ],
+        "x-bembel-idempotency": "none",
+        "x-bembel-timeout": 30,
+        "x-bembel-clients": [
+          "rest",
+          "cli",
+          "ui"
+        ]
+      }
+    },
+    "/spaces/{space}/exports/{target}/reports": {
+      "post": {
+        "operationId": "exports.report",
+        "tags": [
+          "exports"
+        ],
+        "summary": "Report the deployment of a build.",
+        "parameters": [
+          {
+            "name": "space",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,15}$"
+            }
+          },
+          {
+            "name": "target",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,47}$"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReportBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "x-bembel-access": {
+          "permission": "export.pull",
+          "space": "path"
+        },
+        "x-bembel-agents": false,
+        "x-bembel-auth": [
+          "service",
+          "session",
+          "personal"
+        ],
+        "x-bembel-idempotency": "required",
+        "x-bembel-timeout": 30,
+        "x-bembel-clients": [
+          "rest",
+          "cli",
+          "ui"
+        ]
+      }
+    },
+    "/spaces/{space}/exports/{target}/pin": {
+      "put": {
+        "operationId": "exports.pin",
+        "tags": [
+          "exports"
+        ],
+        "summary": "Pin an export target to the content of an older build.",
+        "description": "The pin builds a new bundle with the content of the build and higher serials. A pinned target makes no other build.",
+        "parameters": [
+          {
+            "name": "space",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,15}$"
+            }
+          },
+          {
+            "name": "target",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,47}$"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PinBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Target"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "x-bembel-access": {
+          "permission": "export.admin",
+          "space": "path"
+        },
+        "x-bembel-agents": false,
+        "x-bembel-auth": [
+          "session",
+          "personal",
+          "service",
+          "agent",
+          "jwt"
+        ],
+        "x-bembel-idempotency": "required",
+        "x-bembel-timeout": 30,
+        "x-bembel-clients": [
+          "rest",
+          "cli",
+          "ui"
+        ]
+      },
+      "delete": {
+        "operationId": "exports.unpin",
+        "tags": [
+          "exports"
+        ],
+        "summary": "Remove the pin of an export target.",
+        "parameters": [
+          {
+            "name": "space",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,15}$"
+            }
+          },
+          {
+            "name": "target",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,47}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Target"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "x-bembel-access": {
+          "permission": "export.admin",
+          "space": "path"
+        },
+        "x-bembel-agents": false,
+        "x-bembel-auth": [
+          "session",
+          "personal",
+          "service",
+          "agent",
+          "jwt"
+        ],
+        "x-bembel-idempotency": "none",
+        "x-bembel-timeout": 30,
+        "x-bembel-clients": [
+          "rest",
+          "cli",
+          "ui"
+        ]
+      }
+    },
+    "/spaces/{space}/imports": {
+      "post": {
+        "operationId": "imports.create",
+        "tags": [
+          "imports"
+        ],
+        "summary": "Import a command file into a new branch.",
+        "description": "The part `file` holds the command file. The answer is a long-running operation; its result names the branch.",
+        "parameters": [
+          {
+            "name": "space",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,15}$"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "contentMediaType": "application/octet-stream"
+                  }
+                },
+                "required": [
+                  "file"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Accepted: the work goes on; read it with `operations.get`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperationAnswer"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "x-bembel-access": {
+          "permission": "branch.write",
+          "space": "path"
+        },
+        "x-bembel-agents": true,
+        "x-bembel-auth": [
+          "session",
+          "personal",
+          "service",
+          "agent",
+          "jwt"
+        ],
+        "x-bembel-idempotency": "required",
+        "x-bembel-timeout": 120,
+        "x-bembel-clients": [
+          "rest",
+          "cli",
+          "ui"
+        ]
+      }
+    },
     "/operations/{op}": {
       "get": {
         "operationId": "operations.get",
@@ -6719,7 +7561,7 @@ expression: document
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Page15"
+                  "$ref": "#/components/schemas/Page17"
                 }
               }
             }
@@ -6763,7 +7605,7 @@ expression: document
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Page16"
+                  "$ref": "#/components/schemas/Page18"
                 }
               }
             }
@@ -7567,6 +8409,179 @@ expression: document
           }
         },
         "description": "The query of `branches.list`."
+      },
+      "Build": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^build_[0-9A-HJKMNP-TV-Z]{26}$"
+          },
+          "target": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{0,47}$"
+          },
+          "generation": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "snapshot": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "Space name to `seq`."
+          },
+          "state": {
+            "$ref": "#/components/schemas/BuildState"
+          },
+          "manifest": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Manifest"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "report": {
+            "$ref": "#/components/schemas/BuildReport"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "deployments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Deployment"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "target",
+          "generation",
+          "snapshot",
+          "state",
+          "report",
+          "created_at",
+          "deployments"
+        ],
+        "description": "A build in an answer."
+      },
+      "BuildError": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "A stable code, for example `export.too-many-deletes`."
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ],
+        "description": "A fault that stops a build."
+      },
+      "BuildReport": {
+        "type": "object",
+        "properties": {
+          "held_back": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HeldBack"
+            }
+          },
+          "failed": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FailedPart"
+            }
+          },
+          "errors": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BuildError"
+            }
+          },
+          "files": {
+            "$ref": "#/components/schemas/FileCounts",
+            "default": {
+              "added": 0,
+              "changed": 0,
+              "deleted": 0
+            }
+          },
+          "pinned_from": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^build_[0-9A-HJKMNP-TV-Z]{26}$",
+            "description": "The build whose content a pin copies."
+          }
+        },
+        "required": [
+          "files"
+        ],
+        "description": "The report of a build."
+      },
+      "BuildState": {
+        "type": "string",
+        "enum": [
+          "built",
+          "failed"
+        ],
+        "description": "The state of a build."
+      },
+      "BuildsQuery": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "page_size": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "uint32",
+            "minimum": 0
+          },
+          "page_token": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "description": "The query of `exports.builds`."
+      },
+      "BundleQuery": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "generation": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The generation of the installed bundle."
+          },
+          "serials": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "BIND: the served serials, `<view>/<zone>:<serial>` separated by\ncommas."
+          }
+        },
+        "description": "The query of `exports.bundle`: what the puller serves now."
       },
       "ChangeKind": {
         "type": "string",
@@ -9332,6 +10347,69 @@ expression: document
         ],
         "description": "The answer of `declarations.check`."
       },
+      "DeployDetail": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "serials": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "description": "BIND: the served serial of each zone, by `<view>/<zone>`."
+          },
+          "step": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The step that failed: `verify`, `check`, `install` or `apply`."
+          },
+          "message": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "description": "What a puller reports beside the result."
+      },
+      "DeployResult": {
+        "type": "string",
+        "enum": [
+          "ok",
+          "failed"
+        ],
+        "description": "The result of a deployment."
+      },
+      "Deployment": {
+        "type": "object",
+        "properties": {
+          "puller": {
+            "type": "string",
+            "pattern": "^(person|team|service|agent|system):[0-9A-HJKMNP-TV-Z]{26}$"
+          },
+          "result": {
+            "$ref": "#/components/schemas/DeployResult"
+          },
+          "detail": {
+            "$ref": "#/components/schemas/DeployDetail"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "puller",
+          "result",
+          "detail",
+          "at"
+        ],
+        "description": "One deployment report of a build."
+      },
       "DiffItem": {
         "anyOf": [
           {
@@ -9695,6 +10773,28 @@ expression: document
           "body"
         ],
         "description": "The body of `branches.evidence-add`."
+      },
+      "FailedPart": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "`<view>/<zone>` or `subnet <id>`."
+          },
+          "reason": {
+            "type": "string"
+          },
+          "kept": {
+            "type": "boolean",
+            "description": "True when the bundle holds the last good content of the part."
+          }
+        },
+        "required": [
+          "name",
+          "reason",
+          "kept"
+        ],
+        "description": "A zone or a subnet that failed its check. It keeps its last good\ncontent."
       },
       "FieldDef": {
         "type": "object",
@@ -10104,6 +11204,32 @@ expression: document
         ],
         "description": "The type of a field. `ip`, `cidr` and `mac` come from the Network\npack; `units` comes from the Physical pack."
       },
+      "FileCounts": {
+        "type": "object",
+        "properties": {
+          "added": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0
+          },
+          "changed": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0
+          },
+          "deleted": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "added",
+          "changed",
+          "deleted"
+        ],
+        "description": "The counts of file changes against the build before."
+      },
       "Finding": {
         "type": "object",
         "properties": {
@@ -10447,6 +11573,14 @@ expression: document
         ],
         "description": "The result of one gate."
       },
+      "GitFormat": {
+        "type": "string",
+        "enum": [
+          "yaml",
+          "json"
+        ],
+        "description": "The file format of a git target."
+      },
       "Grant": {
         "type": "object",
         "properties": {
@@ -10593,6 +11727,23 @@ expression: document
           }
         },
         "description": "The query of `grants.list`."
+      },
+      "HeldBack": {
+        "type": "object",
+        "properties": {
+          "thing": {
+            "type": "string",
+            "description": "The full thing id."
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "thing",
+          "reason"
+        ],
+        "description": "A record that the build leaves out."
       },
       "HistoryQuery": {
         "type": "object",
@@ -11029,6 +12180,102 @@ expression: document
           "key"
         ],
         "description": "The query of `things.lookup`."
+      },
+      "Manifest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "format": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0,
+            "description": "The format version of the bundle."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/TargetKind"
+          },
+          "target": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{0,47}$"
+          },
+          "instance": {
+            "type": "string"
+          },
+          "space": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{0,15}$"
+          },
+          "build": {
+            "type": "string",
+            "pattern": "^build_[0-9A-HJKMNP-TV-Z]{26}$"
+          },
+          "generation": {
+            "type": "integer",
+            "format": "int64",
+            "description": "One more for each build of the target."
+          },
+          "snapshot": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "Space name to `seq`."
+          },
+          "key_id": {
+            "type": "string",
+            "description": "The id of the signing key."
+          },
+          "bundle_sha256": {
+            "type": "string",
+            "description": "SHA-256 of `bundle.tar`, in hex."
+          },
+          "files": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "SHA-256 of each file, in hex, by path."
+          },
+          "serials": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "description": "BIND: the serial of each zone, by `<view>/<zone>`."
+          },
+          "root": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`git`: the directory that the target owns."
+          },
+          "change_sets": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^cs_[0-9A-HJKMNP-TV-Z]{26}$"
+            },
+            "description": "`git`: the change sets that joined since the build before."
+          }
+        },
+        "required": [
+          "format",
+          "kind",
+          "target",
+          "instance",
+          "space",
+          "build",
+          "generation",
+          "snapshot",
+          "key_id",
+          "bundle_sha256",
+          "files"
+        ],
+        "description": "The manifest of a bundle: `manifest.json`. The bundle signature signs\nits exact bytes."
       },
       "Me": {
         "type": "object",
@@ -11489,6 +12736,36 @@ expression: document
         ],
         "description": "One observed value of a field, from one source."
       },
+      "OperationAnswer": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^op_[0-9A-HJKMNP-TV-Z]{26}$"
+          },
+          "state": {
+            "$ref": "#/components/schemas/OperationState"
+          },
+          "progress": true,
+          "result": true,
+          "problem": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Problem"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "state",
+          "progress"
+        ],
+        "description": "A long-running operation: the answer `202` of `exports.build` and\n`imports.create`. `operations.get` gives the same form."
+      },
       "OperationPath": {
         "type": "object",
         "properties": {
@@ -11512,6 +12789,16 @@ expression: document
         ],
         "description": "The state of a long-running operation."
       },
+      "OperationState2": {
+        "type": "string",
+        "enum": [
+          "pending",
+          "running",
+          "done",
+          "failed"
+        ],
+        "description": "The state of a long-running operation."
+      },
       "OperationStatus": {
         "type": "object",
         "properties": {
@@ -11520,7 +12807,7 @@ expression: document
             "pattern": "^op_[0-9A-HJKMNP-TV-Z]{26}$"
           },
           "state": {
-            "$ref": "#/components/schemas/OperationState"
+            "$ref": "#/components/schemas/OperationState2"
           },
           "progress": {
             "description": "Free progress data of the operation, for example `{\"done\": 3, \"total\": 9}`."
@@ -11741,7 +13028,7 @@ expression: document
           "items": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/AuditRow"
+              "$ref": "#/components/schemas/Target"
             }
           },
           "next_page_token": {
@@ -11767,6 +13054,68 @@ expression: document
         "description": "One page of a list. Only `next_page_token: null` ends the list."
       },
       "Page16": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Build"
+            }
+          },
+          "next_page_token": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "count": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "uint64",
+            "minimum": 0,
+            "description": "The total, when the call asks for `count`."
+          }
+        },
+        "required": [
+          "items",
+          "next_page_token"
+        ],
+        "description": "One page of a list. Only `next_page_token: null` ends the list."
+      },
+      "Page17": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AuditRow"
+            }
+          },
+          "next_page_token": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "count": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "uint64",
+            "minimum": 0,
+            "description": "The total, when the call asks for `count`."
+          }
+        },
+        "required": [
+          "items",
+          "next_page_token"
+        ],
+        "description": "One page of a list. Only `next_page_token: null` ends the list."
+      },
+      "Page18": {
         "type": "object",
         "properties": {
           "items": {
@@ -12209,6 +13558,42 @@ expression: document
           }
         },
         "description": "The query of `me.permissions`."
+      },
+      "Pin": {
+        "type": "object",
+        "properties": {
+          "build": {
+            "type": "string",
+            "pattern": "^build_[0-9A-HJKMNP-TV-Z]{26}$",
+            "description": "The build whose content the target serves."
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "build",
+          "reason"
+        ],
+        "description": "The pin of a target to an older build."
+      },
+      "PinBody": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "build": {
+            "type": "string",
+            "pattern": "^build_[0-9A-HJKMNP-TV-Z]{26}$"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "build",
+          "reason"
+        ],
+        "description": "The body of `exports.pin`."
       },
       "PoolDecl": {
         "type": "object",
@@ -13152,6 +14537,28 @@ expression: document
         ],
         "description": "One refused item of `observations.post`."
       },
+      "ReportBody": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "build": {
+            "type": "string",
+            "pattern": "^build_[0-9A-HJKMNP-TV-Z]{26}$"
+          },
+          "result": {
+            "$ref": "#/components/schemas/DeployResult"
+          },
+          "detail": {
+            "$ref": "#/components/schemas/DeployDetail",
+            "default": {}
+          }
+        },
+        "required": [
+          "build",
+          "result"
+        ],
+        "description": "The body of `exports.report`."
+      },
       "Request": {
         "type": "object",
         "properties": {
@@ -14007,6 +15414,187 @@ expression: document
         ],
         "description": "Which side a conflict resolution takes."
       },
+      "Target": {
+        "type": "object",
+        "properties": {
+          "space": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{0,15}$"
+          },
+          "name": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{0,47}$"
+          },
+          "declaration": {
+            "$ref": "#/components/schemas/TargetDeclaration"
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The revision of the declaration: the `ETag`."
+          },
+          "generation": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The highest generation that a build made or a puller reported."
+          },
+          "current_build": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^build_[0-9A-HJKMNP-TV-Z]{26}$",
+            "description": "The build that `exports.bundle` gives."
+          },
+          "pin": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Pin"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "last_pull_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "space",
+          "name",
+          "declaration",
+          "revision",
+          "generation"
+        ],
+        "description": "An export target in an answer."
+      },
+      "TargetDeclaration": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "export": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^[a-z][a-z0-9-]{0,47}$",
+            "description": "The target name. When given, it equals the name in the path."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/TargetKind"
+          },
+          "trigger": {
+            "$ref": "#/components/schemas/Trigger",
+            "description": "`join`: a join in a space that the target reads starts a build.\n`manual`: only `exports.build` starts one."
+          },
+          "gate": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^([a-z][a-z0-9-]{0,15}:)?[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}(@[1-9][0-9]*)?$",
+            "description": "The export gate: a profile. A record that fails it stays out of the\nbundle; the build report lists it."
+          },
+          "reads": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,15}$"
+            },
+            "description": "More spaces that the target reads. A join in one of them starts a\nbuild, and the snapshot holds their `seq`."
+          },
+          "query": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`git`: a pinned team query, `name@revision`."
+          },
+          "format": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GitFormat"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`git`: the file format. Default `yaml`."
+          },
+          "root": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`git`: the directory that the target owns, for example `facts/hosts/`."
+          },
+          "path": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`git`: the path of a file below `root`, with field names in braces,\nfor example `{host.fqdn}.yaml`."
+          },
+          "max_deletes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "uint32",
+            "minimum": 0,
+            "description": "`git`: the most files that one build deletes. Default 5."
+          },
+          "credential": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The name of a credential of the configuration."
+          },
+          "settings": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "Settings that the export source and the renderer read, for example\n`base_dir` of a BIND target."
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "description": "The declaration of an export target: the body of `exports.put`."
+      },
+      "TargetKind": {
+        "type": "string",
+        "enum": [
+          "bind",
+          "kea-dhcp4",
+          "kea-dhcp6",
+          "git"
+        ],
+        "description": "The kind of an export target."
+      },
+      "TargetPath": {
+        "type": "object",
+        "properties": {
+          "space": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{0,15}$"
+          },
+          "target": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{0,47}$"
+          }
+        },
+        "required": [
+          "space",
+          "target"
+        ],
+        "description": "The path of an operation of one export target."
+      },
       "Task": {
         "type": "object",
         "properties": {
@@ -14550,6 +16138,14 @@ expression: document
           }
         },
         "description": "The query of `tokens.list`."
+      },
+      "Trigger": {
+        "type": "string",
+        "enum": [
+          "join",
+          "manual"
+        ],
+        "description": "What starts a build."
       },
       "UniqueScope": {
         "type": "string",
