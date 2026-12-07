@@ -973,7 +973,7 @@ impl<'a, 'e> Walker<'a, 'e> {
                             "duration",
                         ],
                     ),
-                    "int" => (Ty::Int, &["int", "uint", "double", "string"]),
+                    "int" => (Ty::Int, &["int", "uint", "double", "string", "timestamp"]),
                     "uint" => (Ty::UInt, &["int", "uint", "double", "string"]),
                     "double" => (Ty::Double, &["int", "uint", "double", "string"]),
                     "bytes" => (Ty::Bytes, &["string", "bytes"]),

@@ -475,6 +475,7 @@ fn conversions_take_the_types_of_cel() {
         "string(1) + string(1u) + string(1.5) + string(true) + string(b'x')",
         "string(now) + string(duration('1s'))",
         "int(1u) + int(1.5) + int('1')",
+        "int(now) > 0 && int(timestamp('2026-01-01T00:00:00Z')) == 1767225600",
         "uint(1) + uint(1.5) + uint('1')",
         "double(1) + double(1u) + double('1.5')",
         "bytes('x') + bytes(b'x')",
