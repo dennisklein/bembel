@@ -11,7 +11,8 @@
     "preview": "vite preview",
     "lint": "npm run gen && eslint . && svelte-check --tsconfig ./tsconfig.json --fail-on-warnings",
     "test": "vitest run",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "test:server": "playwright test --config playwright.server.config.ts"
   },
   "devDependencies": {
     "@axe-core/playwright": "4.14.1",
