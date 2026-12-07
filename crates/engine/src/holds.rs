@@ -516,8 +516,10 @@ struct ChangeSetRow {
     stopped_at: Option<Timestamp>,
 }
 
+/// The change set row. The share lock waits for a running
+/// `change-sets.stop`.
 async fn change_set(conn: &mut Conn, id: Uuid) -> Result<ChangeSetRow> {
-    sqlx::query_as("SELECT author, acts_for, stopped_at FROM change_set WHERE id = $1")
+    sqlx::query_as("SELECT author, acts_for, stopped_at FROM change_set WHERE id = $1 FOR SHARE")
         .bind(id)
         .fetch_optional(conn)
         .await

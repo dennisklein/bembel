@@ -8,6 +8,7 @@
 
 use std::any::Any;
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Mutex;
 
 use bembel_core::branch::{Branch, ChangeSet, ChangeSetState, HoldState, Visibility};
 use bembel_core::dto::branches::{ChangeSetAddSpace, ChangeSetCreate, ChangeSetsQuery, Reason};
@@ -84,9 +85,14 @@ pub(crate) fn derive_state(row: &ChangeSetRow, branches: &[BranchFull]) -> Resul
 /// Checks that a branch of the space of `cx` may join the change set.
 /// `pointer` names the member of the body that the problem is about.
 pub(crate) async fn check_joinable(cx: &mut WriteCx<'_>, cs: Uuid, pointer: &str) -> Result<()> {
-    let row = load_change_set(cx.conn, cs)
-        .await?
-        .ok_or_else(|| Problem::validation(pointer, "no such change set"))?;
+    // The share lock waits for a running `change-sets.stop`.
+    let row: Option<ChangeSetRow> =
+        sqlx::query_as(select_change_set!("WHERE c.id = $1 FOR SHARE OF c"))
+            .bind(cs)
+            .fetch_optional(&mut *cx.conn)
+            .await
+            .db()?;
+    let row = row.ok_or_else(|| Problem::validation(pointer, "no such change set"))?;
     let branches = branches_of_change_set(cx.conn, cs).await?;
     match derive_state(&row, &branches)? {
         ChangeSetState::Open | ChangeSetState::Joining => {}
@@ -109,8 +115,9 @@ pub(crate) async fn check_joinable(cx: &mut WriteCx<'_>, cs: Uuid, pointer: &str
 impl Engine {
     /// Runs `body` once for main of each space, in one transaction. The
     /// transaction takes the sequence locks in the order of the space ids.
-    /// `first` runs before the locks. `last` runs after the bodies and
-    /// gives the value; the commit hook of the task gets it.
+    /// `first` runs after the locks: all writers take the sequence lock of
+    /// a space before the row of a change set. `last` runs after the bodies
+    /// and gives the value; the commit hook of the task gets it.
     async fn write_spaces<'env, R: Any + Send + Sync>(
         &self,
         actor: &Actor,
@@ -146,7 +153,6 @@ impl Engine {
              ),
         last: &mut (impl for<'c> FnMut(&'c mut Conn) -> ConnFuture<'env, 'c, Result<R>> + Send),
     ) -> std::result::Result<Outcome<R>, TxError> {
-        first(conn).await?;
         let mut rows = Vec::with_capacity(spaces.len());
         for space in spaces {
             rows.push(self.space(conn, space).await?);
@@ -158,6 +164,7 @@ impl Engine {
             let wait = self.config.limits.lock_wait;
             locks.insert(i, SeqLock::acquire(conn, rows[i].id, wait).await?);
         }
+        first(conn).await?;
         let mut heads = Vec::new();
         for (i, space_row) in rows.iter().enumerate() {
             let main = state::main_branch(conn, space_row.id).await?;
@@ -580,7 +587,7 @@ impl Engine {
         input: Reason,
     ) -> Result<ChangeSet> {
         let id = cs.uuid();
-        let (row, spaces) = {
+        let (row, mut spaces) = {
             let mut conn = self.pool.acquire().await.db()?;
             let row = load_change_set(&mut conn, id)
                 .await?
@@ -590,15 +597,7 @@ impl Engine {
                     .require(&mut conn, actor, None, Permission::LandscapeAdmin)
                     .await?;
             }
-            let mut spaces: Vec<SpaceName> = Vec::new();
-            for branch in branches_of_change_set(&mut conn, id).await? {
-                spaces.push(branch.space_name.parse().map_err(Problem::internal)?);
-            }
-            for hold in holds_of_change_set(&mut conn, id).await? {
-                spaces.push(hold.space);
-            }
-            spaces.sort();
-            spaces.dedup();
+            let spaces = spaces_of_change_set(&mut conn, id).await?;
             (row, spaces)
         };
         if row.stopped_at.is_some() {
@@ -607,22 +606,58 @@ impl Engine {
         }
         let at = self.clock.now();
         let reason = input.reason.clone();
+        // A branch or a hold in another space can come before the lock of
+        // the change set row. Then the stop starts again with that space.
+        loop {
+            let more: Mutex<Vec<SpaceName>> = Mutex::new(Vec::new());
+            let result = self.stop_once(actor, id, at, &reason, &spaces, &more).await;
+            let more = more
+                .into_inner()
+                .map_err(|_| Problem::internal("a poisoned lock"))?;
+            if more.is_empty() {
+                return result;
+            }
+            spaces.extend(more);
+            spaces.sort();
+            spaces.dedup();
+        }
+    }
+
+    /// One attempt of `change-sets.stop` with the locks of `spaces`. Puts
+    /// the spaces of the set outside `spaces` into `more` and rolls back.
+    /// The answer comes from the transaction of the stop.
+    async fn stop_once(
+        &self,
+        actor: &Actor,
+        id: Uuid,
+        at: Timestamp,
+        reason: &Option<String>,
+        spaces: &[SpaceName],
+        more: &Mutex<Vec<SpaceName>>,
+    ) -> Result<ChangeSet> {
         self.write_spaces(
             actor,
-            &spaces,
+            spaces,
             |conn| {
                 Box::pin(async {
                     let stopped = sqlx::query(
-                    "UPDATE change_set SET stopped_at = $2 WHERE id = $1 AND stopped_at IS NULL",
-                )
-                .bind(id)
-                .bind(at)
-                .execute(conn)
-                .await
-                .db()?;
+                        "UPDATE change_set SET stopped_at = $2 WHERE id = $1 AND stopped_at IS NULL",
+                    )
+                    .bind(id)
+                    .bind(at)
+                    .execute(&mut *conn)
+                    .await
+                    .db()?;
                     if stopped.rows_affected() == 0 {
                         return Err(Problem::new(bembel_core::Code::BranchNotOpen)
                             .detail("the change set is stopped"));
+                    }
+                    let found = spaces_of_change_set(conn, id).await?;
+                    let missing: Vec<SpaceName> =
+                        found.into_iter().filter(|s| !spaces.contains(s)).collect();
+                    if !missing.is_empty() {
+                        *more.lock().map_err(|_| Problem::internal("a poisoned lock"))? = missing;
+                        return Err(Problem::internal("the change set has more spaces"));
                     }
                     Ok(())
                 })
@@ -655,6 +690,20 @@ impl Engine {
         )
         .await
     }
+}
+
+/// The spaces of the branches and the holds of a change set, sorted.
+async fn spaces_of_change_set(conn: &mut Conn, id: Uuid) -> Result<Vec<SpaceName>> {
+    let mut spaces: Vec<SpaceName> = Vec::new();
+    for branch in branches_of_change_set(conn, id).await? {
+        spaces.push(branch.space_name.parse().map_err(Problem::internal)?);
+    }
+    for hold in holds_of_change_set(conn, id).await? {
+        spaces.push(hold.space);
+    }
+    spaces.sort();
+    spaces.dedup();
+    Ok(spaces)
 }
 
 /// The name of a space by id.
