@@ -160,6 +160,8 @@ pub struct Lab {
     pub servers: Vec<AppState>,
     /// A pool for checks and seeds.
     pub pool: PgPool,
+    /// The actor of the seeds.
+    seeder: Actor,
 }
 
 /// Runs a scenario on a runtime with 4 threads, so that the two servers
@@ -238,7 +240,11 @@ impl Lab {
                 ready: Arc::new(Readiness::default()),
             });
         }
-        let ada = &actors["ada"];
+        let lab = Self {
+            servers,
+            pool: check,
+            seeder: actors["ada"].clone(),
+        };
         for name in SPACES {
             let team = db::team(&mut conn, &format!("team-{name}")).await;
             let space = db::space(&mut conn, name, &team, &[]).await;
@@ -250,29 +256,45 @@ impl Lab {
                 .execute(&mut *conn)
                 .await
                 .unwrap();
-            let space: SpaceName = name.parse().unwrap();
-            servers[0]
-                .engine
-                .write(ada, &space, &BranchSel::Main, false, |cx| {
-                    Box::pin(async {
-                        for yaml in [ITEM, RACK, DEVICE] {
-                            let word = fixtures::declaration(yaml).name().clone();
-                            let seq = cx
-                                .emit(EventType::WordChanged, None, Some(&word), json!({}))
-                                .await?;
-                            word_commands::put_word(cx, fixtures::word(yaml, seq)).await?;
-                        }
-                        Ok(())
-                    })
-                })
-                .await
-                .unwrap();
+            lab.put_words(name, &[ITEM, RACK, DEVICE]).await;
         }
         drop(conn);
-        Self {
-            servers,
-            pool: check,
-        }
+        lab
+    }
+
+    /// Puts words on main of a space.
+    pub async fn put_words(&self, space: &str, yamls: &[&str]) {
+        let space: SpaceName = space.parse().unwrap();
+        self.servers[0]
+            .engine
+            .write(&self.seeder, &space, &BranchSel::Main, false, |cx| {
+                Box::pin(async {
+                    for yaml in yamls {
+                        let word = fixtures::declaration(yaml).name().clone();
+                        let seq = cx
+                            .emit(EventType::WordChanged, None, Some(&word), json!({}))
+                            .await?;
+                        word_commands::put_word(cx, fixtures::word(yaml, seq)).await?;
+                    }
+                    Ok(())
+                })
+            })
+            .await
+            .unwrap();
+    }
+
+    /// Lets the service `importer` write records of more kinds on main of
+    /// a space.
+    pub async fn allow_main(&self, space: &str, kinds: &[&str]) {
+        sqlx::query(
+            "UPDATE space SET settings = jsonb_set(settings, '{direct_main,0,kinds}', \
+             (settings #> '{direct_main,0,kinds}') || $2) WHERE name = $1",
+        )
+        .bind(space)
+        .bind(json!(kinds))
+        .execute(&self.pool)
+        .await
+        .unwrap();
     }
 
     /// Sends one call to a server as `who`. A body gets a new
@@ -430,6 +452,15 @@ impl Lab {
         .await
         .unwrap()
         .unwrap_or(Value::Null)
+    }
+
+    /// The state of a thing in the registry.
+    pub async fn thing_state(&self, thing: &str) -> String {
+        sqlx::query_scalar("SELECT state FROM thing WHERE id_text = $1")
+            .bind(thing)
+            .fetch_one(&self.pool)
+            .await
+            .unwrap()
     }
 
     /// Checks the event log of a space: `seq` runs from 1 without a gap to

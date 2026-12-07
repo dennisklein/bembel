@@ -396,7 +396,22 @@ fn ref_unknown(pointer: &str, detail: String) -> Problem {
 /// branch or another branch of its change set proposes. A home record that
 /// the branch removed hides its thing.
 async fn visible_thing(cx: &mut WriteCx<'_>, id: &ThingId) -> Result<Option<ThingRow>> {
-    let Some(row) = state::thing(cx.conn, id.uuid()).await.db()? else {
+    let row = if cx.on_main() {
+        // The share lock holds until the commit. A join of another space
+        // that ends the thing waits for this command, or this command
+        // waits for the join and sees the end.
+        sqlx::query_as(
+            "SELECT ulid, id_text, home_space, kind, state, branch, merged_into FROM thing \
+             WHERE ulid = $1 FOR SHARE",
+        )
+        .bind(id.uuid())
+        .fetch_optional(&mut *cx.conn)
+        .await
+        .db()?
+    } else {
+        state::thing(cx.conn, id.uuid()).await.db()?
+    };
+    let Some(row) = row else {
         return Ok(None);
     };
     if row.id_text != id.to_string() {

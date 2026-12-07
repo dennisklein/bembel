@@ -9,6 +9,7 @@ mod events;
 mod joins;
 mod keys;
 mod pools;
+mod refs;
 mod retries;
 mod support;
 

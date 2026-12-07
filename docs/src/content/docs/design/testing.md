@@ -52,6 +52,8 @@ The tests in `crates/server/tests/concurrency/` run real parallel transactions. 
 |---|---|
 | Two joins of one record, same field and other fields | One join writes. The other gets `409 join.stale`; its next forecast shows the conflict or joins without a lost update. |
 | A join and a write on main after the forecast | The join writes after the write only with a new forecast. It never writes on an old read set. |
+| A join or a command on main that adds a reference or a facet, beside a join of another space that retires the thing | The write that adds commits before the retire. Or it sees the retire and gives `409 join.stale` or `422 ref.unknown`. |
+| Two joins that refer to the thing that the other join retires | One join writes. The other runs again after the deadlock and gives `409 join.stale`, or `409 space.busy`. |
 | Holds and allocations on overlapping spans | One wins. The others get `409 pool.exhausted` or `409 pool.overlap`. |
 | One idempotency key from several callers | One effect. Each caller gets the same answer. |
 | A change set stop beside a join, a new branch, a hold and a second stop | Nothing of the set stays open. Both stops give the stopped set. |

@@ -65,7 +65,7 @@ A command on main skips the review, so it needs three things:
 2. A direct-main policy in the space settings that names the subject and the kinds, for example an adapter of a foreign space.
 3. No new finding at level `stop`. Else the batch fails with `422 rule.stop`.
 
-Observations and holds do not use commands on main. They have their own operations.
+A command on main reads the thing of each reference and facet with a share lock, as the [join](#join-transaction) does. Observations and holds do not use commands on main. They have their own operations.
 
 ## Branches
 
@@ -238,6 +238,7 @@ The retire of a word removes its values from each main record, also from the rec
 
 - A request hash other than the approved hash gives `422 validation.failed` with the member `approved_hash`. The approval stays.
 - With the two phases, a branch can move or swap keys, unique values, spans and edge ends between records. A span on main gets the size of the span of the holder on the branch.
+- The data step reads the registry rows of the referenced things and of the things of facets with a share lock. A join of another space that ends such a thing (retire, discard, merge) waits for this join. Or this join waits for that join and sees the end: the hash changes, and the join gives `409 join.stale`.
 
 The transaction runs with `SET LOCAL statement_timeout` set to `join.timeout`. After the commit, the workers start what follows from the outbox: export builds; later webhooks and adapter actions.
 
@@ -249,7 +250,8 @@ The transaction runs with `SET LOCAL statement_timeout` set to `join.timeout`. A
 - Commands, forecasts and joins wait at most 5 s for the sequence lock, then get `409 space.busy` with `Retry-After`.
 - A transaction that meets a serialisation failure or a deadlock runs again. It runs at most 3 times in all. Then the caller gets `409 space.busy` with `Retry-After`.
 - The snapshot of a forecast starts before its wait for the lock. So the wait ends in a serialisation failure when the holder commits. The forecast then starts again with a new snapshot while its 5 s last; these runs do not count.
-- Joins of different spaces run in parallel. There is no lock across spaces. Only order gates (Later) order them.
+- Joins of different spaces run in parallel. They take no sequence lock of the other space. Only the share locks on referenced things and order gates (Later) order them.
+- Two joins that refer to things that the other join ends can deadlock. One of them runs again, sees the end and gives `409 join.stale`.
 
 ## Limits
 

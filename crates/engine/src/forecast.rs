@@ -329,8 +329,13 @@ async fn load_lookups(cx: &mut WriteCx<'_>, wanted: &merge::Wanted) -> Result<Lo
     }
     if !wanted.things.is_empty() {
         let ids: Vec<Uuid> = wanted.things.iter().map(|u| to_uuid(*u)).collect();
+        // The share lock holds until the end of the transaction. A join of
+        // another space that ends one of these things (retire, discard,
+        // merge) waits for this join, or this join waits for it and sees
+        // the end. The order by id keeps the order of the locks fixed.
         let rows: Vec<(Uuid, String, String, String, Option<Uuid>)> = sqlx::query_as(
-            "SELECT ulid, id_text, kind, state, branch FROM thing WHERE ulid = ANY($1)",
+            "SELECT ulid, id_text, kind, state, branch FROM thing WHERE ulid = ANY($1) \
+             ORDER BY ulid FOR SHARE",
         )
         .bind(&ids)
         .fetch_all(&mut *cx.conn)
