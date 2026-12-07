@@ -116,8 +116,7 @@ expression: "report(&[&out.cfg, &out.net], &out.problems)"
       "key": "ona:blocks:1",
       "set": {
         "network/prefix.cidr": "192.0.2.0/23",
-        "network/prefix.role": "container",
-        "network/prefix.team": "network"
+        "network/prefix.role": "container"
       },
       "refs": {
         "network/prefix.vrf": "ona:vrf:global"
@@ -130,7 +129,6 @@ expression: "report(&[&out.cfg, &out.net], &out.problems)"
       "set": {
         "network/prefix.cidr": "192.0.2.0/24",
         "network/prefix.role": "subnet",
-        "network/prefix.team": "network",
         "ona/attributes.name": "servers-a"
       },
       "refs": {
@@ -145,7 +143,6 @@ expression: "report(&[&out.cfg, &out.net], &out.problems)"
       "set": {
         "network/prefix.cidr": "198.51.100.0/24",
         "network/prefix.role": "subnet",
-        "network/prefix.team": "network",
         "ona/attributes.name": "mgmt"
       },
       "refs": {
@@ -159,7 +156,6 @@ expression: "report(&[&out.cfg, &out.net], &out.problems)"
       "set": {
         "network/prefix.cidr": "2001:db8:4200::/64",
         "network/prefix.role": "subnet",
-        "network/prefix.team": "network",
         "ona/attributes.name": "servers-a-v6"
       },
       "refs": {

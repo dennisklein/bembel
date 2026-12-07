@@ -7,5 +7,5 @@ blocks:
 zones: [lab.example.org]
 owner:
   team: network
-  fields: [config/host.team, network/prefix.team]
+  fields: [config/host.team]
 attributes: ona/attributes
