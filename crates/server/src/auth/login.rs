@@ -85,10 +85,20 @@ impl IntoResponse for Failed {
 
 pub type Answer = Result<Response, Failed>;
 
-/// A path inside the UI: it starts with one `/`. Others become `/`.
+/// A path inside the UI: it starts with one `/` and holds no `\`, no
+/// control character and no white space. Browsers drop tabs and line
+/// breaks from a URL, so `/<TAB>/host` would go to `//host`. Others become
+/// `/`.
 pub fn safe_return(path: Option<&str>) -> String {
     match path {
-        Some(p) if p.starts_with('/') && !p.starts_with("//") && !p.contains('\\') => p.to_owned(),
+        Some(p)
+            if p.starts_with('/')
+                && !p.starts_with("//")
+                && !p.contains('\\')
+                && !p.chars().any(|c| c.is_control() || c.is_whitespace()) =>
+        {
+            p.to_owned()
+        }
         _ => "/".to_owned(),
     }
 }
@@ -566,5 +576,20 @@ mod tests {
         assert_eq!(safe_return(Some("https://evil.example.org")), "/");
         assert_eq!(safe_return(Some("/\\evil")), "/");
         assert_eq!(safe_return(None), "/");
+        // Browsers drop these from a URL: the path would name another host.
+        for bad in [
+            "/\t/evil.example.org",
+            "/\n/evil.example.org",
+            "/\r/evil.example.org",
+            "/ /evil.example.org",
+            "/\u{0}/evil.example.org",
+            "/\u{3000}/evil.example.org",
+        ] {
+            assert_eq!(safe_return(Some(bad)), "/", "{bad:?}");
+        }
+        assert_eq!(
+            safe_return(Some("/spaces/net/records?q=a%20b")),
+            "/spaces/net/records?q=a%20b"
+        );
     }
 }
