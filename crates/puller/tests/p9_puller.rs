@@ -1,5 +1,5 @@
 //! The puller against a fake server: verify, check, install, report,
-//! keep, rollback and the Kea control socket.
+//! keep, rollback, the lock and the Kea control socket.
 
 use std::collections::BTreeMap;
 use std::net::SocketAddr;
@@ -611,4 +611,62 @@ async fn a_kea_main_file_without_the_include_fails_the_check() {
         puller.pull_once().await.unwrap(),
         Outcome::Installed(build_id(1))
     );
+}
+
+#[tokio::test]
+async fn a_rollback_during_a_pull_waits_for_the_pull() {
+    let (addr, fake) = server().await;
+    let dir = tempfile::tempdir().unwrap();
+    let base = config(addr, dir.path());
+    let puller = Puller::new(base.clone()).unwrap();
+    for n in 1..=2u32 {
+        serve(&fake, n, i64::from(n), &format!("good {n}"));
+        puller.pull_once().await.unwrap();
+    }
+
+    // The check of build 3 runs until the test opens the gate.
+    let started = dir.path().join("checking");
+    let gate = dir.path().join("go");
+    let mut slow = base.clone();
+    slow.check = Some(vec![Step {
+        run: vec![
+            "sh".into(),
+            "-c".into(),
+            format!(
+                "touch {}; while [ ! -e {} ]; do sleep 0.05; done",
+                started.display(),
+                gate.display()
+            ),
+        ],
+        each: Each::Once,
+    }]);
+    let slow = Puller::new(slow).unwrap();
+    serve(&fake, 3, 3, "good 3");
+    let pull = tokio::spawn(async move { slow.pull_once().await });
+    for _ in 0..200 {
+        if started.exists() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    assert!(started.exists(), "the check of build 3 does not start");
+
+    let mut offline = base.clone();
+    offline.url = "http://127.0.0.1:9".into();
+    let offline = Puller::new(offline).unwrap();
+    let rollback = tokio::spawn(async move { offline.rollback(None).await });
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    assert!(!rollback.is_finished(), "the rollback does not wait");
+
+    std::fs::write(&gate, "").unwrap();
+    assert_eq!(
+        pull.await.unwrap().unwrap(),
+        Outcome::Installed(build_id(3))
+    );
+    // The rollback comes after the pull: from 3 back to 2, and it holds.
+    assert_eq!(rollback.await.unwrap().unwrap(), build_id(2));
+    let state = puller.store.state().unwrap();
+    assert_eq!(state.current.as_deref(), Some(build_id(2).as_str()));
+    assert_eq!(current(&puller), state.current);
+    assert_eq!(state.held.map(|h| h.build), Some(build_id(2)));
 }

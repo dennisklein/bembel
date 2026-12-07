@@ -139,7 +139,7 @@ bembel puller rollback --to build_01JF5B2X9Q8M2Q9W4X6Y1B0C3D
 rolled back to build_01JF5B2X9Q8M2Q9W4X6Y1B0C3D; it stays until a newer build comes
 ```
 
-The rollback holds until a build with a higher generation comes. To serve old content on all servers, pin the target: `bembel exports pin --space net --target dns-primary --build build_01JF… --reason "bad PTR records"`.
+The rollback waits while a pull runs: they never change the release at the same time. The rollback holds until a build with a higher generation comes. To serve old content on all servers, pin the target: `bembel exports pin --space net --target dns-primary --build build_01JF… --reason "bad PTR records"`.
 
 :::tip[Next]
 - [DNS and DHCP exports in the design](/bembel/design/integrations/#dns-and-dhcp-exports)

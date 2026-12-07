@@ -370,8 +370,29 @@ impl Puller {
         activated
     }
 
+    /// Takes the lock of the puller directory. A pull and a rollback hold
+    /// it from the read of the state to its save, so that neither undoes
+    /// the other. The lock goes with the returned file.
+    async fn lock(&self) -> Result<std::fs::File, String> {
+        let file = self.store.open_lock()?;
+        match file.try_lock() {
+            Ok(()) => return Ok(file),
+            Err(std::fs::TryLockError::WouldBlock) => {}
+            Err(std::fs::TryLockError::Error(e)) => {
+                return Err(format!("{}: {e}", self.store.lock_path().display()));
+            }
+        }
+        tracing::info!("another pull or rollback runs; the puller waits for it");
+        let path = self.store.lock_path();
+        tokio::task::spawn_blocking(move || file.lock().map(|()| file))
+            .await
+            .map_err(|e| e.to_string())?
+            .map_err(|e| format!("{}: {e}", path.display()))
+    }
+
     /// One pull: fetch, verify, check, install, apply, report.
     pub async fn pull_once(&self) -> Result<Outcome, String> {
+        let _lock = self.lock().await?;
         let mut state = self.store.state()?;
         if state.current.is_none() {
             state.current = self.store.current();
@@ -446,6 +467,7 @@ impl Puller {
     /// Installs an older release again without Bembel. It stays until a
     /// build with a higher generation than the newest installed one comes.
     pub async fn rollback(&self, to: Option<&str>) -> Result<String, String> {
+        let _lock = self.lock().await?;
         let mut state = self.store.state()?;
         let current = state.current.clone().or_else(|| self.store.current());
         let target = match to {

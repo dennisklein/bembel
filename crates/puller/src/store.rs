@@ -5,6 +5,7 @@
 //! <dir>/meta/<build>/manifest.json, manifest.json.sig
 //! <dir>/current -> releases/<build>
 //! <dir>/state.json
+//! <dir>/.lock                     one pull or rollback at a time
 //! ```
 
 use std::collections::BTreeMap;
@@ -109,6 +110,22 @@ impl Store {
 
     fn state_path(&self) -> PathBuf {
         self.dir.join("state.json")
+    }
+
+    pub fn lock_path(&self) -> PathBuf {
+        self.dir.join(".lock")
+    }
+
+    /// Opens the lock file. The caller locks it.
+    pub fn open_lock(&self) -> Result<File, String> {
+        fs::create_dir_all(&self.dir).map_err(|e| io(&self.dir, e))?;
+        let path = self.lock_path();
+        fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(&path)
+            .map_err(|e| io(&path, e))
     }
 
     pub fn current_link(&self) -> PathBuf {
