@@ -47,7 +47,7 @@ The command ops are listed in [branch and join](/bembel/design/branch-and-join/#
 
 | Operation | Method and path | Input | Output | Access | Key |
 |---|---|---|---|---|---|
-| `events.list` | `GET /v1/spaces/{space}/events` | `after` (seq), `branch`, `types`, `page_size` | `{items, next_after}`. A cursor in a restore gap gives `410`. | `space.read` | none |
+| `events.list` | `GET /v1/spaces/{space}/events` | `after` (seq), `branch`, `types`, `page_size` | `{items, next_after}`. A cursor in a restore gap gives `410`. The events of a private branch of another author stay out, and the cursor passes them. After the review request, `branches.diff` gives the changes of the branch. | `space.read` | none |
 | `events.stream` (Later) | `GET /v1/spaces/{space}/events/stream` | `Last-Event-ID`, `branch`, `types` | SSE | `space.read` | none |
 | `feed.list` (Later) | `GET /v1/events` | `after` (feed seq), `spaces`, `types`, `page_size` | `{items, next_after}` | `space.read` per space | none |
 | `feed.stream` (Later) | `GET /v1/events/stream` | `Last-Event-ID`, `spaces`, `types` | SSE | `space.read` per space | none |

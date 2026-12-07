@@ -58,6 +58,7 @@ The tests in `crates/server/tests/concurrency/` run real parallel transactions. 
 | One idempotency key from several callers | One effect. Each caller gets the same answer. |
 | A change set stop beside a join, a new branch, a hold and a second stop | Nothing of the set stays open. Both stops give the stopped set. |
 | Writers beside a reader of `events.list` | The reader with the cursor `after` sees each event once, without a gap. |
+| Writes on a private branch beside a reader of `events.list` of another person | The feed hides the events of the branch. After the review request the reader gets `branch.review-requested`, never the passed events, and `branches.diff` gives the changes. After a close the branch stays hidden. |
 | Serialisation failures, deadlocks, a taken sequence lock | The write runs again as [branch and join](/bembel/design/branch-and-join/#idempotency-and-ordering) says, else `409 space.busy` with `Retry-After`. |
 
 - `BEMBEL_CONCURRENCY_ROUNDS` sets the rounds per scenario (default 3).

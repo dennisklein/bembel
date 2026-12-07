@@ -138,6 +138,8 @@ Each space has its event log, ordered by `seq`. It is kept for ever.
 
 - `events.list?after=<seq>` reads it. The answer holds `next_after`.
 - The read check applies: a client sees only events of spaces and branches that it may read.
+- A private branch is readable only by its author and the person it acts for, until its review request. Its events keep their `seq`, so the cursor `after` of another reader can pass them.
+- The feed never gives passed events again. After the review request, the reader gets the event `branch.review-requested` and reads the changes of the branch with `branches.diff`.
 - A cursor inside the gap of a restore gives `410 Gone`. The client reads the lists again. See [operations](/bembel/design/operations/#backup-and-restore).
 - A type filter names types without prefix, for example `branch.joined`. A trailing `*` matches a prefix. The CloudEvents `type` adds `bembel.`.
 - Workers read committed outbox rows in order, for export builds.

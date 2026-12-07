@@ -89,6 +89,7 @@ A command on main reads the thing of each reference and facet with a share lock,
 | `open`, `review`, `approved` → `closed` | `branches.close`, or the stop of its change set |
 
 - Who writes: a person with `branch.write` on any open branch with visibility `space`; on a `private` branch only its author and the person it acts for; an agent only on branches that it opened.
+- The event feed hides the events of a private branch from other readers, also after a close. After the review request, a reader whose cursor passed them gets the changes through `branches.diff`, not through the feed. See [contract](/bembel/design/contract/#events).
 - A closed branch keeps its events. Its proposed things go to state `discarded`; their ids stay reserved.
 - An agent has at most 20 open branches. The reaper closes an agent branch with no command for 30 days.
 - Evidence is a file or a link on a branch, for example the diff of an Ansible check run. The review shows it.
