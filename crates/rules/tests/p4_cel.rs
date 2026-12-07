@@ -1123,8 +1123,9 @@ mod property {
     use super::*;
     use proptest::prelude::*;
 
+    // The cases: `PROPTEST_CASES` or 256.
     proptest! {
-        #![proptest_config(ProptestConfig::with_cases(200))]
+        #![proptest_config(ProptestConfig::default())]
 
         /// The check never panics, and a refusal always has a position.
         #[test]

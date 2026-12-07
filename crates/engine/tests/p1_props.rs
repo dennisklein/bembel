@@ -82,8 +82,10 @@ fn db_cases() -> u32 {
         .map_or(32, |n| n.min(1000))
 }
 
+// The pure cases: `PROPTEST_CASES` or 256. `with_cases` would ignore the
+// variable, so the default config holds the count.
 proptest! {
-    #![proptest_config(ProptestConfig::with_cases(256))]
+    #![proptest_config(ProptestConfig::default())]
 
     /// Property 1: a field that the branch did not write equals main after
     /// the join; a field that main did not change equals the branch.
