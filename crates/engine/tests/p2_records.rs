@@ -1256,3 +1256,61 @@ async fn agents_get_redacted_diffs_and_forecasts(pool: PgPool) {
     );
     assert_eq!(real.hash, shown.hash);
 }
+
+/// A rule whose check fails with the token in the error text.
+const TOKEN_RULE: &str = "
+word: rule
+name: lab/token-known
+description: The token of a device is a known one.
+on: lab/device
+check: \"{'vault://kv/known': true}[self.device.token]\"
+level: warning
+message: 'Device {device.name} has the token {device.token}.'
+";
+
+#[sqlx::test(migrator = "bembel_store::MIGRATOR")]
+async fn agents_get_redacted_finding_messages_in_forecasts(pool: PgPool) {
+    let mut w = world(pool).await;
+    // The CEL rules of a new engine.
+    let cel = bembel_engine::Engine::new(w.pool.clone(), Default::default(), Default::default());
+    w.engine = w.engine.clone().with_rules(cel.rules);
+    w.seed_words(&lab(), &[TOKEN_RULE]).await;
+    let agent = w.agent(&w.person).await;
+    let branch = w.branch(&w.lab, &agent).await;
+    w.submit(
+        &agent,
+        &lab(),
+        &branch,
+        json!([{"op": "record.create", "kind": "lab/device",
+                "set": {"lab/device.name": "n", "lab/device.token": "vault://kv/secret"}}]),
+    )
+    .await
+    .unwrap();
+
+    let real = w.engine.forecast(&w.person, &lab(), &branch).await.unwrap();
+    let messages = |forecast: &bembel_core::Forecast| -> Vec<String> {
+        forecast
+            .result
+            .findings
+            .new
+            .iter()
+            .map(|f| f.message.clone())
+            .collect()
+    };
+    let error = messages(&real)
+        .into_iter()
+        .find(|m| m.contains("vault://kv/secret"))
+        .unwrap_or_else(|| panic!("an error text with the token: {:?}", messages(&real)));
+    assert!(error.contains("lab/token-known"), "{error}");
+
+    let shown = w.engine.forecast(&agent, &lab(), &branch).await.unwrap();
+    let text = serde_json::to_string(&shown.result).unwrap();
+    assert!(!text.contains("vault://kv/secret"), "{text}");
+    assert!(
+        messages(&shown).iter().any(|m| m.contains("[redacted]")),
+        "{:?}",
+        messages(&shown)
+    );
+    assert_eq!(messages(&shown).len(), messages(&real).len());
+    assert_eq!(real.hash, shown.hash);
+}
