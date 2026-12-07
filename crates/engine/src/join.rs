@@ -4,7 +4,8 @@
 //! space and commits them. When the read set of the approved forecast
 //! changed and the new hash differs, the join rolls back with
 //! `409 join.stale` and a second transaction sets the branch back to
-//! `review`.
+//! `review`. The same happens when the steps ask for four eyes and the
+//! approver took part in the branch.
 
 use bembel_core::branch::{BranchState, JoinResult};
 use bembel_core::dto::branches::JoinRequest;
@@ -24,7 +25,7 @@ use crate::forecast::{RuleRun, RulesStep, run_steps};
 use crate::gates::settings;
 use crate::review::{
     approval_of, check_approver, check_current, forecast_of, new_warnings, person_only,
-    record_approval, require_clean,
+    record_approval, require_clean, took_part,
 };
 use crate::write::WriteCx;
 
@@ -86,7 +87,9 @@ impl Engine {
             .await;
         match outcome {
             Err(problem) if problem.code == Code::JoinStale => {
-                self.back_to_review(actor, space, branch).await?;
+                let four_eyes = problem.extra.get("four_eyes") == Some(&Value::Bool(true));
+                let hash = four_eyes.then_some(input.forecast_hash.as_str());
+                self.back_to_review(actor, space, branch, hash).await?;
                 Err(problem)
             }
             other => other,
@@ -94,12 +97,14 @@ impl Engine {
     }
 
     /// Sets a branch with a stale approval back to `review` and voids the
-    /// approval.
+    /// approval. `four_eyes`: the hash of a stored forecast that asks for
+    /// four eyes after this call.
     async fn back_to_review(
         &self,
         actor: &Actor,
         space: &SpaceName,
         branch: &BranchSel,
+        four_eyes: Option<&str>,
     ) -> Result<()> {
         self.write(actor, space, &BranchSel::Main, false, |cx| {
             Box::pin(async {
@@ -109,6 +114,16 @@ impl Engine {
                     .execute(&mut *cx.conn)
                     .await
                     .db()?;
+                if let Some(hash) = four_eyes.and_then(|h| hex::decode(h).ok()) {
+                    sqlx::query(
+                        "UPDATE forecast SET four_eyes = true WHERE branch = $1 AND hash = $2",
+                    )
+                    .bind(row.id)
+                    .bind(hash)
+                    .execute(&mut *cx.conn)
+                    .await
+                    .db()?;
+                }
                 if state_of(&row)? == BranchState::Approved {
                     set_state(cx.conn, row.id, BranchState::Review).await?;
                 }
@@ -143,10 +158,13 @@ async fn join_body(
     let approval = approval_of(cx, row.id).await?;
     match &approval {
         Some(a) if hex::encode(&a.hash) == hash => {}
-        Some(_) => {
-            return Err(
-                Problem::new(Code::JoinStale).detail("the approval binds to another forecast hash")
-            );
+        Some(a) => {
+            // A request for another hash leaves the approval as it is.
+            return Err(Problem::validation(
+                "/forecast_hash",
+                "the approval binds to another forecast hash",
+            )
+            .with("approved_hash", hex::encode(&a.hash)));
         }
         None => {
             // Approve and join in one call: policy `owner` only.
@@ -172,6 +190,16 @@ async fn join_body(
         return Err(Problem::new(Code::JoinStale)
             .detail("main or the branch changed since the approval")
             .with("forecast_hash", steps.hash));
+    }
+    // Four eyes is not part of the hash: main can gain values of a word
+    // that the branch retires.
+    let approver = approval
+        .as_ref()
+        .map_or(cx.actor.subject.uuid(), |a| a.approver);
+    if steps.four_eyes && took_part(cx, &row, approver).await? {
+        return Err(Problem::new(Code::JoinStale)
+            .detail("the join needs four eyes; the approver took part in the branch")
+            .with("four_eyes", true));
     }
     let checked = bembel_core::branch::Forecast {
         branch: BranchId::from_uuid(row.id),

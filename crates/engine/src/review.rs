@@ -79,21 +79,34 @@ pub(crate) async fn check_approver(
         return Ok(());
     }
     let me = cx.actor.subject.uuid();
-    let (took_part,): (bool,) = sqlx::query_as(
+    if took_part(cx, branch, me).await? {
+        return Err(Problem::new(Code::JoinSelfApproval)
+            .detail("under four-eyes the approver took no part in the branch"));
+    }
+    Ok(())
+}
+
+/// True when the subject is the author of the branch, acts for it, or ran
+/// a command on it. Under four-eyes such a subject does not approve.
+pub(crate) async fn took_part(
+    cx: &mut WriteCx<'_>,
+    branch: &BranchRow,
+    subject: Uuid,
+) -> Result<bool> {
+    if branch.author == Some(subject) || branch.acts_for == Some(subject) {
+        return Ok(true);
+    }
+    let (ran,): (bool,) = sqlx::query_as(
         "SELECT EXISTS (SELECT 1 FROM event WHERE space = $1 AND branch = $2 \
          AND command IS NOT NULL AND (actor = $3 OR acts_for = $3))",
     )
     .bind(cx.space.id)
     .bind(branch.id)
-    .bind(me)
+    .bind(subject)
     .fetch_one(&mut *cx.conn)
     .await
     .db()?;
-    if branch.author == Some(me) || branch.acts_for == Some(me) || took_part {
-        return Err(Problem::new(Code::JoinSelfApproval)
-            .detail("under four-eyes the approver took no part in the branch"));
-    }
-    Ok(())
+    Ok(ran)
 }
 
 /// Checks that the overlay of the branch did not change since the
