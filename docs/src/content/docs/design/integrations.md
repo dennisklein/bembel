@@ -390,7 +390,7 @@ An import creates a branch with commands. `imports.create` takes only command fi
 | `vlans`, `vlan_campuses` | `network/vlan`, `network/vlan-domain` |
 | `custom_attributes` | Aspect `ona/attributes` |
 
-- Each imported record gets the landscape key `ona-ref` = `ona:<table>:<id>`. A second import updates records by this key.
+- Each imported record gets the landscape key `ona-ref` = `ona:<table>:<id>`. A second import updates records by this key. The kinds of the Network pack declare the key field `ona-ref`; the kinds of other teams need it too.
 - The map file gives what OpenNetAdmin cannot hold: the VRF of each subnet, the owner team, which domains are zones.
 - The helper reports each data problem with the table and the row id. It uploads the rows without problems.
 - Parallel run: the helper imports again each night into a new branch. An empty diff means no difference. After `clean_nights` (default 14) runs with no difference, the team freezes OpenNetAdmin and hands it over.
@@ -422,7 +422,7 @@ devices.csv:
 | `cables.csv` | a_site, a_room, a_device, a_port, b_site, b_room, b_device, b_port, media, length, label |
 
 - The helper runs the files in the order of the table. A lookup resolves a list of columns to an id.
-- Each row gets the landscape key `dcim-ref`. A second import updates records by this key. `serial` is optional.
+- Each row gets the landscape key `dcim-ref`. A second import updates records by this key. The kinds of the Physical pack declare the key field `dcim-ref`. `serial` is optional.
 - A position becomes `pool.allocate` with `strategy: exact`; an empty position gives a device without a span.
 - The helper reports a row with an error with the file and the row number. The other rows import.
 

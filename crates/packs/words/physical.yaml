@@ -48,16 +48,20 @@
   name: physical/site
   description: A site, for example a building or a campus.
   published: true
+  keys: [dcim-ref]
   fields:
     name: {type: string, required: true, unique: space}
+    dcim-ref: {type: string, key: dcim-ref, description: The key of a DCIM CSV import.}
 
 - word: kind
   name: physical/room
   description: A room in a site.
   published: true
+  keys: [dcim-ref]
   fields:
     name: {type: string, required: true}
     site: {type: ref, target: physical/site, required: true, parent: true}
+    dcim-ref: {type: string, key: dcim-ref, description: The key of a DCIM CSV import.}
 
 - word: kind
   name: physical/row
@@ -71,6 +75,7 @@
   name: physical/rack
   description: A rack. It has two unit pools, front and rear, with the units 1 to height; unit 1 is at the bottom.
   published: true
+  keys: [dcim-ref]
   fields:
     name: {type: string, required: true}
     room: {type: ref, target: physical/room, parent: true}
@@ -78,11 +83,13 @@
     height: {type: integer, min: 1, max: 100, required: true}
     depth: {type: integer, min: 1, description: The depth in mm.}
     power-capacity: {type: quantity, unit: kW}
+    dcim-ref: {type: string, key: dcim-ref, description: The key of a DCIM CSV import.}
 
 - word: kind
   name: physical/device-type
   description: A model of a device. Devices take height, full-depth and power from it.
   published: true
+  keys: [dcim-ref]
   fields:
     vendor: {type: string, required: true}
     model: {type: string, required: true}
@@ -106,12 +113,13 @@
               properties:
                 value: {type: string}
                 unit: {type: string}
+    dcim-ref: {type: string, key: dcim-ref, description: The key of a DCIM CSV import.}
 
 - word: kind
   name: physical/device
   description: A device. In a rack it takes the units of its position.
   published: true
-  keys: [serial]
+  keys: [serial, dcim-ref]
   fields:
     name: {type: string, required: true}
     role: {type: string}
@@ -126,6 +134,7 @@
     power: {type: quantity, unit: W, from: type}
     serial: {type: string, key: serial}
     asset-tag: {type: string, unique: space}
+    dcim-ref: {type: string, key: dcim-ref, description: The key of a DCIM CSV import.}
   life_cycle:
     states: [planned, delivered, installed, active, removed]
     initial: planned
@@ -139,6 +148,7 @@
   name: physical/port
   description: A port of a device. A port takes at most one cable.
   published: true
+  keys: [dcim-ref]
   fields:
     device: {type: ref, target: physical/device, required: true, parent: true}
     name: {type: string, required: true}
@@ -146,17 +156,20 @@
     speed: {type: quantity, unit: Gbit/s}
     mac: {type: mac}
     rear: {type: ref, target: physical/port, description: The rear port of a front port of a patch panel.}
+    dcim-ref: {type: string, key: dcim-ref, description: The key of a DCIM CSV import.}
 
 - word: kind
   name: physical/cable
   description: A cable between two ports. Each end takes one port; a port takes one cable.
   published: true
+  keys: [dcim-ref]
   fields:
     a: {type: ref, target: physical/port, required: true, end: a}
     b: {type: ref, target: physical/port, required: true, end: b}
     media: {type: enum, list: physical/cable-media}
     length: {type: quantity, unit: m}
     label: {type: string}
+    dcim-ref: {type: string, key: dcim-ref, description: The key of a DCIM CSV import.}
   life_cycle:
     states: [planned, installed, removed]
     initial: planned

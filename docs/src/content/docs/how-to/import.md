@@ -13,25 +13,27 @@ Both helpers read the source, print row problems, and upload the rows without pr
 
 ## Before you start
 
-The server finds the record of each row by a landscape key: `ona-ref` for OpenNetAdmin, `dcim-ref` for DCIM CSV. Each kind that an import writes needs a string field with this key, listed in `keys`. The packs do not declare these fields, so add them on a branch and join it.
+The server finds the record of each row by a landscape key: `ona-ref` for OpenNetAdmin, `dcim-ref` for DCIM CSV. Each kind that an import writes needs a string field with this key, listed in `keys`.
 
-| Import | Kinds |
-|---|---|
-| OpenNetAdmin into `net` | `network/vrf`, `network/vlan-domain`, `network/vlan`, `network/prefix`, `network/range`, `network/address`, `network/zone`, `network/dns-record`, `network/dhcp-scope` |
-| OpenNetAdmin into `cfg` | `config/host` (field `fqdn`), `config/interface` (fields `name`, `mac`, `host`) |
-| DCIM CSV into `phy` | `physical/site`, `physical/room`, `physical/rack`, `physical/device-type`, `physical/device`, `physical/port`, `physical/cable` |
+| Import | Kinds | Key field |
+|---|---|---|
+| OpenNetAdmin into `net` | `network/vrf`, `network/vlan-domain`, `network/vlan`, `network/prefix`, `network/range`, `network/address`, `network/zone`, `network/dns-record`, `network/dhcp-scope` | The Network pack declares `ona-ref` |
+| OpenNetAdmin into `cfg` | `config/host` (field `fqdn`), `config/interface` (fields `name`, `mac`, `host`) | Add `ona-ref` to your kinds |
+| DCIM CSV into `phy` | `physical/site`, `physical/room`, `physical/rack`, `physical/device-type`, `physical/device`, `physical/port`, `physical/cable` | The Physical pack declares `dcim-ref` |
 
-For a pack kind, read the declaration and put it back with the key field:
+For a kind of your team, read the declaration and put it back with the key field:
 
 ```sh
-B=$(bembel branches create --space net --name ona-keys -o json | jq -r .id)
-for k in vrf vlan-domain vlan prefix range address zone dns-record dhcp-scope; do
-  bembel words get --space net --team network --name $k -o json | jq '{commands: [{op: "word.put",
+B=$(bembel branches create --space cfg --name ona-keys -o json | jq -r .id)
+for k in host interface; do
+  bembel words get --space cfg --team config --name $k -o json | jq '{commands: [{op: "word.put",
     declaration: (.declaration | .keys = ((.keys // []) + ["ona-ref"])
                   | .fields["ona-ref"] = {type: "string", key: "ona-ref"})}]}' > key.json
-  bembel commands submit --space net --branch "$B" --file key.json -o json >/dev/null
+  bembel commands submit --space cfg --branch "$B" --file key.json -o json >/dev/null
 done
 ```
+
+Then send the branch to review and join it.
 
 An aspect cannot give a key; only a field of a kind can. The aspect of the map key `attributes` takes the custom attributes: one string field per attribute, named in lower case with `-`, for example `asset-tag` for `Asset Tag`. The subnet name goes to its field `name`.
 
