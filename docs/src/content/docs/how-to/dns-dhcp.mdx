@@ -1,0 +1,118 @@
+---
+title: Serve DNS and DHCP with the puller
+description: Export zones to BIND and subnets to Kea as signed bundles, run the puller on each server, and roll back.
+sidebar:
+  order: 8
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+
+:::tip[What you learn]
+Each join in `net` builds a signed bundle. The puller on the DNS or DHCP server checks it, installs it and reports back.
+:::
+
+## 1. Declare the export target
+
+A zone lists its targets in `network/zone.targets`. A DHCP scope lists them in `network/dhcp-scope.servers`. Then declare the target in `net` (needs `export.admin`):
+
+```sh
+bembel exports put --space net --target dns-primary --kind bind --trigger join
+bembel exports put --space net --target dhcp-a --kind kea-dhcp4 --trigger join
+```
+
+## 2. Give the puller a token
+
+```sh
+bembel services create --space net --name dns-primary-puller -o json      # note the id
+bembel grants create --subject service:01JF… --role puller --space net --targets dns-primary
+bembel tokens create --kind service --subject service:01JF… --scopes pull --spaces net
+```
+
+Store the token on the server in `/etc/bembel/puller-token`, mode `0600`. Get the public export key with `openssl pkey -in ed25519.pem -pubout`.
+
+## 3. Configure the server
+
+<Tabs>
+<TabItem label="BIND">
+
+```yaml
+# /etc/bembel/puller.yaml
+url: https://bembel.example.org
+token_file: /etc/bembel/puller-token
+space: net
+target: dns-primary
+kind: bind                       # files in /var/lib/bembel/bind
+trusted_keys:
+  - id: export-1
+    public_key: |
+      -----BEGIN PUBLIC KEY-----
+      MCowBQYDK2VwAyEA…
+      -----END PUBLIC KEY-----
+```
+
+Include the zone statements of each view in `named.conf`:
+
+```text
+view "default" {
+  include "/var/lib/bembel/bind/current/zones/default.conf";
+};
+```
+
+Without views, put the `include` at top level. Exported zones are static: no `allow-update`.
+
+</TabItem>
+<TabItem label="Kea">
+
+```yaml
+# /etc/bembel/puller.yaml
+url: https://bembel.example.org
+token_file: /etc/bembel/puller-token
+space: net
+target: dhcp-a
+kind: kea-dhcp4                  # files in /var/lib/bembel/kea
+kea_config: /etc/kea/kea-dhcp4.conf
+kea_socket: /run/kea/kea4-ctrl-socket
+trusted_keys:
+  - {id: export-1, public_key: "<base64 of the 32 key bytes, or PEM>"}
+```
+
+Include the fragment in the Kea main file. The apply step needs `socat`.
+
+```text
+"subnet4": <?include "/var/lib/bembel/kea/current/subnet4.json"?>,
+```
+
+</TabItem>
+</Tabs>
+
+More keys: `interval` (default `60` s), `jitter` (`15` s), `keep` (`5` releases), `dir`, and `check` and `apply` to replace the default steps:
+
+| Kind | Default check | Default apply |
+|---|---|---|
+| `bind` | `named-checkconf {file}` per view, `named-checkzone {zone} {file}` per zone | `rndc reconfig`, then `rndc reload {zone} in {view}` per changed zone |
+| `kea-dhcp4` | `kea-dhcp4 -t {main}` on a staged copy | `config-reload` on the control socket |
+
+## 4. Run the puller
+
+```sh
+bembel puller once        # one pull, then stop; default config /etc/bembel/puller.yaml
+bembel puller             # the daemon
+```
+
+Run the daemon as a service, for example with `ExecStart=/usr/local/bin/bembel puller` and `Restart=always`. A failed check keeps the current release and reports the error. See the reports with `bembel exports builds --space net --target dns-primary`.
+
+## 5. Roll back
+
+On the server, without Bembel:
+
+```sh
+bembel puller rollback                       # the release before the current one
+bembel puller rollback --to build_01JF5B2X9Q8M2Q9W4X6Y1B0C3D
+```
+
+The rollback holds until a build with a higher generation comes. To serve old content on all servers, pin the target: `bembel exports pin --space net --target dns-primary --build build_01JF… --reason "bad PTR records"`.
+
+:::tip[Next]
+- [DNS and DHCP exports in the design](/bembel/design/integrations/#dns-and-dhcp-exports)
+- [Export operations](/bembel/reference/api/#exports-imports-and-adapters)
+:::

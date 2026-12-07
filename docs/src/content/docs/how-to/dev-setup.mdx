@@ -1,0 +1,105 @@
+---
+title: Start the development setup
+description: Run Bembel, CloudNativePG and Keycloak in the kind cluster bembel-dev with mise, or run the server locally against a PostgreSQL container.
+sidebar:
+  order: 3
+---
+
+import { Steps } from '@astrojs/starlight/components';
+
+:::tip[What you learn]
+Start a full Bembel with login on your workstation with one command, and remove it again.
+:::
+
+## Before you start
+
+- Install [mise](https://mise.jdx.dev/). It installs the pinned `kind`, `kubectl`, `helm`, Rust and Node versions of `mise.toml`.
+- Install Docker and `openssl`. `deploy/dev/up.sh` stops when one is missing.
+- Keep the host ports 8080 and 8180 free.
+
+## Start the kind cluster
+
+<Steps>
+
+1. Install the tools and start the cluster.
+
+   ```sh
+   mise install
+   mise run dev:up
+   ```
+
+   The task runs six steps. Each step skips what exists, so you can run it again.
+
+   | Step | What it does |
+   |---|---|
+   | 1/6 | Creates the kind cluster `bembel-dev` from `deploy/dev/kind.yaml` |
+   | 2/6 | Installs the CloudNativePG operator 1.30.2 |
+   | 3/6 | Installs Keycloak in dev mode with the realm `deploy/dev/realm.json` |
+   | 4/6 | Builds the image `bembel:dev` and loads it into kind |
+   | 5/6 | Makes the secrets and installs the chart with `deploy/dev/values.yaml` |
+   | 6/6 | Runs `bembel admin bootstrap --team infra --oidc-group bembel-admins` |
+
+2. Read the last lines of the output.
+
+   ```text
+   dev-up: Bembel answers on http://localhost:8080
+   dev-up: Keycloak answers on http://localhost:8180 (realm dev; persons
+           admin1, editor1, viewer1 with password "dev"; admin1 is in bembel-admins)
+   ```
+
+3. Open http://localhost:8080 and log in as `admin1` with the password `dev`.
+
+4. Log in with the CLI. It uses the device grant.
+
+   ```sh
+   cargo run -p bembel -- login --url http://localhost:8080
+   ```
+
+</Steps>
+
+## Test persons
+
+| Person | Keycloak group | Use |
+|---|---|---|
+| `admin1` | `bembel-admins` | Landscape admin through the team `infra` |
+| `editor1` | `network` | Map the group to a team, then grant `editor` |
+| `viewer1` | `physical` | Map the group to a team, then grant `viewer` |
+
+## Load a new build
+
+`mise run dev:up` builds the image again and restarts the deployment. Run it after each change of the code.
+
+```sh
+mise run dev:up
+kubectl --context kind-bembel-dev logs deployment/bembel -c bembel -f
+```
+
+## Remove the cluster
+
+```sh
+mise run dev:down
+```
+
+This deletes the kind cluster `bembel-dev` with all data.
+
+## Local mode without Kubernetes
+
+Use local mode for fast tests. It needs Docker or Podman.
+
+```sh
+mise run db:up          # PostgreSQL 16 on localhost:5432, migrations applied
+cargo run -p bembel -- server --config deploy/dev/bembel.local.yaml
+mise run test           # Rust and UI tests against this database
+mise run db:down
+```
+
+Local mode has no OIDC provider. Use it for the API with tests, not for the login.
+
+:::note
+The dev values switch off backup, the ingress and the network policy. Never use `deploy/dev/values.yaml` in production. See [install on Kubernetes](/bembel/how-to/install-kubernetes/).
+:::
+
+:::tip[Next]
+- [Create tokens](/bembel/how-to/tokens/)
+- [Development setup in the design](/bembel/design/operations/#development-setup)
+:::

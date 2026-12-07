@@ -1,0 +1,120 @@
+---
+title: Install on Kubernetes
+description: Install Bembel with the Helm chart and a CloudNativePG database, with OIDC, an ingress and backups.
+sidebar:
+  order: 2
+---
+
+import { Steps } from '@astrojs/starlight/components';
+
+:::tip[What you learn]
+Install the chart `deploy/helm/bembel` with a three-instance CloudNativePG cluster, TLS at the ingress and daily backups to S3.
+:::
+
+## Before you start
+
+- Kubernetes 1.30 or later, an ingress controller, and an S3 bucket for backups.
+- The CloudNativePG operator. The chart renders a `Cluster`; it does not install the operator.
+- cert-manager and the barman-cloud plugin, for backups (`postgresql.cnpg.backup.enabled`, default `true`).
+- An OIDC client. See [connect an OIDC provider](/bembel/how-to/connect-oidc/).
+
+Install the operator and the plugin, if the cluster does not have them. The `kubectl cnpg` plugin helps with status and backups.
+
+```sh
+kubectl apply --server-side -f \
+  https://raw.githubusercontent.com/cloudnative-pg/cloudnative-pg/release-1.30/releases/cnpg-1.30.2.yaml
+# cert-manager must run first. Then the barman-cloud plugin, in the namespace of the operator:
+kubectl apply -f \
+  https://github.com/cloudnative-pg/plugin-barman-cloud/releases/download/<version>/manifest.yaml
+```
+
+## Install
+
+<Steps>
+
+1. Get the chart. It lives in the repository.
+
+   ```sh
+   git clone https://github.com/dennisklein/bembel.git
+   cd bembel && kubectl create namespace bembel
+   kubectl config set-context --current --namespace bembel
+   ```
+
+2. Create the secrets that the default values name.
+
+   ```sh
+   kubectl create secret generic bembel-oidc --from-literal=client-secret='<client secret>'
+   kubectl create secret generic bembel-session --from-literal=key="$(openssl rand -base64 32)"
+   openssl genpkey -algorithm ed25519 -out ed25519.pem
+   kubectl create secret generic bembel-export-key --from-file=ed25519.pem
+   kubectl create secret generic bembel-s3 \
+     --from-literal=ACCESS_KEY_ID='<key id>' --from-literal=ACCESS_SECRET_KEY='<secret>'
+   ```
+
+   Keep `ed25519.pem` in your secret store. The pullers need its public key.
+
+3. Write `values.yaml`.
+
+   ```yaml
+   instance: dc1                       # part of each id; never change it
+   publicUrl: https://bembel.example.org
+   auth: {issuer: https://id.example.org/realms/main, clientId: bembel}
+   ingress: {enabled: true, className: nginx, host: bembel.example.org, tlsSecret: bembel-tls}
+   postgresql:
+     mode: cnpg
+     cnpg:
+       instances: 3
+       storage: {size: 20Gi, storageClass: ""}
+       backup:                         # ObjectStore bembel-s3, daily at 01:00, kept 30d
+         destinationPath: s3://bembel-backup/
+         endpointURL: https://s3.example.org
+   networkPolicy:                      # port 8080 admits the namespace ingress-nginx
+     httpsTo: [{ipBlock: {cidr: 198.51.100.0/24}}]   # the OIDC provider
+   ```
+
+4. Install the chart. The init containers check the config and run the migrations.
+
+   ```sh
+   helm upgrade --install bembel deploy/helm/bembel --values values.yaml --wait --timeout 10m
+   helm test bembel
+   ```
+
+5. Create the first admin team. It needs direct database access, so it runs in the pod.
+
+   ```sh
+   kubectl exec deployment/bembel -c bembel -- \
+     bembel admin bootstrap --team infra --oidc-group bembel-admins
+   ```
+
+   ```text
+   the team infra (group bembel-admins) has the role admin and owns the space landscape
+   log in at https://bembel.example.org
+   ```
+
+6. Check the result. Each line of `admin check` starts with `ok`.
+
+   ```sh
+   kubectl cnpg status bembel-db
+   kubectl exec deployment/bembel -c bembel -- bembel admin check
+   ```
+
+</Steps>
+
+`helm uninstall` keeps the `Cluster`, the `ObjectStore` and the secret `bembel-db-runtime`. Delete them by hand.
+
+## Options
+
+| Value | Default | Use |
+|---|---|---|
+| `postgresql.mode` | `cnpg` | `external` connects to a database that you run |
+| `replicaCount` | `2` | Server replicas. All run all workers |
+| `credentials` | `{}` | Named outbound secrets, mounted at `/run/secrets/bembel/cred/<name>` |
+| `metrics.serviceMonitor` | `false` | Scrape port 9090 with the Prometheus operator |
+| `config` | `{}` | More keys for `bembel.yaml` |
+
+All values: [Helm values](/bembel/reference/helm/). All config keys: [configuration](/bembel/reference/config/).
+
+:::tip[Next]
+- [Connect an OIDC provider](/bembel/how-to/connect-oidc/)
+- [Back up and restore](/bembel/how-to/backup-restore/)
+:::

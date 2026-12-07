@@ -1,0 +1,117 @@
+---
+title: Back up and restore
+description: Check the CloudNativePG backups, take one by hand, and restore to a point in time with bembel admin restore-finish.
+sidebar:
+  order: 11
+---
+
+import { Steps } from '@astrojs/starlight/components';
+
+:::tip[What you learn]
+Check the daily backups, and restore the database into a new cluster at a point in time.
+:::
+
+## What the chart backs up
+
+| Item | Value |
+|---|---|
+| Base backup | `ScheduledBackup` `bembel-db-daily`, schedule `0 0 1 * * *`, kept `30d` |
+| WAL archive | Continuous, through the barman-cloud plugin to the `ObjectStore` `bembel-s3` |
+| Loss after a node failure | None: one replica is synchronous |
+| Loss after a total loss | The last archived WAL, near 1 minute (`archive_timeout: 60s`) |
+
+Not in the database: the Helm values, the secrets, the export signing key and the OIDC provider data. Keep them in git and in your secret store.
+
+## Check the backups
+
+Look at `kubectl get scheduledbackups,backups` and `kubectl cnpg status bembel-db`. Take a backup before each upgrade, and wait for the phase `completed`:
+
+```sh
+kubectl cnpg backup bembel-db --method plugin --plugin-name barman-cloud.cloudnative-pg.io
+kubectl get backups -w
+```
+
+## Restore to a point in time
+
+The restore makes a new cluster from the object store. The old cluster stays until you delete it.
+
+<Steps>
+
+1. Stop the server and start the recovery. Use a new cluster name.
+
+   ```yaml
+   # restore-values.yaml, on top of values.yaml
+   replicaCount: 0
+   postgresql:
+     cnpg:
+       name: bembel-db-r1
+       recovery:
+         enabled: true
+         sourceName: bembel-db
+         targetTime: "2026-01-31T12:00:00Z"
+   ```
+
+   ```sh
+   helm upgrade bembel deploy/helm/bembel -f values.yaml -f restore-values.yaml
+   ```
+
+2. Wait until `kubectl cnpg status bembel-db-r1` shows a healthy cluster.
+
+3. Reach the new database from your workstation. No server pod runs, so run the admin jobs locally.
+
+   ```sh
+   kubectl port-forward svc/bembel-db-r1-rw 5432:5432 & mkdir -p restore/db
+   for k in username password; do
+     kubectl get secret bembel-db-r1-app -o jsonpath="{.data.$k}" | base64 -d > restore/db/$k
+   done
+   kubectl get secret bembel-db-r1-ca -o jsonpath='{.data.ca\.crt}' | base64 -d > restore/db/ca.crt
+   ```
+
+   ```yaml
+   # restore/bembel.yaml
+   instance: dc1
+   public_url: https://bembel.example.org
+   db:
+     host: localhost
+     user_file: restore/db/username
+     password_file: restore/db/password
+     ssl_mode: verify-ca
+     ssl_root_cert_file: restore/db/ca.crt
+   ```
+
+4. Check the schema and the state.
+
+   ```sh
+   bembel migrate status --config restore/bembel.yaml
+   bembel admin check --config restore/bembel.yaml     # each line starts with "ok"
+   ```
+
+5. End the restore. This opens a gap of 1 000 000 in the sequence of each space and appends one `space.restored` event per space.
+
+   ```sh
+   $ bembel admin restore-finish --config restore/bembel.yaml
+   cfg: space.restored at seq 1048231
+   landscape: space.restored at seq 1000043
+   net: space.restored at seq 1048214
+   ```
+
+   A change feed cursor inside the gap gets `410 Gone`. The client must read again.
+
+6. Start the server again. Keep the `postgresql.cnpg` keys of `restore-values.yaml` for all later upgrades.
+
+   ```sh
+   helm upgrade bembel deploy/helm/bembel -f values.yaml -f restore-values.yaml --set replicaCount=2
+   ```
+
+7. Wait for one pull of each puller. Then build all export targets again with `bembel exports build`.
+
+8. Delete the old cluster after the first backup of the new one: `kubectl delete cluster bembel-db`.
+
+</Steps>
+
+Test a restore each month, in a separate namespace.
+
+:::tip[Next]
+- [Backup and restore in the design](/bembel/design/operations/#backup-and-restore)
+- [Helm values](/bembel/reference/helm/)
+:::
