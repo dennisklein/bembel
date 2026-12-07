@@ -102,7 +102,9 @@ fn to_event(space: &SpaceName, line: EventLine) -> Result<Event> {
 
 impl Engine {
     /// `events.list`: the events after `after`, in `seq` order. A private
-    /// branch shows its events only to its author until a review request.
+    /// branch shows its events only to its author and the person it acts
+    /// for, also after a close or a join without a review request. The
+    /// review request makes the branch readable to all readers.
     pub async fn events_list(
         &self,
         actor: &Actor,
@@ -156,8 +158,7 @@ impl Engine {
              WHERE e.space = $1 AND e.seq > $2 AND ($3::uuid IS NULL OR e.branch = $3) \
                AND (cardinality($4::text[]) + cardinality($5::text[]) = 0 \
                     OR e.type = ANY($4) OR e.type LIKE ANY($5)) \
-               AND (b.visibility <> 'private' OR b.state <> 'open' \
-                    OR b.author = $6 OR b.acts_for = $6) \
+               AND (b.visibility <> 'private' OR b.author = $6 OR b.acts_for = $6) \
              ORDER BY e.seq LIMIT $7",
         )
         .bind(row.id)

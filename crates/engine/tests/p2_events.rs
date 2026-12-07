@@ -5,6 +5,7 @@ mod p2_support;
 
 use std::time::Duration;
 
+use bembel_core::dto::branches::Reason;
 use bembel_core::dto::commands::EventsQuery;
 use bembel_core::{BranchSel, Config};
 use p2_support::{code, lab, things, world, world_with};
@@ -194,6 +195,17 @@ async fn the_event_list_follows_a_cursor(pool: PgPool) {
         .await
         .unwrap();
     assert_eq!(other.items.len() as i64, words + 2);
+    // A close without a review request keeps them private.
+    w.engine
+        .branch_close(&w.person, &lab(), &private, Reason::default())
+        .await
+        .unwrap();
+    let closed = w
+        .engine
+        .events_list(&w.other, &lab(), &query(json!({})))
+        .await
+        .unwrap();
+    assert_eq!(closed.items.len() as i64, words + 2);
 
     // An agent gets redacted values.
     let agent = w.agent(&w.person).await;
