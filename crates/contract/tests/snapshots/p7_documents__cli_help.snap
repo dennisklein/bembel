@@ -3252,9 +3252,11 @@ Operation tokens.list: GET /v1/tokens
 $ bembel tokens revoke --help
 Revoke a token. The revocation works at once.
 
-Usage: bembel tokens revoke [OPTIONS]
+Usage: bembel tokens revoke [OPTIONS] --token-id <TOKEN_ID>
 
 Options:
+      --token-id <TOKEN_ID>
+          The token in the path.
       --idempotency-key <IDEMPOTENCY_KEY>
           The idempotency key: 8 to 255 characters. A retry with the same key and input gives the first answer. When it is missing, a new key is made.
   -o, --output <FORM>

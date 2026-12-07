@@ -137,13 +137,23 @@ fn verb(op: &Operation) -> Command {
         )
 }
 
-/// The fields that get a flag: all but the whole body and names of the
-/// fixed flags.
+/// The fields that get a flag: all but the whole body.
 fn flag_fields(input: &Input) -> impl Iterator<Item = &Field> {
     input
         .fields
         .iter()
-        .filter(|f| f.location != Location::WholeBody && !FIXED.contains(&f.name.as_str()))
+        .filter(|f| f.location != Location::WholeBody)
+}
+
+/// The flag id of a field. A field with the name of a fixed flag gets the
+/// suffix `_id`: the path parameter `token` of `tokens.revoke` is
+/// `--token-id`, and `--token` stays the bearer token.
+fn flag_id(field: &Field) -> String {
+    if FIXED.contains(&field.name.as_str()) {
+        format!("{}_id", field.name)
+    } else {
+        field.name.clone()
+    }
 }
 
 /// The value form of a field.
@@ -195,8 +205,9 @@ fn kind(schema: &Value, defs: &Map<String, Value>) -> Kind {
 }
 
 fn field_arg(field: &Field, defs: &Map<String, Value>) -> Arg {
-    let id = intern(&field.name);
-    let long = intern(&field.name.replace('_', "-"));
+    let name = flag_id(field);
+    let id = intern(&name);
+    let long = intern(&name.replace('_', "-"));
     let kind = kind(&field.schema, defs);
     let mut arg = Arg::new(id).long(long);
     let mut help = match (&field.description, field.location) {
@@ -216,7 +227,7 @@ fn field_arg(field: &Field, defs: &Map<String, Value>) -> Arg {
             arg.value_name("VALUE")
                 .value_parser(PossibleValuesParser::new(values))
         }
-        Kind::Text(None) => arg.value_name(value_name(&field.name)),
+        Kind::Text(None) => arg.value_name(value_name(&name)),
         Kind::List(item) => {
             let arg = arg.action(ArgAction::Append).value_name("VALUE");
             // Only a list of fixed values splits at commas: a free text,
@@ -265,8 +276,8 @@ pub fn arguments(op: &Operation, matches: &ArgMatches) -> Result<Map<String, Val
     let defs = defs.unwrap_or(&empty);
     let mut args = Map::new();
     for field in flag_fields(&input) {
-        let id = field.name.as_str();
-        let Ok(Some(raw)) = matches.try_get_raw(id) else {
+        let id = flag_id(field);
+        let Ok(Some(raw)) = matches.try_get_raw(&id) else {
             continue;
         };
         let texts: Vec<String> = raw.map(|t| t.to_string_lossy().into_owned()).collect();
@@ -275,11 +286,11 @@ pub fn arguments(op: &Operation, matches: &ArgMatches) -> Result<Map<String, Val
             Kind::List(item) => Value::Array(
                 texts
                     .iter()
-                    .map(|t| parse(t, item, &field.name))
+                    .map(|t| parse(t, item, &id))
                     .collect::<Result<_, _>>()?,
             ),
             other => match texts.last() {
-                Some(text) => parse(text, other, &field.name)?,
+                Some(text) => parse(text, other, &id)?,
                 None => continue,
             },
         };
@@ -420,6 +431,31 @@ mod tests {
         let op = registry.get("tokens.create").unwrap();
         let args = arguments(op, matches).unwrap();
         assert_eq!(args["scopes"], serde_json::json!(["read", "write"]));
+    }
+
+    #[test]
+    fn a_field_with_the_name_of_a_fixed_flag_gets_the_suffix_id() {
+        let registry = Registry::standard();
+        let op = registry.get("tokens.revoke").unwrap();
+        let matches = Command::new("bembel")
+            .subcommands(commands(&registry))
+            .try_get_matches_from([
+                "bembel",
+                "tokens",
+                "revoke",
+                "--token-id",
+                "tok_01JF5C2M8N7P6Q5R4S3T2V1W0X",
+                "--token",
+                "bmb_pat_1",
+            ])
+            .unwrap();
+        let verb = matches
+            .subcommand_matches("tokens")
+            .and_then(|m| m.subcommand_matches("revoke"))
+            .unwrap();
+        let args = arguments(op, verb).unwrap();
+        assert_eq!(args["token"], "tok_01JF5C2M8N7P6Q5R4S3T2V1W0X");
+        assert_eq!(verb.get_one::<String>(TOKEN).unwrap(), "bmb_pat_1");
     }
 
     #[test]
