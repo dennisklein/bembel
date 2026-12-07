@@ -152,7 +152,7 @@ The `cel` crate gives an iteration limit and a cancellation deadline. Bembel set
 
 - After each command: rules for the touched records and their impact set.
 - After each join: rules for the impact set in main.
-- Each night: a full run of all rules in main of each space (worker `rules.full_run`).
+- Each night: a full run of all rules in main of each space (worker `rules.full_run`). It also brings drift up to date and gives `facet.orphan` and `ref.retired`, each with a task.
 
 ```sql
 CREATE TABLE finding (

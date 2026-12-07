@@ -94,7 +94,7 @@ Words of team `network` in the space `net`:
 | Sizes | In a prefix pool `size` is a prefix length (`"/26"`). In an address pool it is a count of at most 65 536. `free` is a decimal string. |
 | Ranges | A range lies inside its subnet. Ranges of one subnet do not overlap. |
 | VLAN pool | VIDs 1 to 4094 without the `reserved` VIDs of the domain. |
-| Address states | `allocated`, `reserved`, `deprecated`; a free address has no row. A released address stays `deprecated` for a grace time (default `P7D`), then the reaper frees it. A `deprecated` address gives no DNS record and no DHCP reservation. |
+| Address states | `allocated`, `reserved`, `deprecated`; a free address has no row. A released address stays `deprecated` for a grace time (default `P7D`), then the reaper retires it. A `deprecated` address gives no DNS record and no DHCP reservation. |
 | Derived DNS records | An address with an `fqdn` gives an A or AAAA record in the zone with the longest suffix match, and a PTR record in the longest matching reverse zone, in each view of its VRF. `network/prefix.views` can narrow the views. |
 | DNS findings | No zone gives `dns.no-zone` (warning). Two PTR records with one name in one view give `dns.ptr-taken` (stop). |
 | Manual DNS records | A manual A or AAAA record is allowed only for an address outside all prefixes of the VRFs of its view. A PTR record is never manual. |

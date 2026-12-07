@@ -28,7 +28,7 @@ Rules, filters and computed fields use CEL. See [rules](/bembel/design/rules/) f
 | `observed(r, 'alias.field')` | `{value, source, as_of}` of the effective observed value, or `null` |
 | `drift(r, 'alias.field')` | `true` when intended and observed values differ |
 | `estimate(r, 'alias.field')` | `true` when the value is an estimate |
-| `passes(r, 'team/profile')` | `true` when the record passes the profile. Not allowed inside a profile. |
+| `passes(r, 'team/profile')` | `true` when the record passes the profile. Not allowed inside a profile. A rule of the profile can call `passes()` again, to at most 3 levels; a deeper call fails. |
 | `quantity(q, 'unit')` | The value of a `quantity` in that unit, as `double` |
 | `sum(list)` | Sum of a list of numbers |
 | `lower(s)`, `upper(s)`, `trim(s)` | String |

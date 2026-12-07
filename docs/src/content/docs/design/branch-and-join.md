@@ -116,6 +116,7 @@ A hold is a span of a pool on main that an open branch or a change set takes. Ot
 |---|---|---|
 | Branch hold | Each `pool.allocate` on a branch | The join turns it into an allocation. `branches.close` frees it. |
 | Change set hold | `holds.create`: `pool`, `size` or `span`, `change_set`, `expires_at` (default now + `P14D`, at most now + `P90D`) | A `pool.allocate` with `hold` on a branch of the set takes a span inside it; the join turns that span into an allocation. The rest stays until `holds.release` or expiry. |
+| Grace hold | `pool.release` with `grace` | The reaper frees the span at `expires_at`. On a branch the hold waits for the join; then the span of main goes to the hold. A holder that its pack keeps (a `deprecated` address) keeps its span, and the reaper retires it. |
 
 - Only the change set author, the person the author acts for, or a holder of `space.admin` creates, extends or releases a change set hold. Agents never do.
 - `holds.create` and `pool.allocate` choose the span under the sequence lock of the space.
@@ -257,6 +258,7 @@ CREATE TABLE hold (
   change_set  uuid REFERENCES change_set,
   branch      uuid REFERENCES branch,
   expires_at  timestamptz,                -- NULL for branch holds
+  holder      uuid,                       -- the releasing holder of a grace hold
   state       text NOT NULL CHECK (state IN ('active', 'converted', 'released', 'expired')),
   CHECK (num_nonnulls(change_set, branch) = 1)
 );  -- the span is a row in pool_span or net_span, with hold = id
