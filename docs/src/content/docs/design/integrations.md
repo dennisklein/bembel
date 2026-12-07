@@ -422,7 +422,8 @@ devices.csv:
 | `cables.csv` | a_site, a_room, a_device, a_port, b_site, b_room, b_device, b_port, media, length, label |
 
 - The helper runs the files in the order of the table. A lookup resolves a list of columns to an id.
-- Each row gets the landscape key `dcim-ref`. A second import updates records by this key. The kinds of the Physical pack declare the key field `dcim-ref`. `serial` is optional.
+- Each row gets the landscape key `dcim-ref`. A second import updates records by this key.
+- The kinds of the Physical pack declare the key field `dcim-ref`. `serial` is optional.
 - A position becomes `pool.allocate` with `strategy: exact`; an empty position gives a device without a span.
 - The helper reports a row with an error with the file and the row number. The other rows import.
 
