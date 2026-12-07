@@ -219,16 +219,19 @@ async fn a_target_is_declared_with_if_match(pool: PgPool) {
     let setup = setup(pool).await;
     let state = &setup.state;
 
+    // A new target answers 200, as the registry says.
     let reply = send(state, put(TARGET, json!({"kind": "bind"}), None)).await;
-    assert_eq!(reply.status, StatusCode::CREATED, "{}", reply.json());
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.json());
     assert_eq!(reply.headers["etag"], "\"1\"");
 
-    // A change needs the ETag.
+    // A change needs the ETag. The 412 names the current one.
     let changed = json!({"kind": "bind", "settings": {"base_dir": "/srv/bind/current"}});
     let reply = send(state, put(TARGET, changed.clone(), None)).await;
     assert_eq!(reply.status, StatusCode::PRECONDITION_FAILED);
+    assert_eq!(reply.json()["current_etag"], "\"1\"");
     let reply = send(state, put(TARGET, changed.clone(), Some("\"7\""))).await;
     assert_eq!(reply.status, StatusCode::PRECONDITION_FAILED);
+    assert_eq!(reply.json()["current_etag"], "\"1\"");
     let reply = send(state, put(TARGET, changed, Some("\"1\""))).await;
     assert_eq!(reply.status, StatusCode::OK, "{}", reply.json());
     assert_eq!(reply.json()["revision"], 2);
@@ -261,7 +264,7 @@ async fn a_target_is_declared_with_if_match(pool: PgPool) {
         put("/spaces/net/exports/facts", json!({"kind": "git", "query": "hosts@3", "root": "facts/hosts/", "path": "{host.fqdn}.yaml", "reads": ["cfg"]}), None),
     )
     .await;
-    assert_eq!(reply.status, StatusCode::CREATED, "{}", reply.json());
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.json());
 
     let reply = send(state, get("/spaces/net/exports", None)).await;
     let names: Vec<String> = reply.json()["items"]
@@ -283,7 +286,7 @@ async fn a_build_is_served_reported_and_pinned(pool: PgPool) {
     let setup = setup(pool).await;
     let state = &setup.state;
     let reply = send(state, put(TARGET, json!({"kind": "bind"}), None)).await;
-    assert_eq!(reply.status, StatusCode::CREATED);
+    assert_eq!(reply.status, StatusCode::OK);
 
     // No build yet.
     let reply = send(state, get(&format!("{TARGET}/bundle"), None)).await;

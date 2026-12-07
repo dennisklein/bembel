@@ -45,7 +45,8 @@ async fn put(call: Call) -> Result<Answer> {
     let path: TargetPath = call.path()?;
     let declaration: TargetDeclaration = call.json()?;
     let if_match = call.header("if-match");
-    let (target, created) = exports::put(
+    // A new target answers `200` too, as `screens.put` and `queries.put` do.
+    let target = exports::put(
         &call.state.engine,
         &path.space,
         &path.target,
@@ -54,12 +55,7 @@ async fn put(call: Call) -> Result<Answer> {
     )
     .await?;
     let etag = exports::target_etag(target.revision);
-    let answer = if created {
-        Answer::created(&target)?
-    } else {
-        Answer::json(&target)?
-    };
-    Ok(answer.with_header(ETAG, &etag))
+    Ok(Answer::json(&target)?.with_header(ETAG, &etag))
 }
 
 async fn delete(call: Call) -> Result<Answer> {

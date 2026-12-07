@@ -206,15 +206,16 @@ pub async fn check(
     Ok(())
 }
 
-/// `exports.put`: the target and whether it is new. A change needs the
-/// `ETag` of the target in `If-Match`.
+/// `exports.put`: creates or changes a target. A change needs the `ETag`
+/// of the target in `If-Match`; a `412` names the current one in
+/// `current_etag`.
 pub async fn put(
     engine: &Engine,
     space: &SpaceName,
     name: &TargetName,
     mut declaration: TargetDeclaration,
     if_match: Option<&str>,
-) -> Result<(Target, bool)> {
+) -> Result<Target> {
     let mut conn = engine.pool.acquire().await.db()?;
     let row = space_row(engine, &mut conn, space).await?;
     check(engine, &mut conn, space, name, &declaration).await?;
@@ -227,7 +228,7 @@ pub async fn put(
     let old = targets::target_for_update(&mut tx, row.id, name.as_str())
         .await
         .db()?;
-    let created = match &old {
+    match &old {
         None => {
             if if_match.is_some_and(|m| m.trim() != "*") {
                 return Err(Problem::new(Code::PreconditionFailed)
@@ -236,7 +237,6 @@ pub async fn put(
             targets::insert_target(&mut tx, row.id, name.as_str(), kind, &body)
                 .await
                 .db()?;
-            true
         }
         Some(old) => {
             let etag = target_etag(old.revision);
@@ -244,11 +244,13 @@ pub async fn put(
                 Some(tag) if tag.trim() == etag || tag.trim() == "*" => {}
                 Some(_) => {
                     return Err(Problem::new(Code::PreconditionFailed)
-                        .detail(format!("the target changed; its ETag is {etag}")));
+                        .detail(format!("the target changed; its ETag is {etag}"))
+                        .with("current_etag", etag));
                 }
                 None => {
                     return Err(Problem::new(Code::PreconditionFailed)
-                        .detail(format!("a change needs If-Match: {etag}")));
+                        .detail(format!("a change needs If-Match: {etag}"))
+                        .with("current_etag", etag));
                 }
             }
             if old.body != body {
@@ -256,15 +258,14 @@ pub async fn put(
                     .await
                     .db()?;
             }
-            false
         }
-    };
+    }
     tx.commit().await.db()?;
     let target = targets::target(&mut conn, row.id, name.as_str())
         .await
         .db()?
         .ok_or_else(|| not_found(space, name.as_str()))?;
-    Ok((answer(&mut conn, space, &target).await?, created))
+    answer(&mut conn, space, &target).await
 }
 
 /// `exports.delete`.
