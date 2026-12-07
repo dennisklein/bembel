@@ -197,6 +197,45 @@ async fn a_service_reports_only_its_sources(pool: PgPool) {
 }
 
 #[sqlx::test(migrator = "bembel_store::MIGRATOR")]
+async fn an_item_finds_an_interface_by_its_name(pool: PgPool) {
+    let s = seed(pool).await;
+    let h = setup(&s).await;
+    let cfg = name("cfg");
+    let nic = s
+        .create(
+            "cfg",
+            "config/interface",
+            json!({"config/interface.name": "eno1", "config/interface.host": h.to_string()}),
+        )
+        .await;
+    let chef = service(&s, &["chef"]).await;
+    let at = hours_ago(&s, 1);
+    let key = "fqdn:cn-017.example.org";
+    let items = json!([
+        {"key": key, "interface": "eno1", "field": "config/interface.mac",
+         "value": "00:00:5e:00:53:22", "as_of": at},
+        {"key": key, "interface": "eno9", "field": "config/interface.mac",
+         "value": "00:00:5e:00:53:23", "as_of": at},
+        {"key": key, "field": "config/interface.mac", "value": "00:00:5e:00:53:24", "as_of": at}
+    ]);
+    let result = s
+        .engine
+        .observations_post(&chef, &cfg, &batch("chef", items))
+        .await
+        .unwrap();
+    assert_eq!(result.accepted, 1);
+    let rejected: Vec<usize> = result.rejected.iter().map(|r| r.index).collect();
+    assert_eq!(rejected, [1, 2]);
+    assert!(result.rejected[0].reason.contains("no interface eno9"));
+    let list = s
+        .engine
+        .observations_list(&s.actor, &cfg, nic.ulid, &ObservationsQuery::default())
+        .await
+        .unwrap();
+    assert_eq!(list.latest[0].value, json!("00:00:5e:00:53:22"));
+}
+
+#[sqlx::test(migrator = "bembel_store::MIGRATOR")]
 async fn drift_gives_a_finding_after_its_time(pool: PgPool) {
     let s = seed(pool).await;
     let h = setup(&s).await;

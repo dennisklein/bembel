@@ -689,6 +689,38 @@ impl Engine {
         }
     }
 
+    /// The interface of a host by its `name`: a record in main that
+    /// refers to the host. See [`Engine::interfaces_of`].
+    async fn interface_target(
+        &self,
+        conn: &mut Conn,
+        actor: &Actor,
+        space: &SpaceName,
+        host: Uuid,
+        name: &str,
+    ) -> Result<std::result::Result<(Uuid, WordName), String>> {
+        let mut rx = self
+            .read_cx(conn, actor, Some(space), Default::default())
+            .await?;
+        let view = self.view_trusted(conn, &mut rx, space).await?;
+        let hosts = self.read_records(conn, &rx, &view, &[host]).await?;
+        let found = self
+            .interfaces_of(conn, &rx, &view, &hosts)
+            .await?
+            .into_iter()
+            .map(|(_, iface)| iface)
+            .find(|iface| {
+                iface
+                    .values
+                    .iter()
+                    .any(|(p, v)| p.field == "name" && v.as_str() == Some(name))
+            });
+        Ok(match found {
+            Some(iface) => Ok((iface.id.uuid(), iface.kind)),
+            None => Err(format!("the thing has no interface {name}")),
+        })
+    }
+
     /// `observations.post`: stores the observations of one source. A bad
     /// item goes to `rejected`; the others count as `accepted`.
     pub async fn observations_post(
@@ -723,7 +755,13 @@ impl Engine {
         let mut result = ObservationResult::default();
         let mut accepted = Vec::new();
         for (index, item) in batch.items.iter().enumerate() {
-            let checked = match self.item_target(conn, row.id, main, item).await? {
+            let mut target = self.item_target(conn, row.id, main, item).await?;
+            if let (Ok((host, _)), Some(name)) = (&target, &item.interface) {
+                target = self
+                    .interface_target(conn, actor, space, *host, name)
+                    .await?;
+            }
+            let checked = match target {
                 Err(reason) => Err(reason),
                 Ok(_) if item.as_of > now + CLOCK_SKEW => {
                     Err("as_of lies in the future".to_owned())

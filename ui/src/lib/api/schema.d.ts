@@ -2979,6 +2979,12 @@ export interface components {
             thing?: string | null;
             /** @description `<name>:<value>` of a landscape key. */
             key?: string | null;
+            /**
+             * @description The `name` of an interface of the thing: a record that refers to
+             *     the thing and has this name. The item goes to that record, for
+             *     example `config/interface.mac` by the interface name.
+             */
+            interface?: string | null;
             field: string;
             value: unknown;
             /** Format: date-time */

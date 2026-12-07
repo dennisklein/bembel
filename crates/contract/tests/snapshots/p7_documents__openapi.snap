@@ -12635,6 +12635,13 @@ expression: document
             ],
             "description": "`<name>:<value>` of a landscape key."
           },
+          "interface": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The `name` of an interface of the thing: a record that refers to\nthe thing and has this name. The item goes to that record, for\nexample `config/interface.mac` by the interface name."
+          },
           "field": {
             "type": "string",
             "pattern": "^[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}\\.[a-z][a-z0-9-]{0,47}$"

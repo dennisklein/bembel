@@ -205,6 +205,11 @@ pub struct ObservationItem {
     /// `<name>:<value>` of a landscape key.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub key: Option<String>,
+    /// The `name` of an interface of the thing: a record that refers to
+    /// the thing and has this name. The item goes to that record, for
+    /// example `config/interface.mac` by the interface name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub interface: Option<String>,
     pub field: FieldPath,
     pub value: Value,
     pub as_of: Timestamp,
