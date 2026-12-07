@@ -314,7 +314,7 @@ DNS and DHCP servers are foreign. The `net` space is the home of the intended re
 
 | Target kind | Files | Check on the server | Apply |
 |---|---|---|---|
-| `bind` | `zones/<view>.conf` with zone statements; `zones/<view>/<zone>.zone` | `named-checkconf -z` on a staging copy; `named-checkzone` | `rndc reconfig`; `rndc reload <zone> in <view>` for each changed zone |
+| `bind` | `zones/<view>.conf` with zone statements; `zones/<view>/<zone>.zone` | `named-checkconf -z` on a staging copy; `named-checkzone` | `rndc reconfig`; `rndc reload <zone>` for each changed zone (`in <view>` with `bind_views: true`) |
 | `kea-dhcp4`, `kea-dhcp6` | `subnet4.json` or `subnet6.json`: an array of subnets with pools, options and reservations | `kea-dhcp4 -t` or `kea-dhcp6 -t` on a staging copy of the main file | Control command `config-reload` |
 
 - The operator includes `zones/<view>.conf` in their own `view` block, or at top level on a server without views. An exported zone is static: no `allow-update`, no `update-policy`. Dynamic clients get names in a delegated sub-zone that Bembel does not export.
