@@ -18,9 +18,9 @@ Tests run in tiers. Each pull request runs the fast tiers in less than 15 minute
 | UI | Vitest; Playwright with axe-core against a mocked API | Node | PRs that change `ui/` | Yes |
 | Integrations | Ansible collection and Cinc cookbook against fake APIs; data collector, bundles and puller in the Rust tests | Python, Ruby | PRs that change `integrations/`; the Rust parts on each PR | Yes |
 | Chart | `helm lint`, `helm-unittest`, `kubeconform` | No cluster | PRs that change the chart | Yes |
+| Concurrency | Two servers on one database: parallel commands, joins, holds, keys, stops, event reads; see [concurrency tests](#concurrency-tests) | PostgreSQL 16 | Each PR: 3 rounds per scenario. Nightly: 50 rounds. | Yes |
 | Cluster | kind, CloudNativePG, the chart, `helm test`, Keycloak | Docker | Nightly, release tags, PR label `e2e` | Releases only |
 | Upgrade (Later) | Release N-1 migrates and seeds; N migrates; the N-1 contract suite runs on the new schema | PostgreSQL | PRs that touch migrations or events; releases | Yes |
-| Concurrency (Later) | Two server processes on one database: parallel commands, joins, leases | PostgreSQL | Nightly | No |
 
 ## Shared rules
 
@@ -43,6 +43,23 @@ Pure properties compare with the reference model. Database properties use a stat
 7. A read `as_of` t on main equals the state after the last commit at or before t.
 8. The space JSON Schema accepts a record exactly when the engine accepts it.
 9. (Later) After each join, the findings of main equal a full rule run on main.
+
+## Concurrency tests
+
+The tests in `crates/server/tests/concurrency/` run real parallel transactions. Two server states share one database; each has its own engine and its own pool, as two replicas have. A barrier lines up the calls of each round.
+
+| Scenario | Each round checks |
+|---|---|
+| Two joins of one record, same field and other fields | One join writes. The other gets `409 join.stale`; its next forecast shows the conflict or joins without a lost update. |
+| A join and a write on main after the forecast | The join writes after the write only with a new forecast. It never writes on an old read set. |
+| Holds and allocations on overlapping spans | One wins. The others get `409 pool.exhausted` or `409 pool.overlap`. |
+| One idempotency key from several callers | One effect. Each caller gets the same answer. |
+| A change set stop beside a join, a new branch, a hold and a second stop | Nothing of the set stays open. Both stops give the stopped set. |
+| Writers beside a reader of `events.list` | The reader with the cursor `after` sees each event once, without a gap. |
+| Serialisation failures, deadlocks, a taken sequence lock | The write runs again as [branch and join](/bembel/design/branch-and-join/#idempotency-and-ordering) says, else `409 space.busy` with `Retry-After`. |
+
+- `BEMBEL_CONCURRENCY_ROUNDS` sets the rounds per scenario (default 3).
+- `mise run test:concurrency` runs the tier alone with 50 rounds.
 
 ## Rule tests
 

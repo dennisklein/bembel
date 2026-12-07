@@ -1,9 +1,9 @@
 name: Nightly
 
-# The slow test tiers: the property tests at full size, the advisories of
-# the dependencies and the cluster tier with kind. The release workflow
-# calls this workflow as a gate. A pull request with the label e2e runs
-# the cluster tier.
+# The slow test tiers: the property tests at full size, the concurrency
+# tier, the advisories of the dependencies and the cluster tier with kind.
+# The release workflow calls this workflow as a gate. A pull request with
+# the label e2e runs the cluster tier.
 on:
   schedule:
     - cron: "17 2 * * *"
@@ -59,6 +59,40 @@ jobs:
           name: proptest-regressions
           path: crates/**/proptest-regressions/
           if-no-files-found: ignore
+
+  # Two servers on one database with many rounds of each race. Each
+  # pull request runs the same tests with 3 rounds in the CI workflow.
+  concurrency:
+    name: Concurrency tier
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: bembel
+          POSTGRES_PASSWORD: bembel
+          POSTGRES_DB: bembel
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready --username bembel --dbname bembel"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+    env:
+      DATABASE_URL: postgres://bembel:bembel@localhost:5432/bembel
+      BEMBEL_CONCURRENCY_ROUNDS: "50"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: ${{ env.RUST_VERSION }}
+      - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest@0.9.152
+      - run: >-
+          cargo nextest run -p bembel-server --test concurrency --locked
+          --test-threads 2 --no-fail-fast
 
   advisories:
     name: Advisories

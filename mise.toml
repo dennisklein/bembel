@@ -20,6 +20,10 @@ run = [
   "if [ -f ui/package.json ]; then npm --prefix ui ci && npm --prefix ui run --if-present test; fi",
 ]
 
+[tasks."test:concurrency"]
+description = "Run the concurrency tier alone: two servers on one database, 50 rounds per scenario; needs the database of db:up"
+run = "BEMBEL_CONCURRENCY_ROUNDS=${BEMBEL_CONCURRENCY_ROUNDS:-50} cargo nextest run -p bembel-server --test concurrency --test-threads 2 --no-fail-fast"
+
 [tasks."test:chart"]
 description = "Lint the chart with each lint case, run helm-unittest and kubeconform"
 run = "deploy/helm/check.sh"
