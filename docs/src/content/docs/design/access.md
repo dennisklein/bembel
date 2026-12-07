@@ -43,7 +43,7 @@ Every client passes one access check in the engine: the web UI, the CLI, MCP, th
 | `Bearer` JWT of a trusted issuer (Kubernetes service account, CI job) | `/v1` | Service |
 | `x-data-collector-token`, same hash lookup as a service token | Only `/v1/integrations/chef/data-collector` | Service, record-bound token |
 
-- Anonymous paths: `/livez`, `/readyz`, `/auth/login`, `/auth/callback` and the UI files (`/`, `/assets/*`).
+- Anonymous paths: `/livez`, `/readyz`, `/auth/login`, `/auth/callback`, `POST /auth/login/device` and `POST /auth/login/device/token` (the device login of `bembel login`), and the UI files (`/`, `/assets/*`). `POST /auth/logout` needs a session.
 - The metrics port `:9090` is not in the Ingress. Only Prometheus reaches it.
 
 ## Tokens
