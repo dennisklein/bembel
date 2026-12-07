@@ -13,7 +13,8 @@
 # The plugin fetches inventory.chef-node with the record-bound node token.
 # On success it writes the answer to the cache file (mode 0600); on a
 # failure it reads the cache. node['bembel']['_meta']['from'] is live,
-# cache or none. It rotates the token when less than 30 days remain.
+# cache or none. A cache file that it cannot write gives only a warning.
+# It rotates the token when less than 30 days remain.
 # The file needs nothing but the Ruby standard library and Ohai.
 
 Ohai.plugin(:Bembel) do
@@ -106,6 +107,15 @@ Ohai.plugin(:Bembel) do
     data
   end
 
+  # Writes the cache. A failure gives a warning: the live data stays.
+  def write_cache(data, fetched_at)
+    require 'json'
+
+    write_private(option(:cache_file), JSON.generate('fetched_at' => fetched_at, 'data' => data))
+  rescue StandardError => e
+    logger.warn("Plugin Bembel: cannot write the cache: #{e.message}")
+  end
+
   def read_cache
     require 'json'
 
@@ -167,8 +177,8 @@ Ohai.plugin(:Bembel) do
         data = fetch(token)
         data.delete('secret_refs') unless option(:secret_refs)
         fetched_at = now.iso8601
-        write_private(option(:cache_file), JSON.generate('fetched_at' => fetched_at, 'data' => data))
         result = data.merge('_meta' => { 'from' => 'live', 'fetched_at' => fetched_at })
+        write_cache(data, fetched_at)
         rotate_token(token)
       rescue StandardError => e
         logger.warn("Plugin Bembel: #{e.message}; reading the cache")

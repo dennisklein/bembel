@@ -118,6 +118,22 @@ RSpec.describe 'Ohai plugin bembel' do
       expect(File.read(token_file).strip).to eq('bmb_svc_new')
     end
 
+    it 'keeps the live data and rotates the token when the cache cannot be written' do
+      token_state(token, Time.now + (10 * 86_400))
+      stub_request(:post, ROTATE_PATH)
+        .to_return(status: 200, body: JSON.generate('token' => 'bmb_svc_new', 'expires_at' => expires_at))
+      FileUtils.mkdir_p(File.dirname(cache_file))
+      File.write(cache_file, JSON.generate('fetched_at' => '2026-01-31T12:00:00Z', 'data' => NODE['bembel']))
+      allow(File).to receive(:open).and_call_original
+      allow(File).to receive(:open).with(start_with("#{cache_file}."), any_args)
+                                   .and_raise(Errno::ENOSPC)
+      data = run_plugin
+      expect(data['_meta']['from']).to eq('live')
+      expect(Time.iso8601(data['_meta']['fetched_at'])).to be_within(60).of(Time.now)
+      expect(JSON.parse(File.read(cache_file))['fetched_at']).to eq('2026-01-31T12:00:00Z')
+      expect(File.read(token_file).strip).to eq('bmb_svc_new')
+    end
+
     it 'keeps the old token when the rotation fails' do
       token_state(token, Time.now + 86_400)
       stub_request(:post, ROTATE_PATH).to_return(status: 503)

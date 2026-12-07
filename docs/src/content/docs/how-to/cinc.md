@@ -37,7 +37,7 @@ A Cinc client reads its Bembel data as `node['bembel']`, and Bembel gets the run
    cinc-client
    ```
 
-The plugin calls `GET /v1/spaces/cfg/inventory/chef/nodes/<fqdn>`. On success it writes `/var/cache/bembel/node.json`. On a failure it reads that cache.
+The plugin calls `GET /v1/spaces/cfg/inventory/chef/nodes/<fqdn>`. On success it writes `/var/cache/bembel/node.json`. On a failure it reads that cache. When it cannot write the cache, it logs a warning and uses the live data.
 
 | Key | Default | Use |
 |---|---|---|
