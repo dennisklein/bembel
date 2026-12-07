@@ -123,7 +123,13 @@ tracing:
 
 ## Keys
 
-Durations use the form `50ms`, `15s`, `5m`, `30d`. A key that ends in `_file` names a file that holds a secret.
+Durations use the form `50ms`, `15s`, `5m`, `30d`:
+
+- The units are `ms`, `s`, `m`, `h`, `d`, `w`, `M` (30.44 days) and `y` (365.25 days).
+- Parts add up in any order: `1h 30m` and `30m 1h` are equal. A part can have a fraction (`1.5h`).
+- The text `'0'` is zero.
+
+A key that ends in `_file` names a file that holds a secret.
 
 | Key | Default | Meaning |
 |---|---|---|

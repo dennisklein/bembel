@@ -218,19 +218,89 @@ pub const fn weeks(count: i64) -> SignedDuration {
     days(count * 7)
 }
 
-/// Parses a plain duration, for example `15s`, `50ms`, `30d` or
-/// `1h 30m`. The units are `ms`, `s`, `m`, `h`, `d` and `w`; a day is 24
-/// hours. The configuration file and the command line use this form.
+/// Parses a plain duration, for example `15s`, `50ms`, `30d`, `1h 30m`
+/// or `0`. The configuration file and the command line use this form.
+///
+/// A duration is a sum of parts. Each part is a number, with an optional
+/// fraction, and a unit; white space can stand between the parts and
+/// before a unit. The parts come in any order. The units are `ns`, `us`,
+/// `ms`, `s`, `m`, `h`, `d`, `w`, `M` and `y`, and long names such as
+/// `hours`. A day is 24 hours, a month 30.44 days and a year 365.25 days.
 pub fn parse_duration(text: &str) -> Result<Duration, String> {
-    let span: jiff::Span = text
-        .trim()
-        .parse()
-        .map_err(|_| format!("{text:?} is not a duration like 30s or 1h 30m"))?;
-    let signed = span
-        .to_duration(jiff::SpanRelativeTo::days_are_24_hours())
-        .map_err(|_| format!("{text:?} is not a duration of fixed length"))?;
-    Duration::try_from(signed).map_err(|_| format!("{text:?} is a negative duration"))
+    let bad = || format!("{text:?} is not a duration like 30s or 1h 30m");
+    if text == "0" {
+        return Ok(Duration::ZERO);
+    }
+    let mut rest = text.trim_start();
+    if rest.is_empty() {
+        return Err(bad());
+    }
+    let digits = |s: &str| s.find(|c: char| !c.is_ascii_digit()).unwrap_or(s.len());
+    let mut nanos: u128 = 0;
+    while !rest.is_empty() {
+        let (whole, after) = rest.split_at(digits(rest));
+        if whole.is_empty() {
+            return Err(bad());
+        }
+        let (fraction, after) = match after.strip_prefix('.') {
+            Some(after) => after.split_at(digits(after)),
+            None => ("", after),
+        };
+        let after = after.trim_start();
+        let (unit, after) = after.split_at(
+            after
+                .find(|c: char| !c.is_alphabetic())
+                .unwrap_or(after.len()),
+        );
+        let per_unit = UNITS
+            .iter()
+            .find(|(names, _)| names.contains(&unit))
+            .map(|(_, nanos)| *nanos)
+            .ok_or_else(bad)?;
+        // The number as an integer of `scale` parts of the unit.
+        let scale = 10u128
+            .checked_pow(u32::try_from(fraction.len()).map_err(|_| bad())?)
+            .ok_or_else(bad)?;
+        let number: u128 = format!("{whole}{fraction}").parse().map_err(|_| bad())?;
+        let part = number.checked_mul(per_unit).ok_or_else(bad)?;
+        if part % scale != 0 {
+            return Err(format!("{text:?} has a part below a nanosecond"));
+        }
+        nanos = nanos.checked_add(part / scale).ok_or_else(bad)?;
+        rest = after.trim_start();
+    }
+    let seconds = u64::try_from(nanos / NANOS_PER_SECOND).map_err(|_| bad())?;
+    let rest = u32::try_from(nanos % NANOS_PER_SECOND).map_err(|_| bad())?;
+    Ok(Duration::new(seconds, rest))
 }
+
+/// The units of [`parse_duration`] with their length in nanoseconds.
+const UNITS: &[(&[&str], u128)] = &[
+    (&["nanos", "nsec", "ns"], 1),
+    (&["usec", "us", "µs"], 1_000),
+    (&["millis", "msec", "ms"], 1_000_000),
+    (&["seconds", "second", "secs", "sec", "s"], NANOS_PER_SECOND),
+    (
+        &["minutes", "minute", "min", "mins", "m"],
+        60 * NANOS_PER_SECOND,
+    ),
+    (
+        &["hours", "hour", "hr", "hrs", "h"],
+        3_600 * NANOS_PER_SECOND,
+    ),
+    (&["days", "day", "d"], 86_400 * NANOS_PER_SECOND),
+    (
+        &["weeks", "week", "wk", "wks", "w"],
+        604_800 * NANOS_PER_SECOND,
+    ),
+    (&["months", "month", "M"], 2_630_016 * NANOS_PER_SECOND),
+    (
+        &["years", "year", "yr", "yrs", "y"],
+        31_557_600 * NANOS_PER_SECOND,
+    ),
+];
+
+const NANOS_PER_SECOND: u128 = 1_000_000_000;
 
 /// Writes a duration in the form of [`parse_duration`], for example
 /// `30d` or `1m 30s`.
@@ -437,11 +507,37 @@ mod tests {
             ("15s", 15.0),
             ("30d", 2_592_000.0),
             ("1h 30m", 5_400.0),
+            ("1h30m", 5_400.0),
+            ("30m 1h", 5_400.0),
+            ("1m 1m", 120.0),
             ("0.5s", 0.5),
+            ("1.5h", 5_400.0),
+            ("0", 0.0),
+            ("0s", 0.0),
+            (" 2 hours", 7_200.0),
+            ("1 day 2 hrs", 93_600.0),
+            ("1y", 31_557_600.0),
+            ("2w", 1_209_600.0),
+            ("250us", 0.00025),
         ] {
             assert_eq!(parse_duration(text).unwrap().as_secs_f64(), secs, "{text}");
         }
-        for bad in ["", "soon", "1y", "-5s", "15"] {
+        assert_eq!(parse_duration("1ns").unwrap(), Duration::from_nanos(1));
+        for bad in [
+            "",
+            " ",
+            "soon",
+            "-5s",
+            "15",
+            "s",
+            "1h,30m",
+            "1.5ns",
+            "PT1H",
+            "1h x",
+            "00 ",
+            "1e3s",
+            "99999999999999999999999999999999999999y",
+        ] {
             assert!(parse_duration(bad).is_err(), "{bad}");
         }
         assert_eq!(format_duration(Duration::from_secs(2_592_000)), "30d");
