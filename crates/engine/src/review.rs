@@ -219,32 +219,36 @@ impl Engine {
         self.require(actor, Some(space), Permission::JoinRequest)
             .await?;
         let id = self
-            .write(actor, space, &BranchSel::Main, false, async |cx| {
-                let row = branch_in(cx, branch).await?;
-                not_main(&row, "review")?;
-                agent_owns(cx.actor, &row, Permission::JoinRequest)?;
-                match state_of(&row)? {
-                    BranchState::Open => {}
-                    BranchState::Review => return Ok(row.id),
-                    _ => return Err(wrong_state(&row, "only an open branch goes to review")),
-                }
-                sqlx::query("UPDATE branch SET state = 'review', visibility = $2 WHERE id = $1")
+            .write(actor, space, &BranchSel::Main, false, |cx| {
+                Box::pin(async {
+                    let row = branch_in(cx, branch).await?;
+                    not_main(&row, "review")?;
+                    agent_owns(cx.actor, &row, Permission::JoinRequest)?;
+                    match state_of(&row)? {
+                        BranchState::Open => {}
+                        BranchState::Review => return Ok(row.id),
+                        _ => return Err(wrong_state(&row, "only an open branch goes to review")),
+                    }
+                    sqlx::query(
+                        "UPDATE branch SET state = 'review', visibility = $2 WHERE id = $1",
+                    )
                     .bind(row.id)
                     .bind(Visibility::Space.as_str())
                     .execute(&mut *cx.conn)
                     .await
                     .db()?;
-                let payload = json!({"note": input.note});
-                emit_on(
-                    cx,
-                    &row,
-                    EventType::BranchReviewRequested,
-                    None,
-                    None,
-                    payload,
-                )
-                .await?;
-                Ok(row.id)
+                    let payload = json!({"note": input.note});
+                    emit_on(
+                        cx,
+                        &row,
+                        EventType::BranchReviewRequested,
+                        None,
+                        None,
+                        payload,
+                    )
+                    .await?;
+                    Ok(row.id)
+                })
             })
             .await?;
         self.branch_answer(id).await
@@ -261,36 +265,38 @@ impl Engine {
         person_only(actor)?;
         self.require(actor, Some(space), Permission::JoinApprove)
             .await?;
-        self.write(actor, space, &BranchSel::Main, false, async |cx| {
-            let row = branch_in(cx, branch).await?;
-            not_main(&row, "approval")?;
-            let state = state_of(&row)?;
-            if state == BranchState::Approved
-                && let Some(approval) = approval_of(cx, row.id).await?
-                && hex::encode(&approval.hash) == input.forecast_hash
-            {
-                return approval.answer(row.id);
-            }
-            if !matches!(state, BranchState::Review | BranchState::Approved) {
-                return Err(wrong_state(&row, "request a review first"));
-            }
-            let forecast = forecast_of(cx, row.id, &input.forecast_hash).await?;
-            check_current(cx, &row, &forecast).await?;
-            require_clean(&forecast)?;
-            let warnings = new_warnings(&forecast);
-            let missing: Vec<String> = warnings
-                .iter()
-                .filter(|w| !input.accept.contains(w))
-                .map(|w| format!("{} {}", w.thing, w.rule))
-                .collect();
-            if !missing.is_empty() {
-                return Err(Problem::validation(
-                    "/accept",
-                    format!("accept each new warning: {}", missing.join(", ")),
-                ));
-            }
-            check_approver(cx, &row, &forecast).await?;
-            record_approval(cx, &row, &forecast, &warnings, input.note.as_deref()).await
+        self.write(actor, space, &BranchSel::Main, false, |cx| {
+            Box::pin(async {
+                let row = branch_in(cx, branch).await?;
+                not_main(&row, "approval")?;
+                let state = state_of(&row)?;
+                if state == BranchState::Approved
+                    && let Some(approval) = approval_of(cx, row.id).await?
+                    && hex::encode(&approval.hash) == input.forecast_hash
+                {
+                    return approval.answer(row.id);
+                }
+                if !matches!(state, BranchState::Review | BranchState::Approved) {
+                    return Err(wrong_state(&row, "request a review first"));
+                }
+                let forecast = forecast_of(cx, row.id, &input.forecast_hash).await?;
+                check_current(cx, &row, &forecast).await?;
+                require_clean(&forecast)?;
+                let warnings = new_warnings(&forecast);
+                let missing: Vec<String> = warnings
+                    .iter()
+                    .filter(|w| !input.accept.contains(w))
+                    .map(|w| format!("{} {}", w.thing, w.rule))
+                    .collect();
+                if !missing.is_empty() {
+                    return Err(Problem::validation(
+                        "/accept",
+                        format!("accept each new warning: {}", missing.join(", ")),
+                    ));
+                }
+                check_approver(cx, &row, &forecast).await?;
+                record_approval(cx, &row, &forecast, &warnings, input.note.as_deref()).await
+            })
         })
         .await
     }
@@ -307,23 +313,25 @@ impl Engine {
         self.require(actor, Some(space), Permission::JoinApprove)
             .await?;
         let id = self
-            .write(actor, space, &BranchSel::Main, false, async |cx| {
-                let row = branch_in(cx, branch).await?;
-                not_main(&row, "review")?;
-                match state_of(&row)? {
-                    BranchState::Review | BranchState::Approved => {}
-                    BranchState::Open => return Ok(row.id),
-                    _ => return Err(wrong_state(&row, "only a branch in review is rejected")),
-                }
-                sqlx::query("DELETE FROM approval WHERE branch = $1")
-                    .bind(row.id)
-                    .execute(&mut *cx.conn)
-                    .await
-                    .db()?;
-                set_state(cx.conn, row.id, BranchState::Open).await?;
-                let payload = json!({"reason": input.reason});
-                emit_on(cx, &row, EventType::BranchRejected, None, None, payload).await?;
-                Ok(row.id)
+            .write(actor, space, &BranchSel::Main, false, |cx| {
+                Box::pin(async {
+                    let row = branch_in(cx, branch).await?;
+                    not_main(&row, "review")?;
+                    match state_of(&row)? {
+                        BranchState::Review | BranchState::Approved => {}
+                        BranchState::Open => return Ok(row.id),
+                        _ => return Err(wrong_state(&row, "only a branch in review is rejected")),
+                    }
+                    sqlx::query("DELETE FROM approval WHERE branch = $1")
+                        .bind(row.id)
+                        .execute(&mut *cx.conn)
+                        .await
+                        .db()?;
+                    set_state(cx.conn, row.id, BranchState::Open).await?;
+                    let payload = json!({"reason": input.reason});
+                    emit_on(cx, &row, EventType::BranchRejected, None, None, payload).await?;
+                    Ok(row.id)
+                })
             })
             .await?;
         self.branch_answer(id).await

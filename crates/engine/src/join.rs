@@ -80,8 +80,8 @@ impl Engine {
             .await?;
         // A stale join rolls the steps back; then the branch goes back.
         let outcome = self
-            .write(actor, space, &BranchSel::Main, false, async |cx| {
-                join_body(cx, branch, &input.forecast_hash, rules).await
+            .write(actor, space, &BranchSel::Main, false, |cx| {
+                Box::pin(async { join_body(cx, branch, &input.forecast_hash, rules).await })
             })
             .await;
         match outcome {
@@ -101,17 +101,19 @@ impl Engine {
         space: &SpaceName,
         branch: &BranchSel,
     ) -> Result<()> {
-        self.write(actor, space, &BranchSel::Main, false, async |cx| {
-            let row = branch_in(cx, branch).await?;
-            sqlx::query("DELETE FROM approval WHERE branch = $1")
-                .bind(row.id)
-                .execute(&mut *cx.conn)
-                .await
-                .db()?;
-            if state_of(&row)? == BranchState::Approved {
-                set_state(cx.conn, row.id, BranchState::Review).await?;
-            }
-            Ok(())
+        self.write(actor, space, &BranchSel::Main, false, |cx| {
+            Box::pin(async {
+                let row = branch_in(cx, branch).await?;
+                sqlx::query("DELETE FROM approval WHERE branch = $1")
+                    .bind(row.id)
+                    .execute(&mut *cx.conn)
+                    .await
+                    .db()?;
+                if state_of(&row)? == BranchState::Approved {
+                    set_state(cx.conn, row.id, BranchState::Review).await?;
+                }
+                Ok(())
+            })
         })
         .await
     }

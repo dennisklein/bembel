@@ -114,10 +114,12 @@ pub trait Bounded<Bound>: Future {}
 
 impl<F: Future, Bound> Bounded<Bound> for F {}
 
-/// The boxed future of a transaction body. It borrows the connection for
-/// `'c` and the variables of the caller for `'env`.
-pub type TxFuture<'env, 'c, T> =
-    Pin<Box<dyn Bounded<&'c &'env (), Output = Result<Outcome<T>, TxError>> + Send + 'c>>;
+/// A boxed future that borrows a connection for `'c` and the variables of
+/// the caller for `'env`.
+pub type ConnFuture<'env, 'c, T> = Pin<Box<dyn Bounded<&'c &'env (), Output = T> + Send + 'c>>;
+
+/// The boxed future of a transaction body.
+pub type TxFuture<'env, 'c, T> = ConnFuture<'env, 'c, Result<Outcome<T>, TxError>>;
 
 /// Runs `body` on the connection of one transaction. It repeats the
 /// transaction up to 3 times after a serialisation failure. The body is

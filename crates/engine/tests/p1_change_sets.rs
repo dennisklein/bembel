@@ -128,9 +128,33 @@ async fn stop_closes_the_branches_and_releases_the_holds(pool: PgPool) {
     let set = cfg.engine.change_set_get(ada, &set.id).await.unwrap();
     assert_eq!(set.branches.len(), 3);
 
-    // A hold of the set in a space.
+    // A hold of the set in a space, with its pool thing and its span.
     let hold = Uuid::new_v4();
     let pool_thing = Uuid::new_v4();
+    let pool_id = net
+        .engine
+        .thing_id(
+            &net.name,
+            &"config/host".parse().unwrap(),
+            bembel_core::id::from_uuid(pool_thing),
+        )
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO thing (ulid, id_text, home_space, kind, state) \
+         VALUES ($1, $2, $3, 'config/host', 'active')",
+    )
+    .bind(pool_thing)
+    .bind(pool_id.to_string())
+    .bind(net.space.id)
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query("INSERT INTO hold_span (hold, span) VALUES ($1, $2)")
+        .bind(hold)
+        .bind(json!({"from": 10, "to": 19}))
+        .execute(&pool)
+        .await
+        .unwrap();
     sqlx::query(
         "INSERT INTO hold (id, space, pool, change_set, created_by, expires_at, state) \
          VALUES ($1, $2, $3, $4, $5, now() + interval '1 day', 'active')",

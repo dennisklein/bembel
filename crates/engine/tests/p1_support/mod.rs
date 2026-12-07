@@ -94,16 +94,18 @@ impl Fx {
     /// Puts a word on a branch or main.
     pub async fn put_word(&self, on: &BranchSel, word: Word) -> Word {
         self.engine
-            .write(&self.ada, &self.name, on, false, async |cx| {
-                let seq = cx
-                    .emit(EventType::WordChanged, None, Some(&word.name), json!({}))
-                    .await?;
-                let word = Word {
-                    seq,
-                    ..word.clone()
-                };
-                word_commands::put_word(cx, word.clone()).await?;
-                Ok(word)
+            .write(&self.ada, &self.name, on, false, |cx| {
+                Box::pin(async {
+                    let seq = cx
+                        .emit(EventType::WordChanged, None, Some(&word.name), json!({}))
+                        .await?;
+                    let word = Word {
+                        seq,
+                        ..word.clone()
+                    };
+                    word_commands::put_word(cx, word.clone()).await?;
+                    Ok(word)
+                })
             })
             .await
             .unwrap()
@@ -114,8 +116,8 @@ impl Fx {
         let name: WordName = name.parse().unwrap();
         let word = self
             .engine
-            .write(&self.ada, &self.name, &BranchSel::Main, true, async |cx| {
-                Ok(cx.words.get(&name).cloned())
+            .write(&self.ada, &self.name, &BranchSel::Main, true, |cx| {
+                Box::pin(async { Ok(cx.words.get(&name).cloned()) })
             })
             .await
             .unwrap()
@@ -145,35 +147,37 @@ impl Fx {
         let kind: WordName = kind.parse().unwrap();
         let values: Values = serde_json::from_value(values).unwrap();
         self.engine
-            .write(&self.ada, &self.name, on, false, async |cx| {
-                let id = cx
-                    .engine
-                    .thing_id(&cx.space_name, &kind, cx.engine.ids.ulid())?;
-                let proposed = !cx.on_main();
-                state::insert_thing(
-                    cx.conn,
-                    &ThingRow {
-                        ulid: id.uuid(),
-                        id_text: id.to_string(),
-                        home_space: cx.space.id,
-                        kind: kind.to_string(),
-                        state: if proposed { "proposed" } else { "active" }.into(),
-                        branch: proposed.then_some(cx.branch.id),
-                        merged_into: None,
-                    },
-                )
-                .await
-                .unwrap();
-                let seq = cx
-                    .emit(EventType::RecordCreated, Some(&id), None, json!({}))
-                    .await?;
-                let after = RecordState {
-                    values: values.clone(),
-                    state: lc.map(str::to_owned),
-                    ..RecordState::default()
-                };
-                put_row(cx, &id, None, Some(&after), seq).await?;
-                Ok(id)
+            .write(&self.ada, &self.name, on, false, |cx| {
+                Box::pin(async {
+                    let id = cx
+                        .engine
+                        .thing_id(&cx.space_name, &kind, cx.engine.ids.ulid())?;
+                    let proposed = !cx.on_main();
+                    state::insert_thing(
+                        cx.conn,
+                        &ThingRow {
+                            ulid: id.uuid(),
+                            id_text: id.to_string(),
+                            home_space: cx.space.id,
+                            kind: kind.to_string(),
+                            state: if proposed { "proposed" } else { "active" }.into(),
+                            branch: proposed.then_some(cx.branch.id),
+                            merged_into: None,
+                        },
+                    )
+                    .await
+                    .unwrap();
+                    let seq = cx
+                        .emit(EventType::RecordCreated, Some(&id), None, json!({}))
+                        .await?;
+                    let after = RecordState {
+                        values: values.clone(),
+                        state: lc.map(str::to_owned),
+                        ..RecordState::default()
+                    };
+                    put_row(cx, &id, None, Some(&after), seq).await?;
+                    Ok(id)
+                })
             })
             .await
             .unwrap()
@@ -193,34 +197,36 @@ impl Fx {
         lc: Option<&str>,
     ) {
         self.engine
-            .write(&self.ada, &self.name, on, false, async |cx| {
-                let row = state::record_on_branch(
-                    cx.conn,
-                    cx.space.id,
-                    cx.branch.id,
-                    cx.main,
-                    thing.uuid(),
-                )
-                .await
-                .unwrap();
-                let before = row
-                    .as_ref()
-                    .filter(|r| !r.deleted)
-                    .map(|r| RecordState::of_row(r).unwrap());
-                let etype = if values.is_some() {
-                    EventType::RecordUpdated
-                } else {
-                    EventType::RecordDeleted
-                };
-                let seq = cx.emit(etype, Some(thing), None, json!({})).await?;
-                let after = values.clone().map(|values| RecordState {
-                    values,
-                    state: lc
-                        .map(str::to_owned)
-                        .or_else(|| before.as_ref().and_then(|b| b.state.clone())),
-                    ..RecordState::default()
-                });
-                put_row(cx, thing, row.as_ref(), after.as_ref(), seq).await
+            .write(&self.ada, &self.name, on, false, |cx| {
+                Box::pin(async {
+                    let row = state::record_on_branch(
+                        cx.conn,
+                        cx.space.id,
+                        cx.branch.id,
+                        cx.main,
+                        thing.uuid(),
+                    )
+                    .await
+                    .unwrap();
+                    let before = row
+                        .as_ref()
+                        .filter(|r| !r.deleted)
+                        .map(|r| RecordState::of_row(r).unwrap());
+                    let etype = if values.is_some() {
+                        EventType::RecordUpdated
+                    } else {
+                        EventType::RecordDeleted
+                    };
+                    let seq = cx.emit(etype, Some(thing), None, json!({})).await?;
+                    let after = values.clone().map(|values| RecordState {
+                        values,
+                        state: lc
+                            .map(str::to_owned)
+                            .or_else(|| before.as_ref().and_then(|b| b.state.clone())),
+                        ..RecordState::default()
+                    });
+                    put_row(cx, thing, row.as_ref(), after.as_ref(), seq).await
+                })
             })
             .await
             .unwrap();
@@ -229,22 +235,24 @@ impl Fx {
     /// Retires a thing on main: its record goes, its state is `retired`.
     pub async fn retire_main(&self, thing: &ThingId) {
         self.engine
-            .write(&self.ada, &self.name, &BranchSel::Main, false, async |cx| {
-                let seq = cx
-                    .emit(EventType::RecordRetired, Some(thing), None, json!({}))
-                    .await?;
-                let kind = fixtures::word(bembel_testkit::generators::ITEM, 0);
-                let change = RecordChange {
-                    id: thing,
-                    kind: &kind,
-                    before: None,
-                    after: None,
-                };
-                project::remove_record(cx, &change, seq).await?;
-                state::set_thing_state(cx.conn, thing.uuid(), "retired")
-                    .await
-                    .unwrap();
-                Ok(())
+            .write(&self.ada, &self.name, &BranchSel::Main, false, |cx| {
+                Box::pin(async {
+                    let seq = cx
+                        .emit(EventType::RecordRetired, Some(thing), None, json!({}))
+                        .await?;
+                    let kind = fixtures::word(bembel_testkit::generators::ITEM, 0);
+                    let change = RecordChange {
+                        id: thing,
+                        kind: &kind,
+                        before: None,
+                        after: None,
+                    };
+                    project::remove_record(cx, &change, seq).await?;
+                    state::set_thing_state(cx.conn, thing.uuid(), "retired")
+                        .await
+                        .unwrap();
+                    Ok(())
+                })
             })
             .await
             .unwrap();

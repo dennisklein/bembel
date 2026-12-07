@@ -14,15 +14,14 @@ use bembel_core::command::{ConflictResolve, Take};
 use bembel_core::dto::branches::{AuthorFilter, BranchCreate, BranchesQuery, Reason};
 use bembel_core::event::{Event, EventType};
 use bembel_core::id::{
-    BranchId, ChangeSetId, FieldPath, HoldId, SpaceName, ThingId, ThingRef, WordName, from_uuid,
+    BranchId, ChangeSetId, FieldPath, SpaceName, ThingId, ThingRef, WordName, from_uuid,
     is_branch_name, to_uuid,
 };
 use bembel_core::page::{Page, PageParams};
 use bembel_core::value::check_value;
 use bembel_core::word::{Declaration, Word};
 use bembel_core::{
-    Actor, BranchSel, Code, Hold, Permission, Problem, Result, SubjectId, SubjectKind, Timestamp,
-    Values,
+    Actor, BranchSel, Code, Hold, Permission, Problem, Result, SubjectId, SubjectKind, Values,
 };
 use bembel_rules::WordLookup;
 use bembel_store::landscape::SpaceRow;
@@ -34,10 +33,10 @@ use uuid::Uuid;
 
 use crate::engine::Engine;
 use crate::merge::{word_path_get, word_path_set};
-use crate::pack::{HoldChange, RecordChange, RecordState};
-use crate::project;
+use crate::pack::{RecordChange, RecordState};
 use crate::wordset::word_of_row;
 use crate::write::WriteCx;
+use crate::{holds, primitives, project};
 
 /// A branch row with the name of its space and the kinds of its subjects.
 #[derive(Debug, Clone, FromRow)]
@@ -287,142 +286,74 @@ pub(crate) async fn check_agent_limit(cx: &mut WriteCx<'_>) -> Result<()> {
     Ok(())
 }
 
-/// A row of `hold` with its pool and its integer span.
-#[derive(Debug, Clone, FromRow)]
-pub(crate) struct HoldFull {
-    pub id: Uuid,
-    pub space: i16,
-    pub space_name: String,
-    pub pool: Uuid,
-    pub pool_name: String,
-    pub change_set: Option<Uuid>,
-    pub branch: Option<Uuid>,
-    pub expires_at: Option<Timestamp>,
-    pub state: String,
-    pub pool_text: Option<String>,
-    pub pool_kind: Option<String>,
-    pub lower: Option<i64>,
-    pub upper: Option<i64>,
-}
-
-macro_rules! select_hold {
-    ($tail:literal) => {
-        concat!(
-            "SELECT DISTINCT ON (h.id) h.id, h.space, s.name AS space_name, h.pool, h.pool_name, ",
-            "h.change_set, h.branch, h.expires_at, h.state, t.id_text AS pool_text, ",
-            "t.kind AS pool_kind, lower(ps.span) AS lower, upper(ps.span) AS upper ",
-            "FROM hold h JOIN space s ON s.id = h.space LEFT JOIN thing t ON t.ulid = h.pool ",
-            "LEFT JOIN pool_span ps ON ps.hold = h.id AND ps.on_main AND NOT ps.deleted ",
-            $tail,
-            " ORDER BY h.id"
-        )
-    };
-}
-
-impl HoldFull {
-    /// The contract form. A span of an integer pool is `{from, to}`;
-    /// spans of pack pools are `null` here.
-    pub fn answer(&self) -> Result<Hold> {
-        let pool = match &self.pool_text {
-            Some(text) if self.pool_name.is_empty() => text.clone(),
-            Some(text) => format!("{text}#{}", self.pool_name),
-            None => self.pool.to_string(),
-        };
-        let span = match (self.lower, self.upper) {
-            (Some(from), Some(upper)) => json!({"from": from, "to": upper - 1}),
-            _ => Value::Null,
-        };
-        Ok(Hold {
-            id: HoldId::from_uuid(self.id),
-            space: self.space_name.parse().map_err(Problem::internal)?,
-            pool,
-            span,
-            change_set: self.change_set.map(ChangeSetId::from_uuid),
-            branch: self.branch.map(BranchId::from_uuid),
-            expires_at: self.expires_at,
-            state: self.state.parse().map_err(Problem::internal)?,
-        })
+/// The holds of a change set in the contract form.
+pub(crate) async fn holds_of_change_set(conn: &mut Conn, cs: Uuid) -> Result<Vec<Hold>> {
+    let ids: Vec<(Uuid, String)> = sqlx::query_as(
+        "SELECT h.id, s.name FROM hold h JOIN space s ON s.id = h.space \
+         WHERE h.change_set = $1 ORDER BY h.id",
+    )
+    .bind(cs)
+    .fetch_all(&mut *conn)
+    .await
+    .db()?;
+    let mut holds = Vec::with_capacity(ids.len());
+    for (id, space) in ids {
+        let space: SpaceName = space.parse().map_err(Problem::internal)?;
+        if let Some(row) = holds::hold_read(conn, id).await? {
+            holds.push(row.to_hold(&space)?);
+        }
     }
+    Ok(holds)
 }
 
-/// The active holds of a branch.
-pub(crate) async fn holds_of_branch(conn: &mut Conn, branch: Uuid) -> Result<Vec<HoldFull>> {
-    sqlx::query_as(select_hold!("WHERE h.branch = $1 AND h.state = 'active'"))
-        .bind(branch)
-        .fetch_all(conn)
-        .await
-        .db()
-}
-
-/// The holds of a change set; with `space`, only the active ones there.
-pub(crate) async fn holds_of_change_set(
-    conn: &mut Conn,
-    cs: Uuid,
-    space: Option<i16>,
-) -> Result<Vec<HoldFull>> {
-    match space {
-        None => sqlx::query_as(select_hold!("WHERE h.change_set = $1"))
-            .bind(cs)
-            .fetch_all(conn)
-            .await
-            .db(),
-        Some(space) => sqlx::query_as(select_hold!(
-            "WHERE h.change_set = $1 AND h.space = $2 AND h.state = 'active'"
-        ))
-        .bind(cs)
-        .bind(space)
-        .fetch_all(conn)
-        .await
-        .db(),
-    }
-}
-
-/// Ends holds of the space of `cx`: the packs end their rows, else the
-/// span rows of the integer pool go. Each hold gets an event on main.
-pub(crate) async fn end_holds(
-    cx: &mut WriteCx<'_>,
-    holds: &[HoldFull],
-    end: HoldState,
-) -> Result<()> {
+/// Gives each ended hold its event on main.
+async fn emit_ended(cx: &mut WriteCx<'_>, ended: &[Hold], end: HoldState) -> Result<()> {
     let etype = match end {
         HoldState::Converted => EventType::HoldConverted,
         HoldState::Expired => EventType::HoldExpired,
         HoldState::Released | HoldState::Active => EventType::HoldReleased,
     };
-    for hold in holds.iter().filter(|h| h.space == cx.space.id) {
-        let answer = hold.answer()?;
-        let mut handled = false;
-        if let (Some(text), Some(kind)) = (&hold.pool_text, &hold.pool_kind) {
-            let pool: ThingId = text.parse().map_err(Problem::internal)?;
-            let pool_kind: WordName = kind.parse().map_err(Problem::internal)?;
-            let change = HoldChange {
-                hold: &answer,
-                pool: &pool,
-                pool_kind: &pool_kind,
-                ended: true,
-            };
-            let packs: Vec<_> = cx.engine.packs.of_space(&cx.space.packs).cloned().collect();
-            for pack in packs {
-                handled |= pack.project_hold(cx, &change).await?;
-            }
-        }
-        if !handled {
-            sqlx::query("DELETE FROM pool_span WHERE hold = $1")
-                .bind(hold.id)
-                .execute(&mut *cx.conn)
-                .await
-                .db()?;
-        }
-        sqlx::query("UPDATE hold SET state = $2 WHERE id = $1")
-            .bind(hold.id)
-            .bind(end.as_str())
-            .execute(&mut *cx.conn)
-            .await
-            .db()?;
-        let payload = json!({"hold": answer.id.to_string(), "pool": answer.pool, "state": end});
-        cx.emit(etype, None, None, payload).await?;
+    for hold in ended {
+        let pool: Option<ThingId> = hold.pool.split('#').next().and_then(|t| t.parse().ok());
+        let payload = json!({"hold": hold.id, "pool": hold.pool, "span": hold.span,
+            "change_set": hold.change_set, "state": end});
+        cx.emit(etype, pool.as_ref(), None, payload).await?;
     }
     Ok(())
+}
+
+/// Ends the active holds of a branch, each with an event on main.
+pub(crate) async fn end_branch_holds(
+    cx: &mut WriteCx<'_>,
+    branch: Uuid,
+    end: HoldState,
+) -> Result<()> {
+    let ended = holds::end_branch_holds(cx, branch, end).await?;
+    emit_ended(cx, &ended, end).await
+}
+
+/// Ends the active holds of a change set in the space of `cx`, each with
+/// an event on main.
+pub(crate) async fn end_change_set_holds(
+    cx: &mut WriteCx<'_>,
+    cs: Uuid,
+    end: HoldState,
+) -> Result<()> {
+    let ids: Vec<(Uuid,)> = sqlx::query_as(
+        "SELECT id FROM hold WHERE change_set = $1 AND space = $2 AND state = 'active' ORDER BY id",
+    )
+    .bind(cs)
+    .bind(cx.space.id)
+    .fetch_all(&mut *cx.conn)
+    .await
+    .db()?;
+    let mut ended = Vec::with_capacity(ids.len());
+    for (id,) in ids {
+        if let Some(row) = holds::hold_row(cx.conn, id).await? {
+            ended.push(holds::end_hold(cx, &row, end).await?);
+        }
+    }
+    emit_ended(cx, &ended, end).await
 }
 
 /// Removes the pack rows and the primitive rows of a branch that ended.
@@ -431,17 +362,13 @@ pub(crate) async fn drop_branch_rows(cx: &mut WriteCx<'_>, branch: Uuid) -> Resu
     for pack in packs {
         pack.drop_branch(cx.conn, cx.space.id, branch).await?;
     }
-    for statement in [
-        "DELETE FROM pool_span WHERE space = $1 AND branch = $2 AND NOT on_main",
-        "DELETE FROM edge_end WHERE space = $1 AND branch = $2 AND NOT on_main",
-    ] {
-        sqlx::query(statement)
-            .bind(cx.space.id)
-            .bind(branch)
-            .execute(&mut *cx.conn)
-            .await
-            .db()?;
-    }
+    primitives::drop_branch_spans(cx.conn, cx.space.id, branch).await?;
+    sqlx::query("DELETE FROM edge_end WHERE space = $1 AND branch = $2 AND NOT on_main")
+        .bind(cx.space.id)
+        .bind(branch)
+        .execute(&mut *cx.conn)
+        .await
+        .db()?;
     Ok(())
 }
 
@@ -470,8 +397,7 @@ pub(crate) async fn close_branch(
     .execute(&mut *cx.conn)
     .await
     .db()?;
-    let holds = holds_of_branch(cx.conn, branch.id).await?;
-    end_holds(cx, &holds, HoldState::Released).await?;
+    end_branch_holds(cx, branch.id, HoldState::Released).await?;
     drop_branch_rows(cx, branch.id).await?;
     sqlx::query("DELETE FROM approval WHERE branch = $1")
         .bind(branch.id)
@@ -539,22 +465,25 @@ impl Engine {
         self.require(actor, Some(space), Permission::BranchWrite)
             .await?;
         let row = self
-            .write(actor, space, &BranchSel::Main, false, async |cx| {
-                check_new_name(cx, &input.name).await?;
-                check_agent_limit(cx).await?;
-                let change_set = match input.change_set {
-                    Some(cs) => {
-                        crate::change_sets::check_joinable(cx, cs.uuid(), "/change_set").await?;
-                        Some(cs.uuid())
-                    }
-                    None => None,
-                };
-                let new = NewBranch {
-                    name: input.name.clone(),
-                    visibility: input.visibility.unwrap_or(Visibility::Space),
-                    change_set,
-                };
-                open_branch(cx, &new).await
+            .write(actor, space, &BranchSel::Main, false, |cx| {
+                Box::pin(async {
+                    check_new_name(cx, &input.name).await?;
+                    check_agent_limit(cx).await?;
+                    let change_set = match input.change_set {
+                        Some(cs) => {
+                            crate::change_sets::check_joinable(cx, cs.uuid(), "/change_set")
+                                .await?;
+                            Some(cs.uuid())
+                        }
+                        None => None,
+                    };
+                    let new = NewBranch {
+                        name: input.name.clone(),
+                        visibility: input.visibility.unwrap_or(Visibility::Space),
+                        change_set,
+                    };
+                    open_branch(cx, &new).await
+                })
             })
             .await?;
         let mut conn = self.pool.acquire().await.db()?;
@@ -774,28 +703,30 @@ impl Engine {
         input: Reason,
     ) -> Result<Branch> {
         let row = self
-            .write(actor, space, &BranchSel::Main, false, async |cx| {
-                let row = branch_in(cx, branch).await?;
-                not_main(&row, "close")?;
-                let permission = if is_own(cx.actor, &row) {
-                    Permission::JoinRequest
-                } else {
-                    Permission::SpaceAdmin
-                };
-                cx.engine
-                    .access
-                    .require(cx.conn, cx.actor, Some(&cx.space_name), permission)
-                    .await?;
-                agent_owns(cx.actor, &row, permission)?;
-                match state_of(&row)? {
-                    BranchState::Closed => return Ok(row),
-                    BranchState::Joined => {
-                        return Err(wrong_state(&row, "a joined branch stays joined"));
+            .write(actor, space, &BranchSel::Main, false, |cx| {
+                Box::pin(async {
+                    let row = branch_in(cx, branch).await?;
+                    not_main(&row, "close")?;
+                    let permission = if is_own(cx.actor, &row) {
+                        Permission::JoinRequest
+                    } else {
+                        Permission::SpaceAdmin
+                    };
+                    cx.engine
+                        .access
+                        .require(cx.conn, cx.actor, Some(&cx.space_name), permission)
+                        .await?;
+                    agent_owns(cx.actor, &row, permission)?;
+                    match state_of(&row)? {
+                        BranchState::Closed => return Ok(row),
+                        BranchState::Joined => {
+                            return Err(wrong_state(&row, "a joined branch stays joined"));
+                        }
+                        _ => {}
                     }
-                    _ => {}
-                }
-                close_branch(cx, &row, input.reason.as_deref()).await?;
-                Ok(row)
+                    close_branch(cx, &row, input.reason.as_deref()).await?;
+                    Ok(row)
+                })
             })
             .await?;
         let mut conn = self.pool.acquire().await.db()?;

@@ -1,13 +1,11 @@
 //! The handlers of `bembel_contract::ops::branches`.
 
-use std::future::Future;
-
+use bembel_core::Result;
 use bembel_core::dto::branches::{
     ApproveRequest, BranchCreate, BranchesQuery, EvidenceAdd, JoinRequest, Reason, ReviewRequest,
 };
 use bembel_core::dto::commands::{BranchPath, SpacePath};
 use bembel_core::page::PageParams;
-use bembel_core::{Problem, Result};
 
 use crate::call::{Answer, Call, Route, route};
 
@@ -28,27 +26,11 @@ pub fn routes() -> Vec<Route> {
     ]
 }
 
-/// Runs an engine call that awaits `Engine::write` on a blocking thread.
-// Send workaround: see Engine::write
-pub(crate) async fn off_thread<T, F, Fut>(f: F) -> Result<T>
-where
-    F: FnOnce() -> Fut + Send + 'static,
-    Fut: Future<Output = Result<T>>,
-    T: Send + 'static,
-{
-    tokio::task::spawn_blocking(move || tokio::runtime::Handle::current().block_on(f()))
-        .await
-        .map_err(Problem::internal)?
-}
-
 async fn create(call: Call) -> Result<Answer> {
     let path: SpacePath = call.path()?;
     let body: BranchCreate = call.json()?;
-    let (engine, actor) = (call.state.engine.clone(), call.actor.clone());
-    // Send workaround: see Engine::write
-    let branch =
-        off_thread(move || async move { engine.branch_create(&actor, &path.space, body).await })
-            .await?;
+    let (engine, actor) = (&call.state.engine, &call.actor);
+    let branch = engine.branch_create(actor, &path.space, body).await?;
     Answer::created(&branch)
 }
 
@@ -108,65 +90,47 @@ async fn evidence_list(call: Call) -> Result<Answer> {
 
 async fn forecast(call: Call) -> Result<Answer> {
     let path: BranchPath = call.path()?;
-    let (engine, actor) = (call.state.engine.clone(), call.actor.clone());
-    // Send workaround: see Engine::write
-    let forecast =
-        off_thread(move || async move { engine.forecast(&actor, &path.space, &path.branch).await })
-            .await?;
+    let (engine, actor) = (&call.state.engine, &call.actor);
+    let forecast = engine.forecast(actor, &path.space, &path.branch).await?;
     Answer::json(&forecast)
 }
 
 async fn request_review(call: Call) -> Result<Answer> {
     let path: BranchPath = call.path()?;
     let body: ReviewRequest = call.json()?;
-    let (engine, actor) = (call.state.engine.clone(), call.actor.clone());
-    // Send workaround: see Engine::write
-    let branch = off_thread(move || async move {
-        engine
-            .request_review(&actor, &path.space, &path.branch, body)
-            .await
-    })
-    .await?;
+    let (engine, actor) = (&call.state.engine, &call.actor);
+    let branch = engine
+        .request_review(actor, &path.space, &path.branch, body)
+        .await?;
     Answer::json(&branch)
 }
 
 async fn close(call: Call) -> Result<Answer> {
     let path: BranchPath = call.path()?;
     let body: Reason = call.json()?;
-    let (engine, actor) = (call.state.engine.clone(), call.actor.clone());
-    // Send workaround: see Engine::write
-    let branch = off_thread(move || async move {
-        engine
-            .branch_close(&actor, &path.space, &path.branch, body)
-            .await
-    })
-    .await?;
+    let (engine, actor) = (&call.state.engine, &call.actor);
+    let branch = engine
+        .branch_close(actor, &path.space, &path.branch, body)
+        .await?;
     Answer::json(&branch)
 }
 
 async fn approve(call: Call) -> Result<Answer> {
     let path: BranchPath = call.path()?;
     let body: ApproveRequest = call.json()?;
-    let (engine, actor) = (call.state.engine.clone(), call.actor.clone());
-    // Send workaround: see Engine::write
-    let approval = off_thread(move || async move {
-        engine
-            .approve(&actor, &path.space, &path.branch, body)
-            .await
-    })
-    .await?;
+    let (engine, actor) = (&call.state.engine, &call.actor);
+    let approval = engine
+        .approve(actor, &path.space, &path.branch, body)
+        .await?;
     Answer::json(&approval)
 }
 
 async fn reject(call: Call) -> Result<Answer> {
     let path: BranchPath = call.path()?;
     let body: Reason = call.json()?;
-    let (engine, actor) = (call.state.engine.clone(), call.actor.clone());
-    // Send workaround: see Engine::write
-    let branch =
-        off_thread(
-            move || async move { engine.reject(&actor, &path.space, &path.branch, body).await },
-        )
+    let (engine, actor) = (&call.state.engine, &call.actor);
+    let branch = engine
+        .reject(actor, &path.space, &path.branch, body)
         .await?;
     Answer::json(&branch)
 }
@@ -174,12 +138,7 @@ async fn reject(call: Call) -> Result<Answer> {
 async fn join(call: Call) -> Result<Answer> {
     let path: BranchPath = call.path()?;
     let body: JoinRequest = call.json()?;
-    let (engine, actor) = (call.state.engine.clone(), call.actor.clone());
-    // Send workaround: see Engine::write
-    let result =
-        off_thread(
-            move || async move { engine.join(&actor, &path.space, &path.branch, body).await },
-        )
-        .await?;
+    let (engine, actor) = (&call.state.engine, &call.actor);
+    let result = engine.join(actor, &path.space, &path.branch, body).await?;
     Answer::json(&result)
 }

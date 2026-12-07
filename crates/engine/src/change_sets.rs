@@ -14,20 +14,20 @@ use bembel_core::event::EventType;
 use bembel_core::id::{ChangeSetId, SpaceName, from_uuid, to_uuid};
 use bembel_core::page::{Page, PageParams};
 use bembel_core::{Actor, Permission, Problem, Result, SubjectId, SubjectKind, Timestamp};
-use bembel_store::error::Outcome;
+use bembel_store::error::{Outcome, TxError, settle};
 use bembel_store::state::{self, BranchRow};
-use bembel_store::{Conn, DbResultExt, SeqLock, transact};
+use bembel_store::{Conn, ConnFuture, DbResultExt, SeqLock};
 use serde_json::json;
 use sqlx::FromRow;
 use uuid::Uuid;
 
 use crate::branches::{
     BranchFull, NewBranch, agent_owns, branches_of_change_set, check_agent_limit, check_new_name,
-    close_branch, emit_on, end_holds, holds_of_change_set, open_branch, sees, state_of,
+    close_branch, emit_on, end_change_set_holds, holds_of_change_set, open_branch, sees, state_of,
 };
 use crate::engine::Engine;
 use crate::wordset::WordSet;
-use crate::write::WriteCx;
+use crate::write::{WriteCx, WriteFuture};
 
 /// A row of `change_set` with the kind of its author.
 #[derive(Debug, Clone, FromRow)]
@@ -107,71 +107,93 @@ impl Engine {
     /// Runs `body` once for main of each space, in one transaction. The
     /// transaction takes the sequence locks in the order of the space ids.
     /// `first` runs before the locks.
-    async fn write_spaces<T>(
+    async fn write_spaces<'env, T>(
         &self,
         actor: &Actor,
         spaces: &[SpaceName],
-        mut first: impl AsyncFnMut(&mut Conn) -> Result<()>,
-        mut body: impl AsyncFnMut(&mut WriteCx<'_>, usize) -> Result<T>,
+        mut first: impl for<'c> FnMut(&'c mut Conn) -> ConnFuture<'env, 'c, Result<()>> + Send,
+        mut body: impl for<'c, 'w> FnMut(&'c mut WriteCx<'w>, usize) -> WriteFuture<'env, 'w, 'c, T>
+        + Send,
     ) -> Result<Vec<T>> {
-        transact(&self.pool, async |tx| {
-            let conn: &mut Conn = tx;
-            first(conn).await?;
-            let mut rows = Vec::with_capacity(spaces.len());
-            for space in spaces {
-                rows.push(self.space(conn, space).await?);
+        let mut attempt = 0;
+        loop {
+            attempt += 1;
+            let mut tx = self.pool.begin().await.db()?;
+            let result = self
+                .write_spaces_once(&mut tx, actor, spaces, &mut first, &mut body)
+                .await;
+            if let Some(values) = settle(tx, result, attempt).await? {
+                return Ok(values);
             }
-            let mut order: Vec<usize> = (0..rows.len()).collect();
-            order.sort_by_key(|i| rows[*i].id);
-            let mut locks: BTreeMap<usize, SeqLock> = BTreeMap::new();
-            for i in order {
-                let wait = self.config.limits.lock_wait;
-                locks.insert(i, SeqLock::acquire(conn, rows[i].id, wait).await?);
+        }
+    }
+
+    /// One attempt of `write_spaces` on the connection of a transaction.
+    async fn write_spaces_once<'env, T>(
+        &self,
+        conn: &mut Conn,
+        actor: &Actor,
+        spaces: &[SpaceName],
+        first: &mut (impl for<'c> FnMut(&'c mut Conn) -> ConnFuture<'env, 'c, Result<()>> + Send),
+        body: &mut (
+                 impl for<'c, 'w> FnMut(&'c mut WriteCx<'w>, usize) -> WriteFuture<'env, 'w, 'c, T>
+                 + Send
+             ),
+    ) -> std::result::Result<Outcome<Vec<T>>, TxError> {
+        first(conn).await?;
+        let mut rows = Vec::with_capacity(spaces.len());
+        for space in spaces {
+            rows.push(self.space(conn, space).await?);
+        }
+        let mut order: Vec<usize> = (0..rows.len()).collect();
+        order.sort_by_key(|i| rows[*i].id);
+        let mut locks: BTreeMap<usize, SeqLock> = BTreeMap::new();
+        for i in order {
+            let wait = self.config.limits.lock_wait;
+            locks.insert(i, SeqLock::acquire(conn, rows[i].id, wait).await?);
+        }
+        let mut values = Vec::with_capacity(spaces.len());
+        let mut heads = Vec::new();
+        for (i, space_row) in rows.iter().enumerate() {
+            let main = state::main_branch(conn, space_row.id).await?;
+            let mut words = WordSet::load(conn, &spaces[i], space_row.id, main.id, main.id)
+                .await?
+                .with_packs(self.packs.clone())
+                .with_secret_ref_schemes(self.config.secret_ref_schemes.clone());
+            let lock = locks
+                .get_mut(&i)
+                .ok_or_else(|| Problem::internal("no lock"))?;
+            let mut cx = WriteCx {
+                engine: self,
+                conn: &mut *conn,
+                actor,
+                space: space_row,
+                space_name: spaces[i].clone(),
+                branch: &main,
+                main: main.id,
+                lock,
+                words: &mut words,
+                command: None,
+                events: Vec::new(),
+                touched: BTreeSet::new(),
+                words_touched: BTreeSet::new(),
+            };
+            values.push(body(&mut cx, i).await?);
+            if !cx.events.is_empty() {
+                heads.push((main.id, i));
             }
-            let mut values = Vec::with_capacity(spaces.len());
-            let mut heads = Vec::new();
-            for (i, space_row) in rows.iter().enumerate() {
-                let main = state::main_branch(conn, space_row.id).await?;
-                let mut words = WordSet::load(conn, &spaces[i], space_row.id, main.id, main.id)
-                    .await?
-                    .with_packs(self.packs.clone())
-                    .with_secret_ref_schemes(self.config.secret_ref_schemes.clone());
-                let lock = locks
-                    .get_mut(&i)
-                    .ok_or_else(|| Problem::internal("no lock"))?;
-                let mut cx = WriteCx {
-                    engine: self,
-                    conn: &mut *conn,
-                    actor,
-                    space: space_row,
-                    space_name: spaces[i].clone(),
-                    branch: &main,
-                    main: main.id,
-                    lock,
-                    words: &mut words,
-                    command: None,
-                    events: Vec::new(),
-                    touched: BTreeSet::new(),
-                    words_touched: BTreeSet::new(),
-                };
-                values.push(body(&mut cx, i).await?);
-                if !cx.events.is_empty() {
-                    heads.push((main.id, i));
-                }
-            }
-            let mut at = BTreeMap::new();
-            for (i, lock) in locks {
-                let time = lock.at();
-                let head = lock.finish(conn).await?;
-                at.insert(i, (head, time));
-            }
-            for (main, i) in heads {
-                let (head, time) = at[&i];
-                state::set_branch_head(conn, main, head, time).await?;
-            }
-            Ok(Outcome::Commit(values))
-        })
-        .await
+        }
+        let mut at = BTreeMap::new();
+        for (i, lock) in locks {
+            let time = lock.at();
+            let head = lock.finish(conn).await?;
+            at.insert(i, (head, time));
+        }
+        for (main, i) in heads {
+            let (head, time) = at[&i];
+            state::set_branch_head(conn, main, head, time).await?;
+        }
+        Ok(Outcome::Commit(values))
     }
 
     /// The contract form of a change set: the branches and holds that the
@@ -198,12 +220,12 @@ impl Engine {
             }
         }
         let mut holds = Vec::new();
-        for hold in holds_of_change_set(conn, row.id, None).await? {
+        for hold in holds_of_change_set(conn, row.id).await? {
             if self
-                .can_read(conn, actor, &hold.space_name, &mut readable)
+                .can_read(conn, actor, hold.space.as_str(), &mut readable)
                 .await?
             {
-                holds.push(hold.answer()?);
+                holds.push(hold);
             }
         }
         let kind = match &row.author_kind {
@@ -328,10 +350,12 @@ impl Engine {
         let cs = to_uuid(self.ids.ulid());
         let name = format!("cs-{}", from_uuid(cs).to_string().to_lowercase());
         let at = self.clock.now();
+        // The body takes the index by value, so it borrows the rest here.
+        let (given, name, input) = (&given, &name, &input);
         self.write_spaces(
             actor,
             &spaces,
-            async |conn| {
+            |conn| Box::pin(async {
                 sqlx::query(
                     "INSERT INTO change_set (id, title, external_ref, author, acts_for, created_at) \
                      VALUES ($1, $2, $3, $4, $5, $6)",
@@ -346,11 +370,11 @@ impl Engine {
                 .await
                 .db()
                 .map(|_| ())
-            },
-            async |cx, i| {
+            }),
+            |cx, i| Box::pin(async move {
                 let row = match &given[i] {
                     None => {
-                        check_new_name(cx, &name).await?;
+                        check_new_name(cx, name).await?;
                         check_agent_limit(cx).await?;
                         let new = NewBranch {
                             name: name.clone(),
@@ -391,7 +415,7 @@ impl Engine {
                 });
                 emit_on(cx, &row, EventType::ChangeSetOpened, None, None, payload).await?;
                 Ok(())
-            },
+            }),
         )
         .await?;
         self.change_set_by_id(actor, cs).await
@@ -495,24 +519,26 @@ impl Engine {
                 &input.space,
                 &bembel_core::BranchSel::Main,
                 false,
-                async |cx| {
-                    if load_change_set(cx.conn, id).await?.is_none() {
-                        return Err(not_found(id));
-                    }
-                    check_joinable(cx, id, "/space").await?;
-                    check_new_name(cx, &name).await?;
-                    check_agent_limit(cx).await?;
-                    let new = NewBranch {
-                        name: name.clone(),
-                        visibility: Visibility::Space,
-                        change_set: Some(id),
-                    };
-                    let row = open_branch(cx, &new).await?;
-                    let payload = json!({
-                        "change_set": ChangeSetId::from_uuid(id).to_string(),
-                    });
-                    emit_on(cx, &row, EventType::ChangeSetOpened, None, None, payload).await?;
-                    Ok(row.id)
+                |cx| {
+                    Box::pin(async {
+                        if load_change_set(cx.conn, id).await?.is_none() {
+                            return Err(not_found(id));
+                        }
+                        check_joinable(cx, id, "/space").await?;
+                        check_new_name(cx, &name).await?;
+                        check_agent_limit(cx).await?;
+                        let new = NewBranch {
+                            name: name.clone(),
+                            visibility: Visibility::Space,
+                            change_set: Some(id),
+                        };
+                        let row = open_branch(cx, &new).await?;
+                        let payload = json!({
+                            "change_set": ChangeSetId::from_uuid(id).to_string(),
+                        });
+                        emit_on(cx, &row, EventType::ChangeSetOpened, None, None, payload).await?;
+                        Ok(row.id)
+                    })
                 },
             )
             .await?;
@@ -542,8 +568,8 @@ impl Engine {
             for branch in branches_of_change_set(&mut conn, id).await? {
                 spaces.push(branch.space_name.parse().map_err(Problem::internal)?);
             }
-            for hold in holds_of_change_set(&mut conn, id, None).await? {
-                spaces.push(hold.space_name.parse().map_err(Problem::internal)?);
+            for hold in holds_of_change_set(&mut conn, id).await? {
+                spaces.push(hold.space);
             }
             spaces.sort();
             spaces.dedup();
@@ -557,8 +583,9 @@ impl Engine {
         self.write_spaces(
             actor,
             &spaces,
-            async |conn| {
-                let stopped = sqlx::query(
+            |conn| {
+                Box::pin(async {
+                    let stopped = sqlx::query(
                     "UPDATE change_set SET stopped_at = $2 WHERE id = $1 AND stopped_at IS NULL",
                 )
                 .bind(id)
@@ -566,34 +593,36 @@ impl Engine {
                 .execute(conn)
                 .await
                 .db()?;
-                if stopped.rows_affected() == 0 {
-                    return Err(Problem::new(bembel_core::Code::BranchNotOpen)
-                        .detail("the change set is stopped"));
-                }
-                Ok(())
-            },
-            async |cx, _| {
-                let branches = branches_of_change_set(cx.conn, id).await?;
-                for branch in branches.iter().filter(|b| b.row.space == cx.space.id) {
-                    let payload = json!({
-                        "change_set": ChangeSetId::from_uuid(id).to_string(),
-                        "reason": reason,
-                    });
-                    if !state_of(&branch.row)?.is_final() {
-                        close_branch(cx, &branch.row, reason.as_deref()).await?;
+                    if stopped.rows_affected() == 0 {
+                        return Err(Problem::new(bembel_core::Code::BranchNotOpen)
+                            .detail("the change set is stopped"));
                     }
-                    emit_on(
-                        cx,
-                        &branch.row,
-                        EventType::ChangeSetStopped,
-                        None,
-                        None,
-                        payload,
-                    )
-                    .await?;
-                }
-                let holds = holds_of_change_set(cx.conn, id, Some(cx.space.id)).await?;
-                end_holds(cx, &holds, HoldState::Released).await
+                    Ok(())
+                })
+            },
+            |cx, _| {
+                Box::pin(async {
+                    let branches = branches_of_change_set(cx.conn, id).await?;
+                    for branch in branches.iter().filter(|b| b.row.space == cx.space.id) {
+                        let payload = json!({
+                            "change_set": ChangeSetId::from_uuid(id).to_string(),
+                            "reason": reason,
+                        });
+                        if !state_of(&branch.row)?.is_final() {
+                            close_branch(cx, &branch.row, reason.as_deref()).await?;
+                        }
+                        emit_on(
+                            cx,
+                            &branch.row,
+                            EventType::ChangeSetStopped,
+                            None,
+                            None,
+                            payload,
+                        )
+                        .await?;
+                    }
+                    end_change_set_holds(cx, id, HoldState::Released).await
+                })
             },
         )
         .await?;

@@ -5,7 +5,6 @@ use bembel_core::dto::branches::{
     ChangeSetAddSpace, ChangeSetCreate, ChangeSetPath, ChangeSetsQuery, Reason,
 };
 
-use crate::api::branches::off_thread;
 use crate::call::{Answer, Call, Route, route};
 
 pub fn routes() -> Vec<Route> {
@@ -20,10 +19,8 @@ pub fn routes() -> Vec<Route> {
 
 async fn create(call: Call) -> Result<Answer> {
     let body: ChangeSetCreate = call.json()?;
-    let (engine, actor) = (call.state.engine.clone(), call.actor.clone());
-    // Send workaround: see Engine::write
-    let set =
-        off_thread(move || async move { engine.change_set_create(&actor, body).await }).await?;
+    let (engine, actor) = (&call.state.engine, &call.actor);
+    let set = engine.change_set_create(actor, body).await?;
     Answer::created(&set)
 }
 
@@ -50,23 +47,15 @@ async fn get(call: Call) -> Result<Answer> {
 async fn add_space(call: Call) -> Result<Answer> {
     let path: ChangeSetPath = call.path()?;
     let body: ChangeSetAddSpace = call.json()?;
-    let (engine, actor) = (call.state.engine.clone(), call.actor.clone());
-    // Send workaround: see Engine::write
-    let branch =
-        off_thread(
-            move || async move { engine.change_set_add_space(&actor, &path.cs, body).await },
-        )
-        .await?;
+    let (engine, actor) = (&call.state.engine, &call.actor);
+    let branch = engine.change_set_add_space(actor, &path.cs, body).await?;
     Answer::created(&branch)
 }
 
 async fn stop(call: Call) -> Result<Answer> {
     let path: ChangeSetPath = call.path()?;
     let body: Reason = call.json()?;
-    let (engine, actor) = (call.state.engine.clone(), call.actor.clone());
-    // Send workaround: see Engine::write
-    let set =
-        off_thread(move || async move { engine.change_set_stop(&actor, &path.cs, body).await })
-            .await?;
+    let (engine, actor) = (&call.state.engine, &call.actor);
+    let set = engine.change_set_stop(actor, &path.cs, body).await?;
     Answer::json(&set)
 }

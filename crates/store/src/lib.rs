@@ -13,7 +13,9 @@ pub mod pool;
 pub mod seq;
 pub mod state;
 
-pub use error::{Bounded, DbResultExt, TxError, TxFuture, problem_from_db, settle, transact};
+pub use error::{
+    Bounded, ConnFuture, DbResultExt, TxError, TxFuture, problem_from_db, settle, transact,
+};
 pub use migrate::MIGRATOR;
 pub use pool::{Conn, Pool, Tx, connect, connect_url};
 pub use seq::SeqLock;

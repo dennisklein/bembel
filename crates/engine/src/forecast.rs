@@ -33,7 +33,7 @@ use crate::pack::{RecordChange, RecordState};
 use crate::rules_run::{self, Impact};
 use crate::wordset::word_of_row;
 use crate::write::WriteCx;
-use crate::{gates, project, word_commands};
+use crate::{gates, holds, project, word_commands};
 
 /// The rules step of a join. The engine runs the rule run of the space;
 /// tests give their own findings.
@@ -424,9 +424,10 @@ pub(crate) async fn run_steps(
         .collect();
 
     // The write into main.
-    let holds = branches::holds_of_branch(cx.conn, branch.id).await?;
-    branches::end_holds(cx, &holds, HoldState::Converted).await?;
-    cut_change_set_holds(cx, branch).await?;
+    // The branch holds end; the spans that the branch took go out of the
+    // holds of its change set.
+    branches::end_branch_holds(cx, branch.id, HoldState::Converted).await?;
+    holds::convert_for_join(cx, branch).await?;
     let mut words_changed = false;
     for merged in &word_merges {
         words_changed |= apply_word(cx, branch, merged).await?;
@@ -717,114 +718,6 @@ async fn apply_record(cx: &mut WriteCx<'_>, branch: &BranchRow, pair: &Merged<'_
     Ok(())
 }
 
-/// A span of `pool_span`, as integer bounds.
-#[derive(Debug, Clone, FromRow)]
-struct SpanRow {
-    pool: Uuid,
-    pool_name: String,
-    lower: i64,
-    upper: i64,
-    hold: Option<Uuid>,
-}
-
-/// Cuts the spans that the branch allocates out of the holds of its
-/// change set: the join turns them into allocations; the rest of each
-/// hold stays.
-async fn cut_change_set_holds(cx: &mut WriteCx<'_>, branch: &BranchRow) -> Result<()> {
-    let Some(cs) = branch.change_set else {
-        return Ok(());
-    };
-    let held: Vec<SpanRow> = sqlx::query_as(
-        "SELECT ps.pool, ps.pool_name, lower(ps.span) AS lower, upper(ps.span) AS upper, ps.hold \
-         FROM pool_span ps JOIN hold h ON h.id = ps.hold \
-         WHERE ps.space = $1 AND ps.on_main AND NOT ps.deleted \
-         AND h.change_set = $2 AND h.state = 'active'",
-    )
-    .bind(cx.space.id)
-    .bind(cs)
-    .fetch_all(&mut *cx.conn)
-    .await
-    .db()?;
-    if held.is_empty() {
-        return Ok(());
-    }
-    let taken: Vec<SpanRow> = sqlx::query_as(
-        "SELECT pool, pool_name, lower(span) AS lower, upper(span) AS upper, hold \
-         FROM pool_span WHERE space = $1 AND branch = $2 AND NOT on_main AND NOT deleted \
-         AND holder IS NOT NULL",
-    )
-    .bind(cx.space.id)
-    .bind(branch.id)
-    .fetch_all(&mut *cx.conn)
-    .await
-    .db()?;
-    for span in &held {
-        let cuts: Vec<(i64, i64)> = taken
-            .iter()
-            .filter(|t| t.pool == span.pool && t.pool_name == span.pool_name)
-            .map(|t| (t.lower, t.upper))
-            .collect();
-        let rest = cut_span((span.lower, span.upper), &cuts);
-        if rest == [(span.lower, span.upper)] {
-            continue;
-        }
-        sqlx::query(
-            "DELETE FROM pool_span WHERE space = $1 AND on_main AND hold = $2 \
-             AND pool = $3 AND pool_name = $4 AND span = int8range($5, $6)",
-        )
-        .bind(cx.space.id)
-        .bind(span.hold)
-        .bind(span.pool)
-        .bind(&span.pool_name)
-        .bind(span.lower)
-        .bind(span.upper)
-        .execute(&mut *cx.conn)
-        .await
-        .db()?;
-        for (lower, upper) in rest {
-            sqlx::query(
-                "INSERT INTO pool_span (space, branch, on_main, pool, pool_name, span, hold) \
-                 VALUES ($1, $2, true, $3, $4, int8range($5, $6), $7)",
-            )
-            .bind(cx.space.id)
-            .bind(cx.main)
-            .bind(span.pool)
-            .bind(&span.pool_name)
-            .bind(lower)
-            .bind(upper)
-            .bind(span.hold)
-            .execute(&mut *cx.conn)
-            .await
-            .db()?;
-        }
-    }
-    Ok(())
-}
-
-/// The parts of the half-open span `[lower, upper)` that no cut covers.
-pub fn cut_span(span: (i64, i64), cuts: &[(i64, i64)]) -> Vec<(i64, i64)> {
-    let mut rest = vec![span];
-    for &(from, to) in cuts {
-        rest = rest
-            .into_iter()
-            .flat_map(|(lower, upper)| {
-                if to <= lower || from >= upper {
-                    return vec![(lower, upper)];
-                }
-                let mut parts = Vec::new();
-                if from > lower {
-                    parts.push((lower, from));
-                }
-                if to < upper {
-                    parts.push((to, upper));
-                }
-                parts
-            })
-            .collect();
-    }
-    rest
-}
-
 /// A stored forecast.
 #[derive(Debug, Clone, FromRow)]
 pub(crate) struct ForecastRow {
@@ -919,14 +812,16 @@ impl Engine {
         self.require(actor, Some(space), Permission::JoinRequest)
             .await?;
         let (id, steps, at) = self
-            .write(actor, space, &BranchSel::Main, true, async |cx| {
-                let row = branches::branch_in(cx, branch).await?;
-                not_main(&row, "forecast")?;
-                if state_of(&row)?.is_final() {
-                    return Err(wrong_state(&row, "it has no forecast"));
-                }
-                let steps = run_steps(cx, &row, rules).await?;
-                Ok((row.id, steps, cx.now()))
+            .write(actor, space, &BranchSel::Main, true, |cx| {
+                Box::pin(async {
+                    let row = branches::branch_in(cx, branch).await?;
+                    not_main(&row, "forecast")?;
+                    if state_of(&row)?.is_final() {
+                        return Err(wrong_state(&row, "it has no forecast"));
+                    }
+                    let steps = run_steps(cx, &row, rules).await?;
+                    Ok((row.id, steps, cx.now()))
+                })
             })
             .await?;
         store_forecast(&self.pool, id, &steps, at).await?;
@@ -945,13 +840,6 @@ impl Engine {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn cuts_leave_the_rest_of_a_span() {
-        assert_eq!(cut_span((0, 10), &[(2, 4)]), vec![(0, 2), (4, 10)]);
-        assert_eq!(cut_span((0, 10), &[(0, 10)]), vec![]);
-        assert_eq!(cut_span((0, 10), &[(8, 12), (20, 30)]), vec![(0, 8)]);
-    }
 
     #[test]
     fn the_hash_ignores_member_order() {

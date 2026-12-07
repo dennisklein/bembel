@@ -590,11 +590,13 @@ async fn a_resolved_conflict_leaves_the_forecast(pool: PgPool) {
         take("test/item.b", Take::Value),
     ];
     fx.engine
-        .write(&fx.ada, &fx.name, &sel, false, async |cx| {
-            for (i, command) in commands.iter().enumerate() {
-                resolve_conflict(cx, i, command).await?;
-            }
-            Ok(())
+        .write(&fx.ada, &fx.name, &sel, false, |cx| {
+            Box::pin(async {
+                for (i, command) in commands.iter().enumerate() {
+                    resolve_conflict(cx, i, command).await?;
+                }
+                Ok(())
+            })
         })
         .await
         .unwrap();
@@ -612,8 +614,8 @@ async fn a_resolved_conflict_leaves_the_forecast(pool: PgPool) {
     // No conflict left: a second resolve fails.
     let again = fx
         .engine
-        .write(&fx.ada, &fx.name, &BranchSel::Main, false, async |cx| {
-            resolve_conflict(cx, 0, &take("test/item.a", Take::Theirs)).await
+        .write(&fx.ada, &fx.name, &BranchSel::Main, false, |cx| {
+            Box::pin(async { resolve_conflict(cx, 0, &take("test/item.a", Take::Theirs)).await })
         })
         .await
         .unwrap_err();

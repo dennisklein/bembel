@@ -99,6 +99,15 @@ impl HoldRow {
     }
 }
 
+/// One hold, without a lock: for reads.
+pub async fn hold_read(conn: &mut Conn, id: Uuid) -> Result<Option<HoldRow>> {
+    sqlx::query_as(select_hold!("WHERE h.id = $1"))
+        .bind(id)
+        .fetch_optional(conn)
+        .await
+        .db()
+}
+
 /// One hold, locked for the transaction.
 pub async fn hold_row(conn: &mut Conn, id: Uuid) -> Result<Option<HoldRow>> {
     sqlx::query_as(select_hold!("WHERE h.id = $1 FOR UPDATE OF h"))
