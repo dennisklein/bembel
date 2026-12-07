@@ -279,6 +279,10 @@ export class MockApi {
       const r = this.recordOf(parts[1]);
       return r ? [200, this.thingOf(r)] : this.problem(404, 'not-found', 'No such thing');
     }
+    if (get && is('/branches/:b')) {
+      const b = this.branchOf(parts[1]);
+      return b ? [200, b] : this.problem(404, 'not-found', 'No such branch');
+    }
     if (get && is('/change-sets')) return [200, page(this.changeSets.filter((c) => !q.get('state') || c.state === q.get('state')))];
     if (post && is('/change-sets')) {
       const b = body as { title: string; spaces?: string[]; branches?: string[] };

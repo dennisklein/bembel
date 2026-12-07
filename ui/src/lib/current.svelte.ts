@@ -13,32 +13,8 @@ import {
   type ReadAt,
 } from './context';
 import { router } from './router.svelte';
-import { session } from './session.svelte';
-
-/** The space of each branch id that the page has seen. A branch id alone does not name its space. */
-const KNOWN_KEY = 'bembel.branch-spaces';
-
-function knownSpaces(): { [branch: string]: string } {
-  try {
-    return JSON.parse(sessionStorage.getItem(KNOWN_KEY) ?? '{}');
-  } catch {
-    return {};
-  }
-}
-
-/** Keeps the space of a branch for the next context lookup. */
-export function rememberBranch(branch: { id: string; space: string }): void {
-  try {
-    const known = knownSpaces();
-    if (known[branch.id] === branch.space) return;
-    sessionStorage.setItem(KNOWN_KEY, JSON.stringify({ ...known, [branch.id]: branch.space }));
-  } catch {
-    // Without session storage the next lookup asks each space.
-  }
-}
 
 export function branchInfo(b: Branch): BranchInfo {
-  rememberBranch(b);
   return { id: b.id, space: b.space, name: b.name, state: b.state };
 }
 
@@ -46,21 +22,14 @@ export function changeSetInfo(cs: ChangeSet): ChangeSetInfo {
   return { id: cs.id, title: cs.title, state: cs.state, branches: cs.branches.map(branchInfo) };
 }
 
-/**
- * Finds a branch by id. The known space of the branch goes first, then the
- * space of the page, then the other spaces.
- */
-export async function findBranch(id: string, hint?: string): Promise<Branch | null> {
-  const known = knownSpaces()[id];
-  const spaces = [...new Set([...(known ? [known] : []), ...(hint ? [hint] : []), ...session.spaces.map((s) => s.name)])];
-  for (const space of spaces) {
-    try {
-      return await api.branch(space, id);
-    } catch (error) {
-      if (!(error instanceof ApiProblem) || error.status !== 404) throw error;
-    }
+/** Finds a branch by id in any readable space. `null` when it does not exist or the space is not readable. */
+export async function findBranch(id: string): Promise<Branch | null> {
+  try {
+    return await api.branchById(id);
+  } catch (error) {
+    if (error instanceof ApiProblem && error.status === 404) return null;
+    throw error;
   }
-  return null;
 }
 
 class Current {
@@ -69,14 +38,14 @@ class Current {
   private key = '';
 
   /** Reads the branch or the change set of a context. */
-  async resolve(readAt: ReadAt, hint?: string): Promise<void> {
+  async resolve(readAt: ReadAt): Promise<void> {
     const key = JSON.stringify(readAt);
     if (key === this.key) return;
     this.key = key;
     const info: ContextInfo = { readAt };
     try {
       if (readAt.context.kind === 'branch') {
-        const branch = await findBranch(readAt.context.id, hint);
+        const branch = await findBranch(readAt.context.id);
         if (branch) info.branch = branchInfo(branch);
         else this.notice = 'The branch of the context does not exist or you cannot read it. The page shows main.';
       } else if (readAt.context.kind === 'changeset') {
@@ -109,13 +78,13 @@ class Current {
 export const current = new Current();
 
 /** The open branches of a context: the branch, or the branches of the change set. */
-export async function contextBranches(readAt: ReadAt, hint?: string): Promise<BranchInfo[]> {
+export async function contextBranches(readAt: ReadAt): Promise<BranchInfo[]> {
   const context = readAt.context;
   if (readAt.asOf || context.kind === 'main') return [];
   let branches: BranchInfo[];
   if (context.kind === 'branch') {
     const known = current.info.branch?.id === context.id ? current.info.branch : null;
-    const found = known ?? (await findBranch(context.id, hint).then((b) => (b ? branchInfo(b) : null)));
+    const found = known ?? (await findBranch(context.id).then((b) => (b ? branchInfo(b) : null)));
     branches = found ? [found] : [];
   } else {
     const known = current.info.changeSet?.id === context.id ? current.info.changeSet : null;
@@ -130,7 +99,7 @@ export async function contextBranches(readAt: ReadAt, hint?: string): Promise<Br
  */
 export async function contextDiff(readAt: ReadAt, space: string): Promise<DiffItem[]> {
   try {
-    const branch = (await contextBranches(readAt, space)).find((b) => b.space === space);
+    const branch = (await contextBranches(readAt)).find((b) => b.space === space);
     return branch ? await api.diff(space, branch.id) : [];
   } catch (error) {
     if (error instanceof ApiProblem) return [];

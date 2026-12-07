@@ -40,7 +40,7 @@
     // context has a branch, because a branch can add a facet.
     const readable = new Set(session.spaces.map((s) => s.name));
     const onMain = (thing.spaces ?? []).filter((s) => s !== home);
-    const branches = await contextBranches(readAt, home).catch(() => []);
+    const branches = await contextBranches(readAt).catch(() => []);
     const onBranch = branches.map((b) => b.space).filter((s) => s !== home && !onMain.includes(s));
     const facetSpaces = [...new Set([...onMain, ...onBranch])].filter((s) => readable.has(s));
     const [record, words, findings, history, backlinks, observations] = await Promise.all([

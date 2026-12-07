@@ -10,7 +10,6 @@
   import TokenBadge from '../components/TokenBadge.svelte';
   import { ApiProblem } from '../lib/api/client';
   import { api, type Conflict, type DiffItem, type Evidence, type Forecast, type RecordDiff, type Word, type WordDiff } from '../lib/api/ops';
-  import { rememberBranch } from '../lib/current.svelte';
   import { changeSetHref, spaceHref, thingHref } from '../lib/links';
   import { live } from '../lib/live.svelte';
   import { Load } from '../lib/load.svelte';
@@ -40,7 +39,6 @@
       session.loadPermissions(space),
     ]);
     title.set(`Branch ${branch.name}`);
-    rememberBranch(branch);
     return { branch, space: spaceInfo, diff, evidence, kinds: words.map((w) => w.declaration) };
   });
 

@@ -120,6 +120,7 @@ export const api = {
     ),
   branch: (space: string, branch: string) =>
     unwrap(client.GET('/spaces/{space}/branches/{branch}', { params: { path: { space, branch } } })),
+  branchById: (branch: string) => unwrap(client.GET('/branches/{branch}', { params: { path: { branch } } })),
   createBranch: (space: string, body: { name: string; visibility?: 'space' | 'private'; change_set?: string }) =>
     unwrap(
       client.POST('/spaces/{space}/branches', {

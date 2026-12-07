@@ -74,7 +74,7 @@
   $effect(() => {
     if (!session.loaded || !session.me) return;
     const { readAt } = router.readAt;
-    current.resolve(readAt, route.params.space);
+    current.resolve(readAt);
   });
 
   $effect(() => {

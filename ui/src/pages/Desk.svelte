@@ -5,7 +5,6 @@
   import Loading from '../components/Loading.svelte';
   import ProblemNotice from '../components/ProblemNotice.svelte';
   import { api, type Branch, type Task } from '../lib/api/ops';
-  import { rememberBranch } from '../lib/current.svelte';
   import { branchHref, spaceHref, thingHref } from '../lib/links';
   import { Load } from '../lib/load.svelte';
   import { router } from '../lib/router.svelte';
@@ -29,7 +28,6 @@
           session.can(space, 'join.approve') ? api.branches(space, { state: 'review' }).catch(() => [] as Branch[]) : Promise.resolve([] as Branch[]),
           api.tasks(space, { state: 'open' }).then((p) => p.items).catch(() => [] as Task[]),
         ]);
-        [...mine, ...review].forEach(rememberBranch);
         return { mine, review, tasks: tasks.filter((t) => teams.has(t.owner_team)) };
       }),
     );

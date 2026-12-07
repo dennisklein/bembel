@@ -1,7 +1,7 @@
 // The edit flow of `design/screens#context`: main opens a branch, a branch
 // takes edits, another space opens a change set, as_of is read only.
 import { ids } from '../fixtures';
-import { expect, expectAccessible, ready, test } from './helpers';
+import { expect, expectAccessible, path, ready, test } from './helpers';
 import type { Page } from '@playwright/test';
 
 const kindPage = '/spaces/phy/kinds/physical/device';
@@ -125,4 +125,19 @@ test('the context bar switches to a branch', async ({ page, mock }) => {
   await dialog.getByRole('button', { name: 'Switch' }).click();
   await expect(page).toHaveURL(new RegExp(`context=branch(:|%3A)${ids.mine}`));
   await expect(page.getByTestId('context-kind')).toHaveText('Branch');
+});
+
+test('a branch link on a thing page reads the branch by id', async ({ page, mock }) => {
+  void mock;
+  const reads: string[] = [];
+  page.on('request', (request) => {
+    if (request.method() === 'GET') reads.push(new URL(request.url()).pathname);
+  });
+  await page.goto(`${path.thing(10)}?context=branch:${ids.mine}`);
+  await ready(page, 'srv-01');
+  await expect(page.getByTestId('context-kind')).toHaveText('Branch');
+  await expect(page.getByRole('region', { name: 'Context' })).toContainText('new-rack');
+  expect(reads).toContain(`/v1/branches/${ids.mine}`);
+  // No probe of each space for the branch.
+  expect(reads.filter((p) => p.endsWith(`/branches/${ids.mine}`) && p.startsWith('/v1/spaces/'))).toEqual([]);
 });

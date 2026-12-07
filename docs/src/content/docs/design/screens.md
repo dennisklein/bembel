@@ -156,7 +156,7 @@ Built-in pages are code in `ui/`. They use the view types and only the public co
 | `/me` | Handle, teams, tokens, agents | `me.get`, `tokens.list`, `agents.list` |
 | `/admin/…` | Teams, spaces, grants, exports | The admin operations |
 
-- Each route accepts `?context=` and `?as_of=`. Screen parameters use `?p.<name>=`.
+- Each route accepts `?context=` and `?as_of=`. A route without a space reads the branch of `?context=branch:<id>` with `branches.get-by-id`. Screen parameters use `?p.<name>=`.
 - The Review tab shows forecast counts, conflicts with Take ours, Take theirs and Set value, new warnings with one checkbox each, gates, evidence, then Approve and Join. Both send the forecast hash.
 - Each kind has a generated default table (key fields with a fill rate above 0, title field, state, then the 6 fields with the highest fill rate) and a generated form (one section per kind and aspect; fields with a fill rate under 10 % fold). "Save as screen" makes a personal copy.
 - A person with no readable space sees "No access yet", with their handle and teams, the text "Ask the owner team of a space for the role viewer." and the link `ui.help_url`.
