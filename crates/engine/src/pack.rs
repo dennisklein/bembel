@@ -146,6 +146,17 @@ pub trait Pack: Send + Sync + 'static {
         Ok(None)
     }
 
+    /// The field of a holder kind that takes a span of a pool of this
+    /// pack, and the `ref` field of the holder that names the pool thing,
+    /// when the kind has one. `None`: the kind holds no span of the pool.
+    fn span_field(
+        &self,
+        _pool_kind: &WordName,
+        _holder_kind: &WordName,
+    ) -> Option<(FieldPath, Option<FieldPath>)> {
+        None
+    }
+
     /// Writes or ends the rows of a hold. `false`: the pool is not a pool
     /// of this pack.
     async fn project_hold(&self, _cx: &mut WriteCx<'_>, _change: &HoldChange<'_>) -> Result<bool> {

@@ -10,7 +10,7 @@ use bembel_core::branch::HoldState;
 use bembel_core::command::{PoolAllocate, PoolRelease, Strategy};
 use bembel_core::event::EventType;
 use bembel_core::field::FieldType;
-use bembel_core::id::HoldId;
+use bembel_core::id::{FieldPath, HoldId, WordName};
 use bembel_core::problem::{Code, Problem};
 use bembel_core::time::parse_iso_duration;
 use bembel_core::{Result, Values};
@@ -38,7 +38,39 @@ fn links(fields: &Fields, pool: &PoolTarget) -> Vec<PoolLink> {
 }
 
 fn points_to(values: &Values, link: &PoolLink, pool: &PoolTarget) -> bool {
-    values.get(&link.pool_ref).and_then(Value::as_str) == Some(pool.id.to_string().as_str())
+    names_pool(values, &link.pool_ref, pool)
+}
+
+fn names_pool(values: &Values, pool_ref: &FieldPath, pool: &PoolTarget) -> bool {
+    values.get(pool_ref).and_then(Value::as_str) == Some(pool.id.to_string().as_str())
+}
+
+/// The field of the holder that takes the span, and the `ref` field of the
+/// pool thing when the holder has one.
+struct HolderField {
+    field: FieldPath,
+    pool_ref: Option<FieldPath>,
+}
+
+impl From<PoolLink> for HolderField {
+    fn from(link: PoolLink) -> Self {
+        Self {
+            field: link.field,
+            pool_ref: Some(link.pool_ref),
+        }
+    }
+}
+
+/// The field that a pack names for the spans of its pool in a holder kind.
+fn pack_field(cx: &WriteCx<'_>, pool: &PoolTarget, holder: &WordName) -> Option<HolderField> {
+    if !pool.pack {
+        return None;
+    }
+    cx.engine
+        .packs
+        .of_space(&cx.space.packs)
+        .find_map(|pack| pack.span_field(&pool.kind, holder))
+        .map(|(field, pool_ref)| HolderField { field, pool_ref })
 }
 
 /// The field for a new span: the field whose pool reference names the
@@ -150,7 +182,10 @@ pub(super) async fn allocate(
     run.allow_kind(&holder.kind.name)?;
     let pool = holds::pool_target(cx, &pool_id, &c.pool.name).await?;
     let fields = patch::fields_of(cx.words, &holder.kind.name);
-    let link = link_for_allocate(&fields, &holder.state.values, &pool, pointer)?;
+    let link: HolderField = match link_for_allocate(&fields, &holder.state.values, &pool, pointer) {
+        Ok(link) => link.into(),
+        Err(problem) => pack_field(cx, &pool, &holder.kind.name).ok_or(problem)?,
+    };
     let hold = match c.hold {
         Some(hold) => Some(named_hold(cx, hold, &pool, pointer).await?),
         None => None,
@@ -191,7 +226,9 @@ pub(super) async fn allocate(
     };
     let mut set = Values::new();
     set.insert(link.field.clone(), value);
-    set.insert(link.pool_ref.clone(), json!(pool.id.to_string()));
+    if let Some(pool_ref) = &link.pool_ref {
+        set.insert(pool_ref.clone(), json!(pool.id.to_string()));
+    }
     let set = patch::check_set(cx.words, &fields, &set, pointer)?;
     let after = patch::apply(&holder.state, &Edit::set(&set), &fields, pointer)?;
     check_refs(cx, &fields, &set, pointer).await?;
@@ -245,10 +282,19 @@ pub(super) async fn release(
     let pool = holds::pool_target(cx, &pool_id, &c.pool.name).await?;
     let fields = patch::fields_of(cx.words, &holder.kind.name);
     let values = &holder.state.values;
-    let Some(link) = links(&fields, &pool)
+    let by_property = links(&fields, &pool)
         .into_iter()
         .find(|l| points_to(values, l, &pool) && values.contains_key(&l.field))
-    else {
+        .map(HolderField::from);
+    let by_pack = || {
+        pack_field(cx, &pool, &holder.kind.name).filter(|f| {
+            values.contains_key(&f.field)
+                && f.pool_ref
+                    .as_ref()
+                    .is_none_or(|r| names_pool(values, r, &pool))
+        })
+    };
+    let Some(link) = by_property.or_else(by_pack) else {
         return Err(Problem::validation(
             format!("{pointer}/holder"),
             format!("the holder has no span of the pool {}", pool.text()),

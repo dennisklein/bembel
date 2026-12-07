@@ -2,7 +2,7 @@
 //! ports and cables. See `design/primitives#physical-pack`.
 
 use async_trait::async_trait;
-use bembel_core::id::Ulid;
+use bembel_core::id::{FieldPath, Ulid, WordName};
 use bembel_core::record::Finding;
 use bembel_core::word::Declaration;
 use bembel_core::{FieldType, Result};
@@ -67,6 +67,23 @@ impl Pack for Physical {
             return Ok(());
         }
         project::project(cx, change).await
+    }
+
+    fn span_field(
+        &self,
+        pool_kind: &WordName,
+        holder_kind: &WordName,
+    ) -> Option<(FieldPath, Option<FieldPath>)> {
+        match (
+            pool_kind.to_string().as_str(),
+            holder_kind.to_string().as_str(),
+        ) {
+            ("physical/rack", "physical/device") => Some((
+                "physical/device.position".parse().ok()?,
+                "physical/device.rack".parse().ok(),
+            )),
+            _ => None,
+        }
     }
 
     async fn choose_span(

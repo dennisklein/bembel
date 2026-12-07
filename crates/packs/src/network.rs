@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use bembel_core::id::Ulid;
+use bembel_core::id::{FieldPath, Ulid, WordName};
 use bembel_core::record::Finding;
 use bembel_core::word::Declaration;
 use bembel_core::{Code, FieldType, Problem, Result};
@@ -95,6 +95,23 @@ impl Pack for Network {
             return Ok(());
         }
         project::project(cx, change).await
+    }
+
+    fn span_field(
+        &self,
+        pool_kind: &WordName,
+        holder_kind: &WordName,
+    ) -> Option<(FieldPath, Option<FieldPath>)> {
+        // A subnet gives addresses; a container gives child prefixes.
+        let field = match (
+            pool_kind.to_string().as_str(),
+            holder_kind.to_string().as_str(),
+        ) {
+            ("network/prefix", "network/address") => "network/address.ip",
+            ("network/prefix", "network/prefix") => "network/prefix.cidr",
+            _ => return None,
+        };
+        Some((field.parse().ok()?, None))
     }
 
     async fn choose_span(

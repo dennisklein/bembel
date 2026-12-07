@@ -38,6 +38,8 @@ A primitive is a concept of the grammar that the join, the rules and the view ty
 - A kind declares its integer pools: `pools: {vlan-id: {min: 1, max: 4094}}`. A bound is a number or an `integer` field of the thing. A pack defines the pools of its kinds in code.
 - An allocation is a span of the domain, held by one thing. Spans in one pool never overlap.
 - An `integer` field with `pool: <ref field>[#name]` holds the first number of the span of its record. The `ref` field names the pool thing.
+- A pack names the field for the spans of its pools in code: an address takes its `ip` from a subnet, a child prefix takes its `cidr` from a container, and a device takes its `position` and `rack` from a rack face.
+- A pool gives spans when its thing is on main.
 - A `pool.allocate` on a branch takes its span on main at once as a branch hold; other branches skip it. A change set can also hold a span; see [holds](/bembel/design/branch-and-join/#holds).
 - The server chooses the span with a strategy: `first`, `last`, `best-fit` (smallest free block that fits), `exact` (a named span). A client never reads free spans and then writes one.
 
