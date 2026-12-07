@@ -1,0 +1,12 @@
+# Settings of cargo-nextest. See docs/src/content/docs/design/testing.md.
+
+[test-groups]
+# Each test of the concurrency tier opens up to 15 database connections:
+# two server pools of 6 and a check pool of 3. At most two of them run at
+# a time, so a large runner stays below the connection limit of
+# PostgreSQL (100 by default).
+concurrency = { max-threads = 2 }
+
+[[profile.default.overrides]]
+filter = 'binary_id(bembel-server::concurrency)'
+test-group = 'concurrency'

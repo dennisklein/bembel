@@ -62,6 +62,7 @@ The tests in `crates/server/tests/concurrency/` run real parallel transactions. 
 | Serialisation failures, deadlocks, a taken sequence lock | The write runs again as [branch and join](/bembel/design/branch-and-join/#idempotency-and-ordering) says, else `409 space.busy` with `Retry-After`. |
 
 - `BEMBEL_CONCURRENCY_ROUNDS` sets the rounds per scenario (default 3).
+- Each test opens up to 15 database connections. The test group `concurrency` in `.config/nextest.toml` runs at most 2 of them at a time, also in `cargo nextest run --workspace`.
 - `mise run test:concurrency` runs the tier alone with 50 rounds.
 
 ## Rule tests
