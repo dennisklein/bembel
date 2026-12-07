@@ -93,6 +93,36 @@ fn author_reaches(actor: &Actor, spaces: &[SpaceName]) -> Result<()> {
     Ok(())
 }
 
+/// An agent changes state only on branches that it opened, and change set
+/// holds are not open to agents. So an agent stops its change set only
+/// while the set has no active hold and no open branch of another author.
+/// The caller holds the locks of all spaces of the set. See
+/// `design/access#agents-that-act-for-a-person`.
+async fn agent_may_stop(conn: &mut Conn, actor: &Actor, id: Uuid) -> Result<()> {
+    let (holds, others): (i64, i64) = sqlx::query_as(
+        "SELECT (SELECT count(*) FROM hold WHERE change_set = $1 AND state = 'active'), \
+         (SELECT count(*) FROM branch WHERE change_set = $1 \
+            AND state IN ('open', 'review', 'approved') AND author IS DISTINCT FROM $2)",
+    )
+    .bind(id)
+    .bind(actor.subject.uuid())
+    .fetch_one(conn)
+    .await
+    .db()?;
+    let refuse = |detail: &str| {
+        Err(Problem::new(bembel_core::Code::PermissionDenied).detail(detail.to_owned()))
+    };
+    if holds > 0 {
+        return refuse("an agent does not stop a change set with holds; the person does");
+    }
+    if others > 0 {
+        return refuse(
+            "an agent does not stop a change set with open branches of others; the person does",
+        );
+    }
+    Ok(())
+}
+
 /// The derived state of a change set.
 pub(crate) fn derive_state(row: &ChangeSetRow, branches: &[BranchFull]) -> Result<ChangeSetState> {
     let states = branches
@@ -697,6 +727,9 @@ impl Engine {
                     if !missing.is_empty() {
                         *more.lock().map_err(|_| Problem::internal("a poisoned lock"))? = missing;
                         return Err(Problem::internal("the change set has more spaces"));
+                    }
+                    if actor.is_agent() {
+                        agent_may_stop(conn, actor, id).await?;
                     }
                     Ok(())
                 })

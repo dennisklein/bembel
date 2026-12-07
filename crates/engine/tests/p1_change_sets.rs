@@ -288,6 +288,115 @@ async fn the_stop_by_the_author_keeps_to_the_token(pool: PgPool) {
     assert_eq!(stopped.state, ChangeSetState::Stopped);
 }
 
+/// An agent that opened a change set stops it only while the set has no
+/// hold and no open branch of another author.
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn an_agent_stops_only_its_own_part_of_a_change_set(pool: PgPool) {
+    let cfg = Fx::new(pool.clone(), "cfg").await;
+    let net = Fx::new(pool.clone(), "net").await;
+    let ada = &cfg.ada;
+    let mut conn = cfg.conn().await;
+    let bob = p1_support::person(&mut conn, "bob").await;
+    let agent_id = bembel_testkit::db::subject(
+        &mut conn,
+        bembel_core::SubjectKind::Agent,
+        "helper",
+        Some(ada.subject),
+    )
+    .await;
+    let agent = Actor {
+        acts_for: Some(ada.subject),
+        auth: AuthKind::Token(TokenKind::Agent),
+        scopes: [Scope::Read, Scope::Write].into_iter().collect(),
+        ..bembel_testkit::db::session(agent_id)
+    };
+    let set = cfg
+        .engine
+        .change_set_create(
+            &agent,
+            ChangeSetCreate {
+                title: "Rack 15".into(),
+                external_ref: None,
+                spaces: vec![cfg.name.clone()],
+                branches: Vec::new(),
+            },
+        )
+        .await
+        .unwrap();
+    let stop = |actor: Actor| {
+        let engine = cfg.engine.clone();
+        let id = set.id;
+        async move { engine.change_set_stop(&actor, &id, Reason::default()).await }
+    };
+    let state = || async { cfg.engine.change_set_get(ada, &set.id).await.unwrap().state };
+
+    // Bob adds a branch: the agent does not close it.
+    let added = cfg
+        .engine
+        .change_set_add_space(
+            &bob,
+            &set.id,
+            ChangeSetAddSpace {
+                space: net.name.clone(),
+            },
+        )
+        .await
+        .unwrap();
+    let refused = stop(agent.clone()).await.unwrap_err();
+    assert_eq!(refused.code.as_str(), "permission.denied", "{refused:?}");
+    assert_eq!(state().await, ChangeSetState::Open);
+    net.engine
+        .branch_close(&bob, &net.name, &BranchSel::Id(added.id), Reason::default())
+        .await
+        .unwrap();
+
+    // A hold of the set: the agent does not release it.
+    let pool_thing = Uuid::new_v4();
+    let pool_id = cfg
+        .engine
+        .thing_id(
+            &cfg.name,
+            &"config/host".parse().unwrap(),
+            bembel_core::id::from_uuid(pool_thing),
+        )
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO thing (ulid, id_text, home_space, kind, state) \
+         VALUES ($1, $2, $3, 'config/host', 'active')",
+    )
+    .bind(pool_thing)
+    .bind(pool_id.to_string())
+    .bind(cfg.space.id)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let hold = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO hold (id, space, pool, change_set, created_by, expires_at, state) \
+         VALUES ($1, $2, $3, $4, $5, now() + interval '1 day', 'active')",
+    )
+    .bind(hold)
+    .bind(cfg.space.id)
+    .bind(pool_thing)
+    .bind(set.id.uuid())
+    .bind(ada.subject.uuid())
+    .execute(&pool)
+    .await
+    .unwrap();
+    let refused = stop(agent.clone()).await.unwrap_err();
+    assert_eq!(refused.code.as_str(), "permission.denied", "{refused:?}");
+    assert_eq!(state().await, ChangeSetState::Open);
+
+    // Without the hold, the agent stops the set of its own branch.
+    sqlx::query("UPDATE hold SET state = 'released' WHERE id = $1")
+        .bind(hold)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let stopped = stop(agent).await.unwrap();
+    assert_eq!(stopped.state, ChangeSetState::Stopped);
+}
+
 #[sqlx::test(migrator = "MIGRATOR")]
 async fn branches_list_hides_private_branches(pool: PgPool) {
     let cfg = Fx::new(pool.clone(), "cfg").await;
