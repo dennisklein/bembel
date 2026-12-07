@@ -16,6 +16,5 @@ pub mod imports;
 pub mod kea;
 pub mod lint;
 pub mod ona;
-pub mod operation;
 pub mod query;
 pub mod targets;

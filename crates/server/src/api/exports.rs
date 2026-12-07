@@ -5,10 +5,11 @@ use bembel_adapters::build::{self as export_build, Mode};
 use bembel_adapters::command_file::{self, CommandFile};
 use bembel_adapters::exports::{self, BundleAnswer};
 use bembel_adapters::query::StoredQuery;
-use bembel_adapters::{bundle, imports, operation};
+use bembel_adapters::{bundle, imports};
 use bembel_core::dto::commands::SpacePath;
 use bembel_core::dto::exports::{
-    BuildsQuery, BundleQuery, OperationAnswer, PinBody, ReportBody, TargetDeclaration, TargetPath,
+    BuildsQuery, BundleQuery, OperationAnswer, OperationState, PinBody, ReportBody,
+    TargetDeclaration, TargetPath,
 };
 use bembel_core::id::OperationId;
 use bembel_core::{Problem, Result};
@@ -17,6 +18,7 @@ use bembel_store::DbResultExt;
 use http::header::{ETAG, LOCATION};
 use serde_json::Value;
 
+use crate::api::operations::{self, Progress};
 use crate::call::{Answer, Call, Route, route};
 
 pub fn routes() -> Vec<Route> {
@@ -75,8 +77,16 @@ async fn start(
 ) -> Result<OperationAnswer> {
     let mut conn = engine.pool.acquire().await.db()?;
     let space_row = engine.space(&mut conn, space).await?;
+    drop(conn);
     let id = OperationId::from(engine.ids.ulid());
-    operation::create(&mut conn, id, owner, name, Some(space_row.id)).await
+    operations::insert(&engine.pool, id, owner, name, Some(space_row.id)).await?;
+    Ok(OperationAnswer {
+        id,
+        state: OperationState::Pending,
+        progress: Value::Object(Default::default()),
+        result: None,
+        problem: None,
+    })
 }
 
 /// `202` with the `Location` of the operation.
@@ -91,9 +101,9 @@ where
     Fut: Future<Output = Result<Value>> + Send,
 {
     tokio::spawn(async move {
-        let pool = engine.pool.clone();
+        let progress = Progress::new(engine.pool.clone(), id);
         let outcome = work(engine).await;
-        if let Err(problem) = operation::finish(&pool, id, &outcome).await {
+        if let Err(problem) = progress.finish(&outcome).await {
             tracing::warn!(%problem, %id, "the end of an operation is not stored");
         }
     });
@@ -252,7 +262,7 @@ async fn import(mut call: Call) -> Result<Answer> {
         let progress = move |value: Value| {
             let pool = pool.clone();
             tokio::spawn(async move {
-                let _ = operation::progress(&pool, id, &value).await;
+                let _ = Progress::new(pool, id).set(value).await;
             });
         };
         let result = imports::run(&engine, &actor, &space, file, &progress).await?;

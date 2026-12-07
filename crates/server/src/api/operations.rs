@@ -1,14 +1,15 @@
 //! The handlers of `bembel_contract::ops::operations`, and the helpers of
 //! long-running operations: work that runs longer than a call answers
-//! `202` with `Location: /v1/operations/{op}`.
-//! See `design/contract#conventions`.
+//! `202` with `Location: /v1/operations/{op}`. The SQL of the table is in
+//! `bembel_store::operation`. See `design/contract#conventions`.
 
 use std::future::Future;
 use std::time::Duration;
 
 use bembel_core::dto::contract::{OperationPath, OperationState, OperationStatus};
 use bembel_core::{Actor, Code, OperationId, Problem, Result};
-use bembel_store::{DbResultExt, Pool, sqlx};
+use bembel_store::operation::{self, OperationRow};
+use bembel_store::{DbResultExt, Pool};
 use http::header;
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -48,40 +49,44 @@ fn owns(actor: &Actor, owner: Uuid) -> bool {
     actor.subject.uuid() == owner || actor.person().is_some_and(|p| p.uuid() == owner)
 }
 
-#[derive(sqlx::FromRow)]
-struct OperationRow {
-    owner: Uuid,
-    state: String,
-    progress: Value,
-    result: Option<Value>,
-    problem: Option<Value>,
-}
-
-/// The owner and the state of an operation.
-pub async fn load(pool: &Pool, id: OperationId) -> Result<Option<(Uuid, OperationStatus)>> {
-    let row: Option<OperationRow> = sqlx::query_as(
-        "SELECT owner, state, progress, result, problem FROM operation WHERE id = $1",
-    )
-    .bind(id.uuid())
-    .fetch_optional(pool)
-    .await
-    .db()?;
-    let Some(row) = row else {
-        return Ok(None);
-    };
+/// The contract form of a row.
+fn status_of(row: OperationRow) -> Result<OperationStatus> {
     let problem = row
         .problem
         .map(serde_json::from_value::<Problem>)
         .transpose()
         .map_err(Problem::internal)?;
-    let status = OperationStatus {
-        id,
+    Ok(OperationStatus {
+        id: OperationId::from_uuid(row.id),
         state: row.state.parse().map_err(Problem::internal)?,
         progress: row.progress,
         result: row.result,
         problem,
+    })
+}
+
+/// The owner and the state of an operation.
+pub async fn load(pool: &Pool, id: OperationId) -> Result<Option<(Uuid, OperationStatus)>> {
+    let mut conn = pool.acquire().await.db()?;
+    let Some(row) = operation::get(&mut conn, id.uuid()).await.db()? else {
+        return Ok(None);
     };
-    Ok(Some((row.owner, status)))
+    Ok(Some((row.owner, status_of(row)?)))
+}
+
+/// Adds a `pending` operation of a subject. `name` is the registry name
+/// of the call that starts it.
+pub async fn insert(
+    pool: &Pool,
+    id: OperationId,
+    owner: Uuid,
+    name: &str,
+    space: Option<i16>,
+) -> Result<()> {
+    let mut conn = pool.acquire().await.db()?;
+    operation::insert(&mut conn, id.uuid(), owner, name, space)
+        .await
+        .db()
 }
 
 /// Adds a `pending` operation of the actor. `name` is the registry name
@@ -93,16 +98,7 @@ pub async fn start(
     space: Option<i16>,
 ) -> Result<OperationId> {
     let id = OperationId::from(state.engine.ids.ulid());
-    sqlx::query(
-        "INSERT INTO operation (id, owner, name, space, state) VALUES ($1, $2, $3, $4, 'pending')",
-    )
-    .bind(id.uuid())
-    .bind(actor.subject.uuid())
-    .bind(name)
-    .bind(space)
-    .execute(state.pool())
-    .await
-    .db()?;
+    insert(state.pool(), id, actor.subject.uuid(), name, space).await?;
     Ok(id)
 }
 
@@ -124,46 +120,30 @@ impl Progress {
 
     /// Sets the state to `running` and stores the progress data.
     pub async fn set(&self, progress: Value) -> Result<()> {
-        sqlx::query(concat!(
-            "UPDATE operation SET state = 'running', progress = $2, updated_at = now() ",
-            "WHERE id = $1 AND state IN ('pending', 'running')"
-        ))
-        .bind(self.id.uuid())
-        .bind(progress)
-        .execute(&self.pool)
-        .await
-        .db()
-        .map(|_| ())
+        let mut conn = self.pool.acquire().await.db()?;
+        operation::set_progress(&mut conn, self.id.uuid(), &progress)
+            .await
+            .db()
     }
 
     /// Stores the end of the operation: `done` with the result, or
     /// `failed` with the problem.
     pub async fn finish(&self, result: &Result<Value>) -> Result<()> {
-        let (state, value, problem) = match result {
-            Ok(value) => (OperationState::Done, Some(value.clone()), None),
+        let mut conn = self.pool.acquire().await.db()?;
+        let id = self.id.uuid();
+        match result {
+            Ok(value) => operation::finish(&mut conn, id, Ok(value)).await.db(),
             Err(problem) => {
                 let mut problem = problem.clone();
-                if problem.code == Code::ServerError {
+                if problem.status >= 500 {
                     // The detail of a fault goes to the log, never to the client.
                     tracing::warn!(operation = %self.id, %problem, "the operation fails");
                     problem.detail = None;
                 }
                 let problem = serde_json::to_value(problem).map_err(Problem::internal)?;
-                (OperationState::Failed, None, Some(problem))
+                operation::finish(&mut conn, id, Err(&problem)).await.db()
             }
-        };
-        sqlx::query(concat!(
-            "UPDATE operation SET state = $2, result = $3, problem = $4, input = NULL, ",
-            "updated_at = now() WHERE id = $1"
-        ))
-        .bind(self.id.uuid())
-        .bind(state.as_str())
-        .bind(value)
-        .bind(problem)
-        .execute(&self.pool)
-        .await
-        .db()
-        .map(|_| ())
+        }
     }
 }
 
@@ -216,24 +196,10 @@ pub async fn reap(state: &AppState) -> Result<()> {
         Problem::new(Code::ServerError).detail("the replica of the operation stopped"),
     )
     .map_err(Problem::internal)?;
-    sqlx::query(concat!(
-        "UPDATE operation SET state = 'failed', problem = $2, input = NULL, updated_at = now() ",
-        "WHERE id IN (SELECT id FROM operation WHERE state IN ('pending', 'running') ",
-        "AND updated_at < now() - make_interval(secs => $1) LIMIT 500 FOR UPDATE SKIP LOCKED)"
-    ))
-    .bind(LOST_AFTER.as_secs_f64())
-    .bind(lost)
-    .execute(state.pool())
-    .await
-    .db()?;
-    sqlx::query(concat!(
-        "DELETE FROM operation WHERE id IN (SELECT id FROM operation ",
-        "WHERE state IN ('done', 'failed') AND updated_at < now() - make_interval(secs => $1) ",
-        "LIMIT 500 FOR UPDATE SKIP LOCKED)"
-    ))
-    .bind(KEEP.as_secs_f64())
-    .execute(state.pool())
-    .await
-    .db()?;
+    let mut conn = state.pool().acquire().await.db()?;
+    operation::fail_lost(&mut conn, LOST_AFTER, &lost)
+        .await
+        .db()?;
+    operation::remove_ended(&mut conn, KEEP).await.db()?;
     Ok(())
 }

@@ -8,6 +8,7 @@
 pub mod error;
 pub mod landscape;
 pub mod migrate;
+pub mod operation;
 pub mod partitions;
 pub mod pool;
 pub mod seq;

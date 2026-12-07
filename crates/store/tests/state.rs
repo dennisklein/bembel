@@ -361,3 +361,74 @@ async fn transact_commits_rolls_back_and_maps_errors(pool: PgPool) {
     assert_eq!(failed.unwrap_err().status, 404);
     assert_eq!(title(&pool).await, "Committed");
 }
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn operations_run_end_and_get_reaped(pool: PgPool) {
+    use bembel_store::operation;
+    let mut conn = pool.acquire().await.unwrap();
+    let (owner, done, lost) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+    operation::insert(&mut conn, done, owner, "exports.build", None)
+        .await
+        .unwrap();
+    operation::insert(&mut conn, lost, owner, "imports.create", None)
+        .await
+        .unwrap();
+    let row = operation::get(&mut conn, done).await.unwrap().unwrap();
+    assert_eq!((row.state.as_str(), row.owner), ("pending", owner));
+    assert_eq!(row.progress, json!({}));
+
+    operation::set_progress(&mut conn, done, &json!({"done": 1, "total": 2}))
+        .await
+        .unwrap();
+    let row = operation::get(&mut conn, done).await.unwrap().unwrap();
+    assert_eq!(row.state, "running");
+    assert_eq!(row.progress["done"], 1);
+    operation::finish(&mut conn, done, Ok(&json!({"build": null})))
+        .await
+        .unwrap();
+    // The progress of an ended operation stays.
+    operation::set_progress(&mut conn, done, &json!({"done": 9}))
+        .await
+        .unwrap();
+    let row = operation::get(&mut conn, done).await.unwrap().unwrap();
+    assert_eq!(row.state, "done");
+    assert_eq!(row.result, Some(json!({"build": null})));
+    assert_eq!(row.progress["done"], 1);
+    assert!(
+        operation::get(&mut conn, Uuid::new_v4())
+            .await
+            .unwrap()
+            .is_none()
+    );
+
+    // The reaper fails lost operations and removes old ended ones.
+    sqlx::query("UPDATE operation SET updated_at = now() - interval '2 hours' WHERE id = $1")
+        .bind(lost)
+        .execute(&mut *conn)
+        .await
+        .unwrap();
+    let problem = json!({"code": "server.error"});
+    let failed = operation::fail_lost(&mut conn, Duration::from_secs(3600), &problem)
+        .await
+        .unwrap();
+    assert_eq!(failed, 1);
+    let row = operation::get(&mut conn, lost).await.unwrap().unwrap();
+    assert_eq!((row.state.as_str(), row.problem), ("failed", Some(problem)));
+    assert_eq!(
+        operation::remove_ended(&mut conn, Duration::from_secs(3600))
+            .await
+            .unwrap(),
+        0
+    );
+    sqlx::query("UPDATE operation SET updated_at = now() - interval '2 hours'")
+        .execute(&mut *conn)
+        .await
+        .unwrap();
+    assert_eq!(
+        operation::remove_ended(&mut conn, Duration::from_secs(3600))
+            .await
+            .unwrap(),
+        2
+    );
+    assert!(operation::get(&mut conn, done).await.unwrap().is_none());
+}
