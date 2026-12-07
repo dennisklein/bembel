@@ -54,7 +54,7 @@
 {:else if page.data}
   {#each page.data as { space, target, builds } (space + target.name)}
     <section class="panel target" aria-labelledby="exp-{space}-{target.name}">
-      <h2 id="exp-{space}-{target.name}">{target.name} <span class="muted">{target.kind} in {space}</span></h2>
+      <h2 id="exp-{space}-{target.name}">{target.name} <span class="muted">{target.declaration.kind} in {space}</span></h2>
       {#if target.pin}<p class="notice tok-warning">Pinned to build {target.pin.build}: {target.pin.reason}</p>{/if}
       {#if builds.length}
         <table>
@@ -65,7 +65,7 @@
                 <th scope="row">{b.generation}</th>
                 <td>{b.state}</td>
                 <td><time datetime={b.created_at}>{b.created_at}</time></td>
-                <td>{b.reports.map((r) => `${r.server}: ${r.result}`).join(', ') || '—'}</td>
+                <td>{b.deployments.map((d) => `${d.puller}: ${d.result}`).join(', ') || '—'}</td>
               </tr>
             {/each}
           </tbody>

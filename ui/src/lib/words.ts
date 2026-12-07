@@ -43,9 +43,19 @@ export function wordOf(ref: string): string {
   return name.replace(/@\d+$/, '');
 }
 
+/** The field definitions of a declaration. Only kinds and aspects have fields. */
+export function fieldDefs(decl: Declaration): { [name: string]: FieldDef } {
+  return decl.word === 'kind' || decl.word === 'aspect' ? (decl.fields ?? {}) : {};
+}
+
+/** The life cycle of a kind. */
+export function lifeCycleOf(decl: Declaration) {
+  return decl.word === 'kind' ? (decl.life_cycle ?? undefined) : undefined;
+}
+
 /** The fields of a kind or an aspect, in the order of the declaration. */
 export function fieldsOf(decl: Declaration): Field[] {
-  return Object.entries(decl.fields ?? {}).map(([name, def]) => ({
+  return Object.entries(fieldDefs(decl)).map(([name, def]) => ({
     name,
     path: `${decl.name}.${name}`,
     word: decl.name,
@@ -132,7 +142,7 @@ export function defaultColumns(
   keyFields(kind).forEach(add);
   const title = titleField(kind);
   if (title) add(title);
-  if (kind.life_cycle) columns.push({ id: 'state', label: 'State', source: 'state' });
+  if (lifeCycleOf(kind)) columns.push({ id: 'state', label: 'State', source: 'state' });
   const rest = [kind, ...aspects]
     .flatMap((decl) => fieldsOf(decl))
     .filter((f) => !taken.has(f.path) && f.def.type !== 'secret-ref' && !f.def.sensitive)
@@ -187,7 +197,7 @@ export function resolveColumn(text: string, words: Declaration[], uses: Record<s
     const decl = words.find((w) =>
       wordName ? w.name === wordName : alias(w.name) === first && (w.word === 'kind' || w.word === 'aspect'),
     );
-    const def = decl?.fields?.[fieldName];
+    const def = decl ? fieldDefs(decl)[fieldName] : undefined;
     if (decl && def) {
       const field: Field = { name: fieldName, path: `${decl.name}.${fieldName}`, word: decl.name, def };
       return { id: field.path, label: fieldLabel(field), source: 'field', field };

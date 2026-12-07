@@ -145,7 +145,8 @@
       if (await editor.submit(decision, [command])) onsaved?.();
     } catch (error) {
       if (!(error instanceof ApiProblem)) throw error;
-      if (error.problem.errors?.length) errors = error.problem.errors;
+      const list = error.problem.errors;
+      if (Array.isArray(list) && list.length) errors = list as typeof errors;
       else problem = error;
     } finally {
       busy = false;

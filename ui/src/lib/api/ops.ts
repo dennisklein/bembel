@@ -34,11 +34,11 @@ export type Screen = Schemas['Screen'];
 export type ScreenDecl = Schemas['ScreenDecl'];
 export type Panel = Schemas['Panel'];
 export type SearchHit = Schemas['SearchHit'];
-export type Observation = Schemas['Observation'];
+export type Observation = Schemas['ObservationEntry'];
 export type ObservationList = Schemas['ObservationList'];
-export type ExportTarget = Schemas['ExportTarget'];
-export type ExportBuild = Schemas['ExportBuild'];
-export type Token = Schemas['Token'];
+export type ExportTarget = Schemas['Target'];
+export type ExportBuild = Schemas['Build'];
+export type Token = Schemas['TokenInfo'];
 export type Agent = Schemas['Agent'];
 export type Permission = Schemas['Permission'];
 export type RecordQuery = Schemas['RecordQuery'];
@@ -198,7 +198,7 @@ export const api = {
 
   search: (q: string, page_token?: string) =>
     unwrap(client.GET('/search', { params: { query: { q, page_token } } })),
-  lookup: async (key: string) => (await unwrap(client.GET('/things', { params: { query: { key } } }))).items,
+  lookup: (key: string) => unwrap(client.GET('/things', { params: { query: { key } } })),
   thing: (thing: string) => unwrap(client.GET('/things/{thing}', { params: { path: { thing: ulidOf(thing) } } })),
 
   words: (space: string, query: { context?: string; type?: Word['type'] } = {}) =>
@@ -266,7 +266,7 @@ export const api = {
       }),
     ),
 
-  screens: async () => (await unwrap(client.GET('/screens'))).items,
+  screens: () => unwrap(client.GET('/screens')),
   screen: (name: string) => unwrapTagged(client.GET('/screens/{name}', { params: { path: { name } } })),
   putScreen: (name: string, body: ScreenDecl, etag?: string | null) =>
     unwrap(

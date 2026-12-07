@@ -33,8 +33,8 @@
 {:else if page.data}
   {@const me = page.data.me}
   <dl class="facts">
-    <dt>Handle</dt><dd>{me.handle}</dd>
-    <dt>Subject</dt><dd><code>{me.subject}</code></dd>
+    <dt>Handle</dt><dd>{me.subject.handle}</dd>
+    <dt>Subject</dt><dd><code>{me.subject.id}</code></dd>
     <dt>Teams</dt><dd>{me.teams.map((t) => t.handle).join(', ') || 'none'}</dd>
     {#if me.session}<dt>Session ends</dt><dd><time datetime={me.session.expires_at}>{me.session.expires_at}</time></dd>{/if}
   </dl>
@@ -46,7 +46,7 @@
         <thead><tr><th scope="col">Role</th><th scope="col">Space</th><th scope="col">Through</th><th scope="col">Expires</th></tr></thead>
         <tbody>
           {#each me.grants as g (g.id)}
-            <tr><th scope="row">{g.role}</th><td>{g.space ?? 'landscape'}</td><td>{g.subject_handle ?? g.subject}</td><td>{g.expires_at ?? '—'}</td></tr>
+            <tr><th scope="row">{g.role}</th><td>{g.space ?? 'landscape'}</td><td>{g.subject.handle}</td><td>{g.expires_at ?? '—'}</td></tr>
           {/each}
         </tbody>
       </table>

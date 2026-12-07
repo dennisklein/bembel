@@ -71,7 +71,7 @@ class Session {
     try {
       const me = await api.me();
       this.me = me;
-      setCsrf(me.csrf);
+      setCsrf(me.csrf ?? undefined);
       this.spaces = await api.spaces();
       this.startWatch(me);
       await this.loadPermissions('');

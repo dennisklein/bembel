@@ -12,7 +12,7 @@
   import { session } from '../lib/session.svelte';
   import { checkStyle, type PartStyle, type StyleDecl, type ViewType } from '../lib/viewtypes';
   import type { WordCache } from '../lib/wordcache';
-  import { aspectsOf, edgeEnds, listValues, parentField, resolveColumn, titleField, wordOf, type Column } from '../lib/words';
+  import { aspectsOf, edgeEnds, lifeCycleOf, listValues, parentField, resolveColumn, titleField, wordOf, type Column } from '../lib/words';
   import CardView from '../views/CardView.svelte';
   import FormView from '../views/FormView.svelte';
   import GraphView from '../views/GraphView.svelte';
@@ -92,6 +92,7 @@
     await session.loadPermissions(space);
     const missing = [...(panel.where ?? '').matchAll(/params\.([a-z_][a-z0-9_]*)/gi)].map((m) => m[1]).filter((n) => !(n in params));
     if (missing.length) return { space, decls, records: [], kind, missing };
+    const where = panel.where ?? undefined;
     switch (panel.view) {
       case 'table': {
         const columns = (panel.columns ?? []).map((text) => {
@@ -119,11 +120,11 @@
           kinds.push(target);
           k = decls.find((d) => d.name === target);
         }
-        const lists = await Promise.all(kinds.map((k, i) => readKind(space, decls, k, i === 0 ? panel.where : undefined)));
+        const lists = await Promise.all(kinds.map((k, i) => readKind(space, decls, k, i === 0 ? where : undefined)));
         return { space, decls, records: lists.flat(), kind };
       }
       case 'rack': {
-        const racks = await readKind(space, decls, kindName, panel.where);
+        const racks = await readKind(space, decls, kindName, where);
         const [devices, holds] = await Promise.all([
           racks.length
             ? api.queryAll(space, { of: 'physical/device', where: 'self.device.rack in params.racks', params: { racks: racks.map((r) => r.id) }, ...read })
@@ -133,14 +134,14 @@
         return { space, decls, records: racks, kind, devices, holds };
       }
       case 'graph': {
-        const edges = await readKind(space, decls, kindName, panel.where);
+        const edges = await readKind(space, decls, kindName, where);
         const ends = kind ? edgeEnds(kind) : {};
         const targets = [...new Set([ends.a?.def.target, ends.b?.def.target].filter(Boolean).map((t) => wordOf(t!)))];
         const nodes = (await Promise.all(targets.map((t) => readKind(space, decls, t)))).flat();
         return { space, decls, records: edges, kind, nodes };
       }
       default: {
-        const records = await readKind(space, decls, kindName, panel.where);
+        const records = await readKind(space, decls, kindName, where);
         return { space, decls, records: records.slice(0, 1), kind };
       }
     }
@@ -171,7 +172,7 @@
     untrack(() => reload());
   });
 
-  const title = $derived(panel.title ?? panel.id);
+  const title = $derived(panel.id);
   const hrefOf = (r: Record) => thingHref(r.id);
   const labelSetting = $derived(panel.label as { field?: string; width?: number; cut?: 'end' | 'middle' } | undefined);
   const hide = $derived((panel.hide as string[] | undefined) ?? []);
@@ -210,7 +211,7 @@
         label={title}
         space={data.space}
         {editor}
-        transitions={data.kind?.life_cycle?.transitions}
+        transitions={data.kind ? lifeCycleOf(data.kind)?.transitions : undefined}
         lists={listValues(data.decls)}
         {colour}
         sort={panel.sort ?? []}
@@ -252,7 +253,7 @@
         devices={data.devices ?? []}
         holds={data.holds ?? []}
         {ownHold}
-        faces={(panel.faces as 'front' | 'rear' | 'both' | undefined) ?? 'both'}
+        faces="both"
         {hide}
         {labelSetting}
         space={data.space}

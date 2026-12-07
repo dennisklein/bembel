@@ -11,7 +11,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Read one record. */
+        /**
+         * Read one record in a context.
+         * @description The answer holds the observed values, the computed columns of `fields`, the command ops that the actor may send in `allowed`, and in `denied` the columns that cross into a space the actor cannot read.
+         */
         get: operations["records.get"];
         put?: never;
         post?: never;
@@ -30,7 +33,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Query the records of a kind. */
+        /**
+         * Query the records of a kind in a context.
+         * @description A CEL `where` filters the records. Without `sort` the page follows the ULID order and stays stable under writes. A query beyond the limits of `query` gives `query.too-costly`.
+         */
         post: operations["records.query"];
         delete?: never;
         options?: never;
@@ -45,7 +51,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List the events of a record. */
+        /** List the events of a record, newest first. */
         get: operations["records.history"];
         put?: never;
         post?: never;
@@ -62,78 +68,13 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List the records that refer to a thing. */
+        /**
+         * List the records that refer to a thing.
+         * @description Only references from readable spaces count.
+         */
         get: operations["records.backlinks"];
         put?: never;
         post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/spaces/{space}/records/{thing}/profiles/{profile}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Give the gap of a record to a profile. */
-        get: operations["records.profile-gap"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/spaces/{space}/findings": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** List findings. */
-        get: operations["findings.list"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/spaces/{space}/tasks": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** List tasks. */
-        get: operations["tasks.list"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/spaces/{space}/tasks/{task}/close": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Close a task. */
-        post: operations["tasks.close"];
         delete?: never;
         options?: never;
         head?: never;
@@ -164,7 +105,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Find things by a landscape key. */
+        /**
+         * Find things by a landscape key.
+         * @description The key is `<name>:<value>`, for example a serial number.
+         */
         get: operations["things.lookup"];
         put?: never;
         post?: never;
@@ -181,10 +125,87 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Search records. */
+        /**
+         * Search the records of main in readable spaces.
+         * @description The text matches values, ids and keys. Sensitive fields are not searched.
+         */
         get: operations["search.run"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/spaces/{space}/records/{thing}/profiles/{profile}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read the gap of a record to a profile.
+         * @description The missing fields and the failing rules, with their messages. A record whose `when` is false passes.
+         */
+        get: operations["records.profile-gap"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/spaces/{space}/findings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the findings of a space or a branch.
+         * @description The findings of the rules, by thing and rule. A branch sees its own findings for the records that its commands checked, else those of main.
+         */
+        get: operations["findings.list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/spaces/{space}/tasks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the tasks of a space. */
+        get: operations["tasks.list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/spaces/{space}/tasks/{task}/close": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Close a task as done or dismissed. */
+        post: operations["tasks.close"];
         delete?: never;
         options?: never;
         head?: never;
@@ -200,7 +221,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Run a batch of commands on a branch. */
+        /**
+         * Run a batch of commands on a branch.
+         * @description All commands commit, or none. The answer holds the events and the findings that the batch adds or clears.
+         */
         post: operations["commands.submit"];
         delete?: never;
         options?: never;
@@ -232,7 +256,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List the words of a space. */
+        /**
+         * List the words of a space.
+         * @description The words as a context sees them, in name order. Filter by type, state and the front door.
+         */
         get: operations["words.list"];
         put?: never;
         post?: never;
@@ -249,7 +276,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Read a word. */
+        /**
+         * Get one word of a space.
+         * @description The declaration with its release, revision and state. `release` gives an earlier release of main.
+         */
         get: operations["words.get"];
         put?: never;
         post?: never;
@@ -266,8 +296,31 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Give the use counts of a word. */
+        /**
+         * Get the use counts of a word in main.
+         * @description Records, fill rates, the last value, and the rules and screens that use the word.
+         */
         get: operations["words.use"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/spaces/{space}/schema": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get the JSON Schema of the records of a space.
+         * @description JSON Schema 2020-12 with one definition per kind and list. The `ETag` is the words version and the last word `seq` of the branch; `If-None-Match` with it gives `304`.
+         */
+        get: operations["words.schema"];
         put?: never;
         post?: never;
         delete?: never;
@@ -285,25 +338,11 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Search words in front doors and readable spaces. */
+        /**
+         * Find words in front doors and readable spaces.
+         * @description Matches names, descriptions, fields, labels and list values. A space that the caller cannot read gives only its published words. Each hit has the pin that another space uses.
+         */
         post: operations["words.search"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/spaces/{space}/schema": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Give the JSON Schema of the words of a space. */
-        get: operations["words.schema"];
-        put?: never;
-        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -319,7 +358,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Check a declaration. */
+        /**
+         * Check a word declaration without a write.
+         * @description Checks shape, limits, references and CEL as `word.put` does. The answer lists each error with a JSON pointer and gives the static CEL cost.
+         */
         post: operations["declarations.check"];
         delete?: never;
         options?: never;
@@ -334,10 +376,13 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List branches. */
+        /** List the branches of a space. */
         get: operations["branches.list"];
         put?: never;
-        /** Open a branch. */
+        /**
+         * Open a branch in a space.
+         * @description A private branch is seen only by its author and the person it acts for, until a review request. An agent has at most 20 open branches.
+         */
         post: operations["branches.create"];
         delete?: never;
         options?: never;
@@ -352,7 +397,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Read a branch. */
+        /** Get a branch. */
         get: operations["branches.get"];
         put?: never;
         post?: never;
@@ -369,7 +414,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List the changed records and words of a branch. */
+        /**
+         * List the changed records and words of a branch.
+         * @description Each item has base (main at the first touch), ours (the branch) and theirs (main now). Records come first.
+         */
         get: operations["branches.diff"];
         put?: never;
         post?: never;
@@ -389,7 +437,10 @@ export interface paths {
         /** List the evidence of a branch. */
         get: operations["branches.evidence-list"];
         put?: never;
-        /** Add evidence to a branch. */
+        /**
+         * Add a file or a link to a branch.
+         * @description The media is text/plain, application/json or text/uri-list. The body has at most 1 MiB.
+         */
         post: operations["branches.evidence-add"];
         delete?: never;
         options?: never;
@@ -406,7 +457,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Run the join steps without a commit. */
+        /**
+         * Forecast the join of a branch.
+         * @description Runs the join steps without a change: merged words and records, conflicts, new and cleared findings, gates. The hash binds an approval.
+         */
         post: operations["branches.forecast"];
         delete?: never;
         options?: never;
@@ -423,7 +477,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Ask the owners for a review. */
+        /**
+         * Ask for a review of a branch.
+         * @description An open branch goes to review. A private branch becomes visible to the readers of the space.
+         */
         post: operations["branches.request-review"];
         delete?: never;
         options?: never;
@@ -440,7 +497,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Close a branch without a join. */
+        /**
+         * Close a branch without a join.
+         * @description Its proposed things are discarded and its holds are released. The author closes with join.request; others need space.admin.
+         */
         post: operations["branches.close"];
         delete?: never;
         options?: never;
@@ -457,7 +517,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Approve a forecast. */
+        /**
+         * Approve the forecast of a branch.
+         * @description The approval binds to the forecast hash and lists the accepted warnings. Under four-eyes the approver took no part in the branch.
+         */
         post: operations["branches.approve"];
         delete?: never;
         options?: never;
@@ -474,7 +537,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Send a branch back to its author. */
+        /** Send a branch in review back to open. */
         post: operations["branches.reject"];
         delete?: never;
         options?: never;
@@ -491,7 +554,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Join a branch into main. */
+        /**
+         * Join an approved branch into main.
+         * @description Under the policy owner a valid approver approves and joins in one call. A changed forecast gives 409 join.stale and sets the branch back to review.
+         */
         post: operations["branches.join"];
         delete?: never;
         options?: never;
@@ -506,10 +572,13 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List change sets. */
+        /** List the change sets. */
         get: operations["change-sets.list"];
         put?: never;
-        /** Open a change set. */
+        /**
+         * Open a change set across spaces.
+         * @description Each space of spaces gets a new branch; each of branches joins the set. At most one branch for each space.
+         */
         post: operations["change-sets.create"];
         delete?: never;
         options?: never;
@@ -524,7 +593,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Read a change set. */
+        /**
+         * Get a change set with its branches and holds.
+         * @description The state derives from the branches: open, joining, joined or stopped.
+         */
         get: operations["change-sets.get"];
         put?: never;
         post?: never;
@@ -543,7 +615,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Add a space to a change set. */
+        /** Add a space to a change set with a new branch. */
         post: operations["change-sets.add-space"];
         delete?: never;
         options?: never;
@@ -560,7 +632,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Stop a change set. */
+        /**
+         * Stop a change set.
+         * @description Closes all open branches of the set and releases its holds.
+         */
         post: operations["change-sets.stop"];
         delete?: never;
         options?: never;
@@ -575,10 +650,13 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List holds. */
+        /** List the holds of a space. */
         get: operations["holds.list"];
         put?: never;
-        /** Reserve a span of a pool for a change set. */
+        /**
+         * Hold a span of a pool for a change set.
+         * @description The server chooses the span under the sequence lock of the space. The hold ends at `expires_at`: default now plus 14 days, at most now plus 90 days.
+         */
         post: operations["holds.create"];
         delete?: never;
         options?: never;
@@ -595,7 +673,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Extend a hold. */
+        /** Give a change set hold a new end time. */
         post: operations["holds.extend"];
         delete?: never;
         options?: never;
@@ -612,7 +690,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Release a hold. */
+        /** End a change set hold before its time. */
         post: operations["holds.release"];
         delete?: never;
         options?: never;
@@ -627,7 +705,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List own screens and team defaults. */
+        /** List the own screens and the team defaults. */
         get: operations["screens.list"];
         put?: never;
         post?: never;
@@ -644,12 +722,15 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Read a screen. */
+        /** Read a screen: the own one, else the team default. */
         get: operations["screens.get"];
-        /** Store a screen. */
+        /**
+         * Create or change an own screen.
+         * @description The ETag is the revision. A change of a team default makes a personal copy.
+         */
         put: operations["screens.put"];
         post?: never;
-        /** Delete a screen. */
+        /** Delete an own screen. */
         delete: operations["screens.delete"];
         options?: never;
         head?: never;
@@ -665,7 +746,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Copy a screen as the default of a team. */
+        /** Copy an own screen as the default of a team. */
         post: operations["screens.share"];
         delete?: never;
         options?: never;
@@ -680,7 +761,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List own and team queries. */
+        /** List the own queries and the team queries of readable spaces. */
         get: operations["queries.list"];
         put?: never;
         post?: never;
@@ -699,10 +780,13 @@ export interface paths {
         };
         /** Read a saved query. */
         get: operations["queries.get"];
-        /** Store a saved query as a new revision. */
+        /**
+         * Save a new revision of a query.
+         * @description A team query needs `branch.write` in its space. Agents change only their own queries.
+         */
         put: operations["queries.put"];
         post?: never;
-        /** Delete a saved query. */
+        /** Delete a saved query. Pinned revisions keep working. */
         delete: operations["queries.delete"];
         options?: never;
         head?: never;
@@ -718,7 +802,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Run a saved query. */
+        /** Run a saved query in a context. */
         post: operations["queries.run"];
         delete?: never;
         options?: never;
@@ -733,7 +817,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List requests. */
+        /** List the requests. */
         get: operations["requests.list"];
         put?: never;
         /** Send a request to the engineers. */
@@ -774,7 +858,7 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        /** Change the state of a request. */
+        /** Set the state and the note of a request. */
         patch: operations["requests.update"];
         trace?: never;
     };
@@ -787,7 +871,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Post observed values. */
+        /**
+         * Report observed values of one source.
+         * @description A service token must list the source. Bad items go to `rejected`; the others count as `accepted`.
+         */
         post: operations["observations.post"];
         delete?: never;
         options?: never;
@@ -802,7 +889,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List the observed values of a record. */
+        /**
+         * List the observed values of a record.
+         * @description The latest value of each source, with the effective one marked, and the raw rows inside the retention.
+         */
         get: operations["observations.list"];
         put?: never;
         post?: never;
@@ -819,7 +909,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List drifting records. */
+        /** List the fields whose observed value differs from the intended value. */
         get: operations["drift.list"];
         put?: never;
         post?: never;
@@ -836,7 +926,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Give the Ansible inventory of a pinned query. */
+        /**
+         * Read the Ansible inventory of a pinned team query.
+         * @description The answer is the Ansible script format. An unpinned query gives `422`; a variable from an unreadable space gives `403`.
+         */
         get: operations["inventory.ansible"];
         put?: never;
         post?: never;
@@ -853,7 +946,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Give the variables of one host. */
+        /** Read the Ansible variables of one host. */
         get: operations["inventory.ansible-host"];
         put?: never;
         post?: never;
@@ -870,7 +963,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Give the node JSON of one node. */
+        /**
+         * Read the node data of one Chef or Cinc node.
+         * @description A record-bound token reads only its own record.
+         */
         get: operations["inventory.chef-node"];
         put?: never;
         post?: never;
@@ -889,7 +985,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Receive Chef run messages. */
+        /**
+         * Take a Chef run message.
+         * @description Only `run_converge` makes observations. The body has at most `limits.collector_body_bytes`.
+         */
         post: operations["chef.data-collector"];
         delete?: never;
         options?: never;
@@ -904,7 +1003,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List export targets. */
+        /** List the export targets of a space. */
         get: operations["exports.list"];
         put?: never;
         post?: never;
@@ -922,10 +1021,13 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Store an export target. */
+        /**
+         * Create or change an export target.
+         * @description A change needs `If-Match` with the `ETag` of the target. A new target needs no `If-Match`.
+         */
         put: operations["exports.put"];
         post?: never;
-        /** Delete an export target. */
+        /** Delete an export target with its builds. */
         delete: operations["exports.delete"];
         options?: never;
         head?: never;
@@ -941,7 +1043,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Start a build. */
+        /**
+         * Build an export target now.
+         * @description The answer is a long-running operation; its result names the new build, or no build when the content did not change.
+         */
         post: operations["exports.build"];
         delete?: never;
         options?: never;
@@ -956,7 +1061,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List builds with deploy reports. */
+        /** List the builds of an export target with their deploy reports. */
         get: operations["exports.builds"];
         put?: never;
         post?: never;
@@ -973,7 +1078,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Give the signed bundle. */
+        /**
+         * Get the signed bundle of an export target.
+         * @description A tar with `manifest.json`, `manifest.json.sig` and `bundle.tar`. `If-None-Match` with the `ETag` of the installed build gives `304`. The puller sends its generation and its served serials.
+         */
         get: operations["exports.bundle"];
         put?: never;
         post?: never;
@@ -992,7 +1100,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Post a deployment report. */
+        /** Report the deployment of a build. */
         post: operations["exports.report"];
         delete?: never;
         options?: never;
@@ -1008,10 +1116,13 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Pin a build. */
+        /**
+         * Pin an export target to the content of an older build.
+         * @description The pin builds a new bundle with the content of the build and higher serials. A pinned target makes no other build.
+         */
         put: operations["exports.pin"];
         post?: never;
-        /** Remove the pin. */
+        /** Remove the pin of an export target. */
         delete: operations["exports.unpin"];
         options?: never;
         head?: never;
@@ -1027,7 +1138,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Import a command file into a new branch. */
+        /**
+         * Import a command file into a new branch.
+         * @description The part `file` holds the command file. The answer is a long-running operation; its result names the branch.
+         */
         post: operations["imports.create"];
         delete?: never;
         options?: never;
@@ -1042,8 +1156,31 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Read a long-running operation. */
+        /**
+         * Read the state of a long-running operation.
+         * @description A call that runs longer than its time limit answers `202` with `Location: /v1/operations/{op}`. Only the subject that started the operation can read it.
+         */
         get: operations["operations.get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/openapi.json": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read the OpenAPI 3.1 document of the contract.
+         * @description The document comes from the operation registry of the server.
+         */
+        get: operations["openapi.get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1059,7 +1196,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Read the actor. */
+        /**
+         * Read the actor: subject, teams, grants and the CSRF value.
+         * @description A session answer holds the value of the header `X-Bembel-Csrf`. An agent answer also names its person.
+         */
         get: operations["me.get"];
         put?: never;
         post?: never;
@@ -1076,7 +1216,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List the permissions of the actor. */
+        /** List the permissions of the actor in a space or the landscape. */
         get: operations["me.permissions"];
         put?: never;
         post?: never;
@@ -1093,10 +1233,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List teams. */
+        /** List the teams. */
         get: operations["teams.list"];
         put?: never;
-        /** Create a team. */
+        /** Create a team for a group of the OIDC provider. */
         post: operations["teams.create"];
         delete?: never;
         options?: never;
@@ -1111,10 +1251,13 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List grants. */
+        /** List the grants of a space or of the landscape. */
         get: operations["grants.list"];
         put?: never;
-        /** Grant a role. */
+        /**
+         * Grant a role to a person, a team or a service.
+         * @description `space.admin` grants in its space; a landscape grant needs `landscape.admin`. Service roles go only to services of the space.
+         */
         post: operations["grants.create"];
         delete?: never;
         options?: never;
@@ -1132,7 +1275,10 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** Remove a grant. */
+        /**
+         * Delete a grant.
+         * @description The `owner` grant of the owner team of a space stays.
+         */
         delete: operations["grants.delete"];
         options?: never;
         head?: never;
@@ -1148,7 +1294,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Create a service. */
+        /** Create a service subject for an adapter, a plugin or a pipeline. */
         post: operations["services.create"];
         delete?: never;
         options?: never;
@@ -1163,7 +1309,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List own agents. */
+        /** List the agents of the person of the actor. */
         get: operations["agents.list"];
         put?: never;
         /** Create an agent that acts for the actor. */
@@ -1183,7 +1329,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Disable an agent. */
+        /** Disable an agent and revoke all its tokens. */
         post: operations["agents.disable"];
         delete?: never;
         options?: never;
@@ -1198,10 +1344,13 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List tokens without secrets. */
+        /** List tokens without their secrets. */
         get: operations["tokens.list"];
         put?: never;
-        /** Create a token. */
+        /**
+         * Create a token. The answer shows the secret one time.
+         * @description Personal and agent tokens are own tokens. A service token needs `space.admin` in the space of the service and in each listed space.
+         */
         post: operations["tokens.create"];
         delete?: never;
         options?: never;
@@ -1218,7 +1367,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Make record-bound tokens. */
+        /**
+         * Create record-bound tokens for hosts of the space.
+         * @description One token for each host in state `provisioning` or `active`, with the scopes `read` and `observe`. The answer shows each secret one time.
+         */
         post: operations["tokens.enroll"];
         delete?: never;
         options?: never;
@@ -1235,7 +1387,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Rotate a record-bound token. */
+        /** Replace the token of the call. The old token stays valid 7 days. */
         post: operations["tokens.rotate"];
         delete?: never;
         options?: never;
@@ -1252,7 +1404,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Revoke a token. */
+        /** Revoke a token. The revocation works at once. */
         post: operations["tokens.revoke"];
         delete?: never;
         options?: never;
@@ -1269,8 +1421,28 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Pseudonymise a person. */
+        /**
+         * Pseudonymise a person.
+         * @description The handle becomes `former-<8 hex>`. Team rows, tokens, sessions, own screens and own queries go; the agents of the person stop.
+         */
         post: operations["subjects.forget"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/audit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read the audit log. Each call writes an `audit_access` row. */
+        get: operations["audit.list"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1284,10 +1456,13 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List readable spaces. */
+        /** List the spaces that the caller can read. */
         get: operations["spaces.list"];
         put?: never;
-        /** Create a space. */
+        /**
+         * Create a space with the words of its packs.
+         * @description The space gets its main branch, the role `owner` for its owner team, and the words of each pack, published.
+         */
         post: operations["spaces.create"];
         delete?: never;
         options?: never;
@@ -1302,664 +1477,1115 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Read a space. */
+        /** Get one space. */
         get: operations["spaces.get"];
         put?: never;
         post?: never;
         delete?: never;
         options?: never;
         head?: never;
-        /** Change a space. */
+        /**
+         * Change the title or the settings of a space.
+         * @description Each member of `settings` replaces the member of that name. Words that the settings name must be in main.
+         */
         patch: operations["spaces.update"];
-        trace?: never;
-    };
-    "/audit": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** List audit rows. */
-        get: operations["audit.list"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
         trace?: never;
     };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** @description An agent that acts for one person. */
+        Agent: {
+            id: string;
+            name: string;
+            /** @description `<person>/<name>`. */
+            handle: string;
+            description: string;
+            /** @description The person that the agent acts for. */
+            person: string;
+            disabled: boolean;
+            /** Format: date-time */
+            created_at: string;
+        };
+        /** @description The body of `agents.create`. */
+        AgentCreate: {
+            /** @description `^[a-z][a-z0-9-]{0,47}$`. The handle is `agent:<person>/<name>`. */
+            name: string;
+            /** @default  */
+            description?: string;
+        };
+        /** @description The answer of `agents.list`. */
+        AgentList: {
+            items: components["schemas"]["Agent"][];
+        };
+        /** @description The path of an operation of one agent. The agent id or its bare ULID. */
+        AgentPath: {
+            agent: string;
+        };
+        /** @description An approval. It binds to the forecast hash. */
+        Approval: {
+            branch: string;
+            forecast_hash: string;
+            approver: string;
+            /** @description The accepted warnings. */
+            accepted: components["schemas"]["FindingKey"][];
+            /** Format: date-time */
+            at: string;
+        };
+        /** @description The body of `branches.approve`. */
+        ApproveRequest: {
+            /** @description The hash of the forecast that the approval binds to. */
+            forecast_hash: string;
+            /**
+             * @description The new warnings of the forecast that the approver accepts. Each
+             *     new warning must be in the list.
+             */
+            accept?: components["schemas"]["FindingKey"][];
+            note?: string | null;
+        };
+        /** @description The query of `audit.list`. */
+        AuditQuery: {
+            /**
+             * @description Why the actor reads the log. Required. The `audit_access` row of the
+             *     call keeps it.
+             */
+            reason: string;
+            /**
+             * @description Default: `audit`.
+             * @default audit
+             */
+            table?: components["schemas"]["AuditTable"];
+            actor?: string | null;
+            operation?: string | null;
+            space?: string | null;
+            /**
+             * Format: date-time
+             * @description Rows at or after this time.
+             */
+            from?: string | null;
+            /**
+             * Format: date-time
+             * @description Rows before this time.
+             */
+            to?: string | null;
+            /** Format: uint32 */
+            page_size?: number | null;
+            page_token?: string | null;
+        };
+        /** @description One row of an audit table. */
+        AuditRow: {
+            /** Format: int64 */
+            id: number;
+            /** Format: date-time */
+            at: string;
+            actor: string;
+            acts_for?: string | null;
+            origin: string;
+            /** @description The registry name, for example `branches.join`, or `auth.login`. */
+            operation: string;
+            space?: string | null;
+            target?: string | null;
+            /** @description `ok`, `denied` or `failed`. */
+            outcome: string;
+            call_id: string;
+            detail: unknown;
+        };
+        /** @description The two audit tables. */
+        AuditTable: "audit" | "access";
+        /** @description How the actor of a call proved its identity. */
+        AuthKind: "browser-session" | "cli-session" | {
+            token: components["schemas"]["TokenKind"];
+        } | "jwt" | "system";
         /**
-         * Format: date-time
-         * @description RFC 3339 in UTC.
-         */
-        Timestamp: string;
-        /** @description The name of a space. */
-        SpaceName: string;
-        /** @description `team/name`. */
-        WordName: string;
-        /** @description `team/name`, or the pin `space:team/name@release`. */
-        WordRef: string;
-        /** @description `team/name.field`. */
-        FieldPath: string;
-        /** @description `instance/space:kind/ULID`. */
-        ThingId: string;
-        /** @description A thing id, or `$n` for the thing that command `n` of the batch creates. */
-        ThingRef: string;
-        /** @description A branch. */
-        BranchId: string;
-        /** @description `main`, or a branch id. */
-        BranchSel: string;
-        /** @description A change set. */
-        ChangeSetId: string;
-        /** @description A hold. */
-        HoldId: string;
-        /** @description A task. */
-        TaskId: string;
-        /** @description An evidence item. */
-        EvidenceId: string;
-        /** @description A screen. */
-        ScreenId: string;
-        /** @description A saved query. */
-        QueryId: string;
-        /** @description A request. */
-        RequestId: string;
-        /** @description A token. */
-        TokenId: string;
-        /** @description A grant. */
-        GrantId: string;
-        /** @description A long-running operation. */
-        OperationId: string;
-        /** @description `kind:ULID`. */
-        SubjectId: string;
-        /** @description `main`, `branch:<id>` or `changeset:<id>`. */
-        Context: string;
-        /**
-         * @description The level of a rule and of a finding.
+         * @description The only author filter of `branches.list`: the actor.
          * @enum {string}
          */
-        Level: "info" | "warning" | "stop";
-        /** @enum {string} */
-        Permission: "space.read" | "branch.write" | "word.write" | "join.request" | "join.approve" | "export.admin" | "space.admin" | "main.write" | "observe.write" | "export.pull" | "token.enroll" | "landscape.admin" | "audit.read";
-        /** @enum {string} */
-        Role: "viewer" | "editor" | "owner" | "admin" | "observer" | "writer" | "puller" | "enroller";
-        /** @enum {string} */
-        Scope: "read" | "write" | "observe" | "main" | "pull" | "enroll" | "join" | "admin";
-        /** @description Values keyed by field path, as in `set`. */
-        Values: {
-            [key: string]: unknown;
-        };
-        FieldError: {
-            /** @description JSON pointer into the input. */
-            pointer: string;
-            message: string;
-        };
-        /** @description A problem document (RFC 9457). */
-        Problem: {
-            /** @description `urn:bembel:problem:<code>`. */
-            type: string;
-            /** @description The stable code. Clients match on it. */
-            code: string;
-            title: string;
-            status: number;
-            detail?: string;
-            /** @description The path of the call. */
-            instance?: string;
-            call_id?: string;
-            /** @description The command of a batch that failed. */
-            command_index?: number;
-            /** @description For `validation.failed`. */
-            errors?: components["schemas"]["FieldError"][];
-            required_permission?: components["schemas"]["Permission"];
-            /** @description For `precondition.failed`. */
-            current_etag?: string;
-            /** @description For `cel.invalid`. */
-            position?: number;
-            /** @description For `cel.invalid`. */
-            reason?: string;
-        } & {
-            [key: string]: unknown;
-        };
-        /** @description A row of the registry. */
-        Thing: {
-            id: components["schemas"]["ThingId"];
-            home_space: components["schemas"]["SpaceName"];
-            kind: components["schemas"]["WordName"];
-            /** @description Landscape keys, for example `serial`. */
-            keys: {
-                [key: string]: string;
-            };
-            /** @enum {string} */
-            state: "proposed" | "active" | "retired" | "discarded" | "merged";
-            branch?: components["schemas"]["BranchId"];
-            merged_into?: components["schemas"]["ThingId"];
-        };
-        ObservedValue: {
-            value: unknown;
-            source: string;
-            as_of: components["schemas"]["Timestamp"];
-        };
-        Record: {
-            id: components["schemas"]["ThingId"];
-            space: components["schemas"]["SpaceName"];
-            kind: components["schemas"]["WordName"];
-            /** @description The life-cycle state of the kind. */
-            state?: string;
-            sketch: boolean;
-            /** @description The sequence number of the last change. */
-            seq: number;
-            /** @description True in the home space of the thing. */
-            is_home: boolean;
-            values: components["schemas"]["Values"];
-            estimates: components["schemas"]["FieldPath"][];
-            /** @description Observed values per field, in source priority order. */
-            observed?: {
-                [key: string]: components["schemas"]["ObservedValue"][];
-            };
-            /** @description Computed columns of the call, keyed by their expression. */
-            fields?: {
-                [key: string]: unknown;
-            };
-            /** @description The command ops that the actor may send for this record. */
-            allowed: string[];
-            /** @description The paths of `fields` that cross into a space the actor cannot read. */
-            denied: string[];
-        };
-        RecordQuery: {
-            of: components["schemas"]["WordRef"];
-            /** @description A CEL filter. */
-            where?: string;
-            /** @description Typed values. The server binds them as the CEL variable `params`. */
-            params?: {
-                [key: string]: unknown;
-            };
-            /** @description Field paths and computed columns. */
-            fields?: string[];
-            sort?: string[];
-            context?: components["schemas"]["Context"];
-            as_of?: components["schemas"]["Timestamp"];
-            /** @enum {string} */
-            count?: "estimate" | "exact";
-            page_size?: number;
-            page_token?: string;
-        };
-        RecordPage: {
-            items: components["schemas"]["Record"][];
-            /** @description Only `null` ends the list. */
-            next_page_token: string | null;
-            /** @description The total, when the call asks for `count`. */
-            count?: number;
-        };
-        Finding: {
-            thing: components["schemas"]["ThingId"];
-            /** @description `team/name@release`, or a name of the engine or a pack. */
-            rule: string;
-            level: components["schemas"]["Level"];
-            message: string;
-            first_seq: number;
-        };
-        FindingKey: {
-            thing: components["schemas"]["ThingId"];
-            rule: string;
-        };
-        FindingsDelta: {
-            added: components["schemas"]["Finding"][];
-            cleared: components["schemas"]["FindingKey"][];
-        };
-        Task: {
-            id: components["schemas"]["TaskId"];
-            space: components["schemas"]["SpaceName"];
-            thing?: components["schemas"]["ThingId"];
-            /** @description `drift`, `facet.orphan`, `ref.retired` or `signal`. */
-            cause: string;
-            owner_team: string;
-            title: string;
-            /** @enum {string} */
-            state: "open" | "done" | "dismissed";
-            due?: components["schemas"]["Timestamp"];
-            created_at: components["schemas"]["Timestamp"];
-        };
-        GapRule: {
-            rule: components["schemas"]["WordRef"];
-            message: string;
-        };
-        ProfileGap: {
-            profile: components["schemas"]["WordRef"];
-            passes: boolean;
-            missing: components["schemas"]["FieldPath"][];
-            failing: components["schemas"]["GapRule"][];
-            /** @description True when `no_sketch` fails. */
-            sketch: boolean;
-            estimates: components["schemas"]["FieldPath"][];
-        };
+        AuthorFilter: "me";
+        /** @description A reference to a thing from a record of some space. Computed, read only. */
         Backlink: {
-            space: components["schemas"]["SpaceName"];
-            thing: components["schemas"]["ThingId"];
-            field: components["schemas"]["FieldPath"];
+            space: string;
+            thing: string;
+            field: string;
         };
-        SearchHit: {
-            thing: components["schemas"]["ThingId"];
-            space: components["schemas"]["SpaceName"];
-            kind: components["schemas"]["WordName"];
+        /**
+         * @description A bound of a pool domain: a number, or an `integer` field of the pool
+         *     thing.
+         */
+        Bound: number | string;
+        /** @description A branch of a space. */
+        Branch: {
+            id: string;
+            space: string;
+            name: string;
+            is_main: boolean;
+            /** @description The subject that opened it. `None` for main. */
+            author?: string | null;
+            /** @description The person, when the author is an agent. */
+            acts_for?: string | null;
+            change_set?: string | null;
+            visibility: components["schemas"]["Visibility"];
+            state: components["schemas"]["BranchState"];
+            /**
+             * Format: int64
+             * @description The `seq` of the space when the branch opened.
+             */
+            opened_seq: number;
+            /** Format: int64 */
+            joined_seq?: number | null;
+        };
+        /** @description The body of `branches.create`. */
+        BranchCreate: {
+            /** @description `^[a-z0-9][a-z0-9._/-]{0,63}$`, unique in the space. */
+            name: string;
+            /** @description Default `space`. */
+            visibility?: components["schemas"]["Visibility"] | null;
+            /** @description The change set that the branch joins. */
+            change_set?: string | null;
+        };
+        /** @description The path of an operation of one branch. `main` names the main branch. */
+        BranchPath: {
+            space: string;
+            branch: string;
+        };
+        /**
+         * @description The state of a branch.
+         * @enum {string}
+         */
+        BranchState: "open" | "review" | "approved" | "joined" | "closed";
+        /** @description The query of `branches.list`. */
+        BranchesQuery: {
+            state?: components["schemas"]["BranchState"] | null;
+            /** @description `me`: only the branches of the actor. */
+            author?: components["schemas"]["AuthorFilter"] | null;
+            /** Format: uint32 */
+            page_size?: number | null;
+            page_token?: string | null;
+        };
+        /** @description A build in an answer. */
+        Build: {
+            id: string;
+            target: string;
+            /** Format: int64 */
+            generation: number;
+            /** @description Space name to `seq`. */
+            snapshot: {
+                [key: string]: number;
+            };
+            state: components["schemas"]["BuildState"];
+            manifest?: components["schemas"]["Manifest"] | null;
+            report: components["schemas"]["BuildReport"];
+            /** Format: date-time */
+            created_at: string;
+            deployments: components["schemas"]["Deployment"][];
+        };
+        /** @description A fault that stops a build. */
+        BuildError: {
+            /** @description A stable code, for example `export.too-many-deletes`. */
+            code: string;
+            message: string;
+        };
+        /** @description The report of a build. */
+        BuildReport: {
+            held_back?: components["schemas"]["HeldBack"][];
+            failed?: components["schemas"]["FailedPart"][];
+            errors?: components["schemas"]["BuildError"][];
+            /**
+             * @default {
+             *       "added": 0,
+             *       "changed": 0,
+             *       "deleted": 0
+             *     }
+             */
+            files: components["schemas"]["FileCounts"];
+            /** @description The build whose content a pin copies. */
+            pinned_from?: string | null;
+        };
+        /**
+         * @description The state of a build.
+         * @enum {string}
+         */
+        BuildState: "built" | "failed";
+        /** @description The query of `exports.builds`. */
+        BuildsQuery: {
+            /** Format: uint32 */
+            page_size?: number | null;
+            page_token?: string | null;
+        };
+        /** @description The query of `exports.bundle`: what the puller serves now. */
+        BundleQuery: {
+            /**
+             * Format: int64
+             * @description The generation of the installed bundle.
+             */
+            generation?: number | null;
+            /**
+             * @description BIND: the served serials, `<view>/<zone>:<serial>` separated by
+             *     commas.
+             */
+            serials?: string | null;
+        };
+        /**
+         * @description What a join does to a record or a word.
+         * @enum {string}
+         */
+        ChangeKind: "created" | "changed" | "retired" | "deleted";
+        /** @description A change set: one id, one branch in each space that it touches. */
+        ChangeSet: {
+            id: string;
             title: string;
-            field?: components["schemas"]["FieldPath"];
-            /** @description The text that matches. */
-            text?: string;
+            external_ref?: string | null;
+            author: string;
+            state: components["schemas"]["ChangeSetState"];
+            /** Format: date-time */
+            stopped_at?: string | null;
+            /** @description The branches that the actor may read. */
+            branches: components["schemas"]["Branch"][];
+            holds: components["schemas"]["Hold"][];
         };
+        /** @description The body of `change-sets.add-space`. */
+        ChangeSetAddSpace: {
+            space: string;
+        };
+        /** @description The body of `change-sets.create`. */
+        ChangeSetCreate: {
+            title: string;
+            /** @description A link, for example to the issue that opened the change set. */
+            external_ref?: string | null;
+            /** @description The spaces that get a new branch. */
+            spaces?: string[];
+            /** @description Open branches that join the set. At most one branch per space. */
+            branches?: string[];
+        };
+        /** @description The path of a change set operation. */
+        ChangeSetPath: {
+            cs: string;
+        };
+        /**
+         * @description The derived state of a change set.
+         * @enum {string}
+         */
+        ChangeSetState: "open" | "joining" | "joined" | "stopped";
+        /** @description The query of `change-sets.list`. */
+        ChangeSetsQuery: {
+            state?: components["schemas"]["ChangeSetState"] | null;
+            /** Format: uint32 */
+            page_size?: number | null;
+            page_token?: string | null;
+        };
+        /** @description The node data of `inventory.chef-node`. See `design/integrations#node-json`. */
+        ChefNode: {
+            bembel: unknown;
+        };
+        /** @description The query of `inventory.chef-node`. */
+        ChefNodeQuery: {
+            context?: string | null;
+            /**
+             * @description True: the answer holds `secret_refs`.
+             * @default false
+             */
+            secret_refs?: boolean;
+        };
+        /** @description An event in an answer and in the outbox: CloudEvents 1.0 in JSON. */
         CloudEvent: {
             specversion: string;
-            /** @description `instance/space/seq`. */
             id: string;
             source: string;
+            /** @description `bembel.` plus the event type. */
             type: string;
-            subject?: string;
-            time: components["schemas"]["Timestamp"];
-            datacontenttype?: string;
-            bembelspace: components["schemas"]["SpaceName"];
+            /** @description The thing id or the word name of the event. */
+            subject?: string | null;
+            /** Format: date-time */
+            time: string;
+            datacontenttype: string;
+            bembelspace: string;
             bembelbranch: string;
+            /** Format: int64 */
             bembelseq: number;
-            bembelactor: components["schemas"]["SubjectId"];
-            bembelactsfor?: components["schemas"]["SubjectId"];
-            bembelorigin?: string;
-            bembelchangeset?: components["schemas"]["ChangeSetId"];
-            data?: unknown;
+            /** @description The subject kind and id, never a handle. */
+            bembelactor: string;
+            bembelactsfor?: string | null;
+            bembelorigin: string;
+            bembelchangeset?: string | null;
+            data: unknown;
         };
-        EventList: {
-            items: components["schemas"]["CloudEvent"][];
-            /** @description The cursor for the next call. */
-            next_after: number;
+        /**
+         * @description The stable `code` member of a problem. Clients match on it.
+         * @enum {string}
+         */
+        Code: "request.invalid" | "auth.required" | "auth.invalid-token" | "permission.denied" | "auth.session-required" | "observe.source" | "join.approver-kind" | "join.self-approval" | "not-found" | "record.changed" | "branch.not-open" | "key.taken" | "pool.overlap" | "pool.exhausted" | "graph.end-full" | "hold.expired" | "gate.cycle" | "space.busy" | "join.conflicts" | "join.stop-findings" | "join.gate-closed" | "join.stale" | "join.rules-timeout" | "idempotency.in-progress" | "gone" | "precondition.failed" | "payload.too-large" | "validation.failed" | "ref.unknown" | "word.unknown" | "tree.cycle" | "lifecycle.transition" | "cel.invalid" | "query.too-costly" | "rule.stop" | "join.too-large" | "word.breaking" | "idempotency.mismatch" | "rate.limited" | "server.error" | "server.unavailable";
+        /** @description A colour setting: a CEL value and a map from values to theme tokens. */
+        Colour: {
+            value: string;
+            map: {
+                [key: string]: string;
+            };
         };
-        RecordCreate: {
-            /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
-             */
+        /** @description One command. The member `op` names it. */
+        Command: {
+            /** @constant */
             op: "record.create";
-            kind?: components["schemas"]["WordRef"];
-            thing?: components["schemas"]["ThingRef"];
-            set?: components["schemas"]["Values"];
-            estimate?: components["schemas"]["FieldPath"][];
+            /** @description The kind of a new thing. The record becomes the home record. */
+            kind?: string | null;
+            /** @description The thing of a new facet. */
+            thing?: string | null;
+            set?: {
+                [key: string]: unknown;
+            };
+            /** @description The paths whose values are estimates. */
+            estimate?: string[];
+            /** @description True: the record is a sketch and may miss required fields. */
             sketch?: boolean;
-            template?: components["schemas"]["WordRef"];
-            state?: string;
-        };
-        RecordUpdate: {
-            /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
-             */
+            template?: string | null;
+            /** @description The first life-cycle state. Default: the initial state of the kind. */
+            state?: string | null;
+        } | {
+            /** @constant */
             op: "record.update";
-            thing: components["schemas"]["ThingRef"];
-            set?: components["schemas"]["Values"];
-            unset?: components["schemas"]["FieldPath"][];
-            estimate?: components["schemas"]["FieldPath"][];
-            final?: components["schemas"]["FieldPath"][];
-            sketch?: boolean;
-            expect_seq?: number;
-        };
-        RecordSetState: {
+            thing: string;
+            set?: {
+                [key: string]: unknown;
+            };
+            unset?: string[];
+            estimate?: string[];
+            /** @description The paths whose estimate marks go. */
+            final?: string[];
+            /** @description `false` ends a sketch. */
+            sketch?: boolean | null;
             /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
+             * Format: int64
+             * @description Fail with `409 record.changed` when the record changed after it.
              */
+            expect_seq?: number | null;
+        } | {
+            /** @constant */
             op: "record.set-state";
-            thing: components["schemas"]["ThingRef"];
+            thing: string;
             state: string;
-        };
-        RecordAdopt: {
-            /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
-             */
+        } | {
+            /** @constant */
             op: "record.adopt";
-            thing: components["schemas"]["ThingRef"];
-            field: components["schemas"]["FieldPath"];
-            source?: string;
-        };
-        RecordRetire: {
-            /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
-             */
+            thing: string;
+            field: string;
+            /** @description Take the value of this source. Default: the effective value. */
+            source?: string | null;
+        } | {
+            /** @constant */
             op: "record.retire";
-            thing: components["schemas"]["ThingRef"];
-        };
-        RecordDelete: {
-            /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
-             */
+            thing: string;
+        } | {
+            /** @constant */
             op: "record.delete";
-            thing: components["schemas"]["ThingRef"];
-        };
-        EdgeConnect: {
-            /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
-             */
+            thing: string;
+        } | {
+            /** @constant */
             op: "edge.connect";
-            kind: components["schemas"]["WordRef"];
-            a: components["schemas"]["ThingRef"];
-            b: components["schemas"]["ThingRef"];
-            set?: components["schemas"]["Values"];
-        };
-        EdgeDisconnect: {
-            /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
-             */
+            kind: string;
+            a: string;
+            b: string;
+            set?: {
+                [key: string]: unknown;
+            };
+        } | {
+            /** @constant */
             op: "edge.disconnect";
-            edge: components["schemas"]["ThingRef"];
-        };
-        PoolAllocate: {
-            /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
-             */
+            edge: string;
+        } | {
+            /** @constant */
             op: "pool.allocate";
-            /** @description `thing#name`. */
             pool: string;
-            holder: components["schemas"]["ThingRef"];
-            size?: number | string;
+            holder: string;
+            size?: components["schemas"]["PoolSize"] | null;
             /** @description The named span of the strategy `exact`, in the form of the pool. */
             span?: unknown;
-            /** @enum {string} */
-            strategy?: "first" | "last" | "best-fit" | "exact";
-            hold?: components["schemas"]["HoldId"];
-            expect_seq?: number;
-        };
-        PoolRelease: {
+            strategy?: components["schemas"]["Strategy"] | null;
+            /** @description Take the span inside this change set hold. */
+            hold?: string | null;
             /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
+             * Format: int64
+             * @description Fail with `409 record.changed` when the holder changed after it.
              */
+            expect_seq?: number | null;
+        } | {
+            /** @constant */
             op: "pool.release";
-            /** @description `thing#name`. */
             pool: string;
-            holder: components["schemas"]["ThingRef"];
-            grace?: string;
-        };
-        WordPut: {
-            /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
-             */
+            holder: string;
+            /** @description ISO 8601 duration that the span stays reserved. */
+            grace?: string | null;
+        } | {
+            /** @constant */
             op: "word.put";
             declaration: components["schemas"]["Declaration"];
-        };
-        WordDeprecate: {
-            /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
-             */
+        } | {
+            /** @constant */
             op: "word.deprecate";
-            name: components["schemas"]["WordName"];
-        };
-        WordRetire: {
-            /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
-             */
+            name: string;
+        } | {
+            /** @constant */
             op: "word.retire";
-            name: components["schemas"]["WordName"];
-        };
-        WordPublish: {
-            /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
-             */
+            name: string;
+        } | {
+            /** @constant */
             op: "word.publish";
-            name: components["schemas"]["WordName"];
+            name: string;
             published: boolean;
-        };
-        ConflictResolve: {
-            /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
-             */
+        } | {
+            /** @constant */
             op: "conflict.resolve";
-            thing?: components["schemas"]["ThingRef"];
-            word?: components["schemas"]["WordName"];
+            thing?: string | null;
+            word?: string | null;
             /** @description The field path of a record, or the JSON pointer into a word. */
             path: string;
-            /** @enum {string} */
-            take: "ours" | "theirs" | "value";
+            take: components["schemas"]["Take"];
             /** @description The value of `take: value`. */
             value?: unknown;
         };
-        Command: components["schemas"]["RecordCreate"] | components["schemas"]["RecordUpdate"] | components["schemas"]["RecordSetState"] | components["schemas"]["RecordAdopt"] | components["schemas"]["RecordRetire"] | components["schemas"]["RecordDelete"] | components["schemas"]["EdgeConnect"] | components["schemas"]["EdgeDisconnect"] | components["schemas"]["PoolAllocate"] | components["schemas"]["PoolRelease"] | components["schemas"]["WordPut"] | components["schemas"]["WordDeprecate"] | components["schemas"]["WordRetire"] | components["schemas"]["WordPublish"] | components["schemas"]["ConflictResolve"];
+        /** @description The body of `commands.submit`: an atomic batch for one branch. */
         CommandBatch: {
             commands: components["schemas"]["Command"][];
-            /** @description True: run the batch and roll it back. */
+            /**
+             * @description True: run the batch and roll it back.
+             * @default false
+             */
             dry_run?: boolean;
         };
+        /** @description The answer of `commands.submit`. */
         CommandResult: {
             events: components["schemas"]["CloudEvent"][];
+            /** @description The findings that the batch adds or clears. */
             findings: components["schemas"]["FindingsDelta"];
-            /** @description The new head `seq` of the branch. */
+            /**
+             * Format: int64
+             * @description The new head `seq` of the branch.
+             */
             head: number;
         };
-        LocalText: string | {
-            [key: string]: string;
+        /** @description One conflict of the forecast. It names a record or a word. */
+        Conflict: {
+            type: components["schemas"]["ConflictType"];
+            thing?: string | null;
+            word?: string | null;
+            /** @description The field path of a record, or the JSON pointer into a word. */
+            path?: string | null;
+            base?: unknown;
+            ours?: unknown;
+            theirs?: unknown;
+            detail?: string | null;
         };
-        FieldDef: {
-            /** @enum {string} */
-            type: "string" | "text" | "integer" | "decimal" | "boolean" | "date" | "timestamp" | "duration" | "quantity" | "enum" | "set" | "ref" | "url" | "json" | "secret-ref" | "window" | "ip" | "cidr" | "mac" | "units";
-            label?: components["schemas"]["LocalText"];
-            description?: components["schemas"]["LocalText"];
-            required?: boolean;
-            list?: components["schemas"]["WordRef"];
-            target?: components["schemas"]["WordRef"];
-            unit?: string;
-            default?: unknown;
-            from?: string;
-            compute?: string;
-            key?: string;
-            /** @enum {string} */
-            unique?: "space";
-            /** @enum {string} */
-            mode?: "intended" | "observed" | "both";
-            sources?: string[];
-            max_age?: string;
-            drift?: {
-                level?: components["schemas"]["Level"];
-                task?: boolean;
-                after?: string;
-            };
-            sensitive?: boolean;
-            pattern?: string;
-            min?: number;
-            max?: number | "none";
-            schema?: unknown;
-            parent?: boolean;
-            /** @enum {string} */
-            end?: "a" | "b";
-            pool?: string;
-            members?: components["schemas"]["WordRef"];
-        };
-        LifeCycle: {
-            states: string[];
-            initial: string;
-            transitions: {
-                [key: string]: string[];
-            };
-        };
-        ListValue: string | {
-            value: string;
-            label?: components["schemas"]["LocalText"];
-        };
+        /**
+         * @description The type of a conflict of the forecast.
+         * @enum {string}
+         */
+        ConflictType: "field.both-changed" | "record.deleted-on-main" | "record.changed-on-main" | "key.taken" | "graph.end-full" | "ref.retired" | "ref.proposed" | "lifecycle.transition" | "word.both-changed" | "word.retired";
+        /**
+         * @description The kind of total that a list adds.
+         * @enum {string}
+         */
+        CountMode: "estimate" | "exact";
         /** @description The declaration of one word. The member `word` names its type. */
         Declaration: {
-            /** @enum {string} */
-            word: "kind" | "aspect" | "list" | "rule" | "profile" | "template";
-            name: components["schemas"]["WordName"];
+            /** @constant */
+            word: "kind";
+            name: string;
             description: string;
-            release?: number;
+            /** Format: uint32 */
+            release?: number | null;
             published?: boolean;
+            /** @description Landscape key names. A field with `key` gives each value. */
             keys?: string[];
             fields?: {
                 [key: string]: components["schemas"]["FieldDef"];
             };
-            life_cycle?: components["schemas"]["LifeCycle"];
+            life_cycle?: components["schemas"]["LifeCycle"] | null;
+            /** @description Named integer pools of each thing. The unnamed pool has the name `""`. */
             pools?: {
-                [key: string]: {
-                    min?: number | string;
-                    max?: number | string;
-                };
+                [key: string]: components["schemas"]["PoolDecl"];
             };
-            rules?: components["schemas"]["WordRef"][];
-            applies_to?: components["schemas"]["WordRef"][];
-            values?: components["schemas"]["ListValue"][] | components["schemas"]["Values"];
-            on?: components["schemas"]["WordRef"];
+            rules?: string[];
+        } | {
+            /** @constant */
+            word: "aspect";
+            name: string;
+            description: string;
+            /** Format: uint32 */
+            release?: number | null;
+            published?: boolean;
+            /** @description The kinds. A kind of another space is a pin of a published word. */
+            applies_to: string[];
+            fields?: {
+                [key: string]: components["schemas"]["FieldDef"];
+            };
+            rules?: string[];
+        } | {
+            /** @constant */
+            word: "list";
+            name: string;
+            description: string;
+            /** Format: uint32 */
+            release?: number | null;
+            published?: boolean;
+            values: components["schemas"]["ListValue"][];
+        } | {
+            /** @constant */
+            word: "rule";
+            name: string;
+            description: string;
+            /** Format: uint32 */
+            release?: number | null;
+            published?: boolean;
+            /** @description The kind or aspect whose records the rule checks. */
+            on: string;
+            /** @description Aliases for words, where the derived aliases clash. */
             uses?: {
-                [key: string]: components["schemas"]["WordRef"];
+                [key: string]: string;
             };
-            when?: string;
-            check?: string;
-            level?: components["schemas"]["Level"];
-            message?: string;
+            /** @description Precondition. `false` skips the record. */
+            when?: string | null;
+            /** @description Boolean CEL. `true` means the record passes. */
+            check: string;
+            level: components["schemas"]["Level"];
+            /** @description Text with `{path}` placeholders. */
+            message: string;
+        } | {
+            /** @constant */
+            word: "profile";
+            name: string;
+            description: string;
+            /** Format: uint32 */
+            release?: number | null;
+            published?: boolean;
+            applies_to: string[];
+            /** @description A record whose `when` is false passes the profile. */
+            when?: string | null;
             no_sketch?: boolean;
             no_estimates?: boolean;
-            requires?: components["schemas"]["FieldPath"][];
-            kind?: components["schemas"]["WordRef"];
-            children?: unknown[];
-        };
-        Word: {
-            name: components["schemas"]["WordName"];
-            /** @enum {string} */
-            type: "kind" | "aspect" | "list" | "rule" | "profile" | "template";
-            release: number;
-            revision: number;
-            /** @enum {string} */
-            state: "draft" | "active" | "deprecated" | "retired";
-            published: boolean;
-            seq: number;
-            declaration: components["schemas"]["Declaration"];
-        };
-        WordUse: {
-            /** @description Records with a value. */
-            records: number;
-            /** @description Records that the word applies to. */
-            applicable: number;
-            /** @description From 0 to 1. */
-            fill_rate: number;
-            last_value_at?: components["schemas"]["Timestamp"];
-            rules: string[];
-            screens: number;
-            /** @description Fill rate per field. */
-            fields?: {
-                [key: string]: number;
-            };
-        };
-        WordHit: {
-            space: components["schemas"]["SpaceName"];
-            name: components["schemas"]["WordName"];
-            type: string;
-            release: number;
-            published: boolean;
+            requires?: string[];
+            rules?: string[];
+        } | {
+            /** @constant */
+            word: "template";
+            name: string;
             description: string;
+            /** Format: uint32 */
+            release?: number | null;
+            published?: boolean;
+            kind: string;
+            values?: {
+                [key: string]: unknown;
+            };
+            children?: components["schemas"]["TemplateChild"][];
         };
-        CheckError: {
+        /** @description The body of `declarations.check`. */
+        DeclarationCheck: {
+            /** @description The space whose words the declaration sees. */
+            space: string;
+            /** @description A word declaration. */
+            declaration: unknown;
+            /** @description Default `main`. */
+            context?: string | null;
+        };
+        /** @description One error of a declaration check. */
+        DeclarationError: {
+            /** @description JSON pointer into the declaration. */
             pointer: string;
+            /** @description `validation.failed`, `word.unknown` or `cel.invalid`. */
+            code: components["schemas"]["Code"];
             message: string;
-            position?: number;
+            /** @description The place in a CEL expression. */
+            position?: components["schemas"]["Position"] | null;
         };
-        CheckResult: {
+        /** @description The declaration of one word. The member `word` names its type. */
+        DeclarationOutput: {
+            /** @constant */
+            word: "kind";
+            name: string;
+            description: string;
+            /** Format: uint32 */
+            release?: number | null;
+            published?: boolean;
+            /** @description Landscape key names. A field with `key` gives each value. */
+            keys?: string[];
+            fields?: {
+                [key: string]: components["schemas"]["FieldDefOutput"];
+            };
+            life_cycle?: components["schemas"]["LifeCycle"] | null;
+            /** @description Named integer pools of each thing. The unnamed pool has the name `""`. */
+            pools?: {
+                [key: string]: components["schemas"]["PoolDecl"];
+            };
+            rules?: string[];
+        } | {
+            /** @constant */
+            word: "aspect";
+            name: string;
+            description: string;
+            /** Format: uint32 */
+            release?: number | null;
+            published?: boolean;
+            /** @description The kinds. A kind of another space is a pin of a published word. */
+            applies_to: string[];
+            fields?: {
+                [key: string]: components["schemas"]["FieldDefOutput"];
+            };
+            rules?: string[];
+        } | {
+            /** @constant */
+            word: "list";
+            name: string;
+            description: string;
+            /** Format: uint32 */
+            release?: number | null;
+            published?: boolean;
+            values: components["schemas"]["ListValue"][];
+        } | {
+            /** @constant */
+            word: "rule";
+            name: string;
+            description: string;
+            /** Format: uint32 */
+            release?: number | null;
+            published?: boolean;
+            /** @description The kind or aspect whose records the rule checks. */
+            on: string;
+            /** @description Aliases for words, where the derived aliases clash. */
+            uses?: {
+                [key: string]: string;
+            };
+            /** @description Precondition. `false` skips the record. */
+            when?: string | null;
+            /** @description Boolean CEL. `true` means the record passes. */
+            check: string;
+            level: components["schemas"]["Level"];
+            /** @description Text with `{path}` placeholders. */
+            message: string;
+        } | {
+            /** @constant */
+            word: "profile";
+            name: string;
+            description: string;
+            /** Format: uint32 */
+            release?: number | null;
+            published?: boolean;
+            applies_to: string[];
+            /** @description A record whose `when` is false passes the profile. */
+            when?: string | null;
+            no_sketch?: boolean;
+            no_estimates?: boolean;
+            requires?: string[];
+            rules?: string[];
+        } | {
+            /** @constant */
+            word: "template";
+            name: string;
+            description: string;
+            /** Format: uint32 */
+            release?: number | null;
+            published?: boolean;
+            kind: string;
+            values?: {
+                [key: string]: unknown;
+            };
+            children?: components["schemas"]["TemplateChildOutput"][];
+        };
+        /** @description The answer of `declarations.check`. */
+        DeclarationReport: {
+            /** @description True when the declaration has no error. */
             ok: boolean;
-            errors: components["schemas"]["CheckError"][];
+            errors: components["schemas"]["DeclarationError"][];
+            /**
+             * Format: uint64
+             * @description The sum of the static costs of the CEL expressions.
+             */
             cost: number;
         };
-        Branch: {
-            id: components["schemas"]["BranchId"];
-            space: components["schemas"]["SpaceName"];
-            name: string;
-            is_main: boolean;
-            author?: components["schemas"]["SubjectId"];
-            acts_for?: components["schemas"]["SubjectId"];
-            change_set?: components["schemas"]["ChangeSetId"];
-            /** @enum {string} */
-            visibility: "space" | "private";
-            /** @enum {string} */
-            state: "open" | "review" | "approved" | "joined" | "closed";
-            opened_seq: number;
-            joined_seq?: number;
+        /** @description What a puller reports beside the result. */
+        DeployDetail: {
+            /** @description BIND: the served serial of each zone, by `<view>/<zone>`. */
+            serials?: {
+                [key: string]: number;
+            };
+            /** @description The step that failed: `verify`, `check`, `install` or `apply`. */
+            step?: string | null;
+            message?: string | null;
         };
-        Hold: {
-            id: components["schemas"]["HoldId"];
-            space: components["schemas"]["SpaceName"];
-            /** @description `thing#name`. */
-            pool: string;
-            /** @description The span, in the form of the pool. */
-            span: unknown;
-            change_set?: components["schemas"]["ChangeSetId"];
-            branch?: components["schemas"]["BranchId"];
-            expires_at?: components["schemas"]["Timestamp"];
-            /** @enum {string} */
-            state: "active" | "converted" | "released" | "expired";
+        /**
+         * @description The result of a deployment.
+         * @enum {string}
+         */
+        DeployResult: "ok" | "failed";
+        /** @description One deployment report of a build. */
+        Deployment: {
+            puller: string;
+            result: components["schemas"]["DeployResult"];
+            detail: components["schemas"]["DeployDetail"];
+            /** Format: date-time */
+            at: string;
         };
-        ChangeSet: {
-            id: components["schemas"]["ChangeSetId"];
+        /** @description One item of `branches.diff`. */
+        DiffItem: components["schemas"]["RecordDiff"] | components["schemas"]["WordDiff"];
+        /**
+         * @description One entry of the direct-main policy: a service that may send commands on
+         *     main for the named kinds.
+         */
+        DirectMain: {
+            /** @description The name of the service. */
+            service: string;
+            kinds: string[];
+        };
+        /** @description The drift rule of a field with mode `both`. */
+        Drift: {
+            /** @default warning */
+            level?: components["schemas"]["Level"];
+            /**
+             * @description True: drift also opens a task for the owner team of the field.
+             * @default false
+             */
+            task?: boolean;
+            /** @description ISO 8601 duration. Drift gives a finding after this time. */
+            after?: string | null;
+        };
+        /**
+         * @description One field of a record whose intended value in main and effective
+         *     observed value differ.
+         */
+        DriftItem: {
+            thing: string;
+            kind: string;
+            field: string;
+            intended: unknown;
+            observed: components["schemas"]["ObservedValue"];
+            /**
+             * Format: date-time
+             * @description When the drift started.
+             */
+            since: string;
+            /** @description True when the drift gave a finding: `drift.after` passed. */
+            reported: boolean;
+        };
+        /** @description The drift rule of a field with mode `both`. */
+        DriftOutput: {
+            /** @default warning */
+            level: components["schemas"]["Level"];
+            /**
+             * @description True: drift also opens a task for the owner team of the field.
+             * @default false
+             */
+            task: boolean;
+            /** @description ISO 8601 duration. Drift gives a finding after this time. */
+            after?: string | null;
+        };
+        /** @description The query of `drift.list`. */
+        DriftQuery: {
+            kind?: string | null;
+            field?: string | null;
+            /** Format: uint32 */
+            page_size?: number | null;
+            page_token?: string | null;
+        };
+        /**
+         * @description The end of an edge kind that a `ref` field is.
+         * @enum {string}
+         */
+        End: "a" | "b";
+        /**
+         * @description The answer of `tokens.enroll`. The server shows each token one time
+         *     only.
+         */
+        EnrollAnswer: {
+            items: components["schemas"]["NewToken"][];
+            skipped: components["schemas"]["EnrollSkip"][];
+        };
+        /** @description The record filter of `tokens.enroll`. */
+        EnrollQuery: {
+            /** @description The kind of the records, for example `config/host`. */
+            of: string;
+        };
+        /** @description The body of `tokens.enroll`: `records`, or `query`. */
+        EnrollRequest: {
+            /** @description Thing ids of the space, or their bare ULIDs. */
+            records?: string[];
+            query?: components["schemas"]["EnrollQuery"] | null;
+        };
+        /** @description A record that `tokens.enroll` did not enroll. */
+        EnrollSkip: {
+            record: string;
+            reason: string;
+        };
+        /** @description The answer of `events.list`. */
+        EventList: {
+            items: components["schemas"]["CloudEvent"][];
+            /**
+             * Format: int64
+             * @description The cursor for the next call.
+             */
+            next_after: number;
+        };
+        /** @description The query of `events.list`. */
+        EventsQuery: {
+            /**
+             * Format: int64
+             * @description The `seq` of the last event that the client has. Default 0.
+             * @default 0
+             */
+            after?: number;
+            /** @description `main`, or a branch id. Default: all branches. */
+            branch?: string | null;
+            /** @description Event types, separated by commas. `record.*` names a group. */
+            types?: string | null;
+            /** Format: uint32 */
+            page_size?: number | null;
+        };
+        /** @description A file or a link on a branch. The review shows it. */
+        Evidence: {
+            id: string;
+            branch: string;
             title: string;
-            external_ref?: string;
-            author: components["schemas"]["SubjectId"];
-            /** @enum {string} */
-            state: "open" | "joining" | "joined" | "stopped";
-            stopped_at?: components["schemas"]["Timestamp"];
-            branches: components["schemas"]["Branch"][];
-            holds: components["schemas"]["Hold"][];
+            /** @description `text/plain`, `application/json` or `text/uri-list`. */
+            media: string;
+            body: string;
+            author: string;
+            /** Format: date-time */
+            at: string;
         };
-        Conflict: {
-            /** @enum {string} */
-            type: "field.both-changed" | "record.deleted-on-main" | "record.changed-on-main" | "key.taken" | "graph.end-full" | "ref.retired" | "ref.proposed" | "lifecycle.transition" | "word.both-changed" | "word.retired";
-            thing?: components["schemas"]["ThingId"];
-            word?: components["schemas"]["WordName"];
-            path?: string;
-            base?: unknown;
-            ours?: unknown;
-            theirs?: unknown;
-            detail?: string;
+        /** @description The body of `branches.evidence-add`. */
+        EvidenceAdd: {
+            title: string;
+            /** @description `text/plain`, `application/json` or `text/uri-list`. */
+            media: string;
+            /** @description At most 1 MiB. */
+            body: string;
         };
-        MergedRecord: {
-            thing: components["schemas"]["ThingId"];
-            /** @enum {string} */
-            change: "created" | "changed" | "retired" | "deleted";
-            values: components["schemas"]["Values"];
-            estimates: components["schemas"]["FieldPath"][];
-            sketch: boolean;
-            state?: string;
+        /**
+         * @description A zone or a subnet that failed its check. It keeps its last good
+         *     content.
+         */
+        FailedPart: {
+            /** @description `<view>/<zone>` or `subnet <id>`. */
+            name: string;
+            reason: string;
+            /** @description True when the bundle holds the last good content of the part. */
+            kept: boolean;
         };
-        MergedWord: {
-            name: components["schemas"]["WordName"];
-            /** @enum {string} */
-            change: "created" | "changed" | "retired" | "deleted";
-            declaration?: components["schemas"]["Declaration"];
+        /** @description The definition of one field of a kind or an aspect. */
+        FieldDef: {
+            type: components["schemas"]["FieldType"];
+            label?: components["schemas"]["LocalText"] | null;
+            description?: components["schemas"]["LocalText"] | null;
+            /** @description True: a record that is not a sketch must have a value. */
+            required?: boolean;
+            /** @description For `enum` and `set`: the list. */
+            list?: string | null;
+            /** @description For `ref`: the kind. */
+            target?: string | null;
+            /** @description For `quantity`: a unit of the unit table. */
+            unit?: string | null;
+            /** @description A value for new records. */
+            default?: unknown;
+            /**
+             * @description A `ref` field of the record, with an optional `.field`. The value
+             *     comes from the referenced record unless the record sets it.
+             */
+            from?: string | null;
+            /** @description A CEL expression. The field is read only. */
+            compute?: string | null;
+            /** @description A landscape key name. The value becomes a registry key. */
+            key?: string | null;
+            unique?: components["schemas"]["UniqueScope"] | null;
+            mode?: components["schemas"]["Mode"];
+            /** @description For `observed` and `both`: allowed sources in priority order. */
+            sources?: string[];
+            /** @description ISO 8601 duration. Older observed values do not count. Default `P7D`. */
+            max_age?: string | null;
+            drift?: components["schemas"]["Drift"] | null;
+            /** @description True: never sent to an agent, a log or an export. */
+            sensitive?: boolean;
+            /** @description For `string`: a regular expression. */
+            pattern?: string | null;
+            /**
+             * Format: int64
+             * @description For `integer`: the lowest value.
+             */
+            min?: number | null;
+            /**
+             * @description For `integer`: the highest value. For an edge end: the limit of
+             *     edges, default 1.
+             */
+            max?: (number | "none") | null;
+            /** @description For `json`: a JSON Schema without external `$ref`. */
+            schema?: unknown;
+            /** @description For `ref`: this field is the parent link of the kind (tree). */
+            parent?: boolean;
+            /** @description For `ref`: this field is an end of the edge kind (graph). */
+            end?: components["schemas"]["End"] | null;
+            /**
+             * @description For `integer`: the value is a span in a pool. Names the `ref` field
+             *     that points to the pool thing, with an optional `#name`.
+             */
+            pool?: string | null;
+            /**
+             * @description For `text`: the value is the CEL filter of a computed group. Names
+             *     the kind of the members.
+             */
+            members?: string | null;
         };
+        /** @description The definition of one field of a kind or an aspect. */
+        FieldDefOutput: {
+            type: components["schemas"]["FieldType"];
+            label?: components["schemas"]["LocalText"] | null;
+            description?: components["schemas"]["LocalText"] | null;
+            /** @description True: a record that is not a sketch must have a value. */
+            required?: boolean;
+            /** @description For `enum` and `set`: the list. */
+            list?: string | null;
+            /** @description For `ref`: the kind. */
+            target?: string | null;
+            /** @description For `quantity`: a unit of the unit table. */
+            unit?: string | null;
+            /** @description A value for new records. */
+            default?: unknown;
+            /**
+             * @description A `ref` field of the record, with an optional `.field`. The value
+             *     comes from the referenced record unless the record sets it.
+             */
+            from?: string | null;
+            /** @description A CEL expression. The field is read only. */
+            compute?: string | null;
+            /** @description A landscape key name. The value becomes a registry key. */
+            key?: string | null;
+            unique?: components["schemas"]["UniqueScope"] | null;
+            mode?: components["schemas"]["Mode"];
+            /** @description For `observed` and `both`: allowed sources in priority order. */
+            sources?: string[];
+            /** @description ISO 8601 duration. Older observed values do not count. Default `P7D`. */
+            max_age?: string | null;
+            drift?: components["schemas"]["DriftOutput"] | null;
+            /** @description True: never sent to an agent, a log or an export. */
+            sensitive?: boolean;
+            /** @description For `string`: a regular expression. */
+            pattern?: string | null;
+            /**
+             * Format: int64
+             * @description For `integer`: the lowest value.
+             */
+            min?: number | null;
+            /**
+             * @description For `integer`: the highest value. For an edge end: the limit of
+             *     edges, default 1.
+             */
+            max?: (number | "none") | null;
+            /** @description For `json`: a JSON Schema without external `$ref`. */
+            schema?: unknown;
+            /** @description For `ref`: this field is the parent link of the kind (tree). */
+            parent?: boolean;
+            /** @description For `ref`: this field is an end of the edge kind (graph). */
+            end?: components["schemas"]["End"] | null;
+            /**
+             * @description For `integer`: the value is a span in a pool. Names the `ref` field
+             *     that points to the pool thing, with an optional `#name`.
+             */
+            pool?: string | null;
+            /**
+             * @description For `text`: the value is the CEL filter of a computed group. Names
+             *     the kind of the members.
+             */
+            members?: string | null;
+        };
+        /**
+         * @description The type of a field. `ip`, `cidr` and `mac` come from the Network
+         *     pack; `units` comes from the Physical pack.
+         * @enum {string}
+         */
+        FieldType: "string" | "text" | "integer" | "decimal" | "boolean" | "date" | "timestamp" | "duration" | "quantity" | "enum" | "set" | "ref" | "url" | "json" | "secret-ref" | "window" | "ip" | "cidr" | "mac" | "units";
+        /** @description The counts of file changes against the build before. */
+        FileCounts: {
+            /** Format: uint32 */
+            added: number;
+            /** Format: uint32 */
+            changed: number;
+            /** Format: uint32 */
+            deleted: number;
+        };
+        /** @description A finding of a rule for one record. */
+        Finding: {
+            thing: string;
+            /** @description `team/name@release`, or a name of [`finding_rule`] or of a pack. */
+            rule: string;
+            level: components["schemas"]["Level"];
+            message: string;
+            /**
+             * Format: int64
+             * @description The `seq` at which the finding appeared.
+             */
+            first_seq: number;
+        };
+        /** @description What names a finding: the approver accepts a warning by this pair. */
+        FindingKey: {
+            thing: string;
+            rule: string;
+        };
+        /** @description The findings that a command batch adds or clears. */
+        FindingsDelta: {
+            added: components["schemas"]["Finding"][];
+            cleared: components["schemas"]["FindingKey"][];
+        };
+        /** @description The query of `findings.list`. */
+        FindingsQuery: {
+            /**
+             * @description `main`, or a branch id. Default `main`. A branch sees its own
+             *     findings for the records that it checked, else those of main.
+             */
+            branch?: string | null;
+            /** @description Only findings at this level. */
+            level?: components["schemas"]["Level"] | null;
+            /** @description Only findings of this thing. */
+            thing?: string | null;
+            /** Format: uint32 */
+            page_size?: number | null;
+            page_token?: string | null;
+        };
+        /** @description The answer of `branches.forecast`. */
+        Forecast: {
+            branch: string;
+            /** @description SHA-256 over the RFC 8785 form of `result`, in hex. */
+            hash: string;
+            result: components["schemas"]["ForecastResult"];
+            counts: components["schemas"]["ForecastCounts"];
+            /** @description True when the `four-eyes` policy applies to this forecast. */
+            four_eyes: boolean;
+            /**
+             * @description The `seq` of each record, word, pack row and gate input that the
+             *     forecast read.
+             */
+            read_set: unknown;
+            /** Format: date-time */
+            created_at: string;
+        };
+        /** @description Counts of the records that a join changes. */
+        ForecastCounts: {
+            /** Format: uint64 */
+            created: number;
+            /** Format: uint64 */
+            changed: number;
+            /** Format: uint64 */
+            retired: number;
+            /** Format: uint64 */
+            deleted: number;
+        };
+        /** @description The result of the rules step against the findings of main. */
         ForecastFindings: {
             new: components["schemas"]["Finding"][];
             cleared: components["schemas"]["FindingKey"][];
-            accepted?: components["schemas"]["FindingKey"][];
+            /**
+             * @description New warnings that an approval of this forecast accepts.
+             * @default []
+             */
+            accepted: components["schemas"]["FindingKey"][];
         };
-        GateFailure: {
-            thing: components["schemas"]["ThingId"];
-            gap: components["schemas"]["ProfileGap"];
-        };
-        GateResult: {
-            gtype: string;
-            profile?: components["schemas"]["WordRef"];
-            passes: boolean;
-            failing?: components["schemas"]["GateFailure"][];
-        };
-        ForecastCounts: {
-            created: number;
-            changed: number;
-            retired: number;
-            deleted: number;
-        };
+        /**
+         * @description What the hash of a forecast covers: the result of the join steps. It
+         *     holds no `seq`.
+         */
         ForecastResult: {
             words: components["schemas"]["MergedWord"][];
             records: components["schemas"]["MergedRecord"][];
@@ -1967,355 +2593,1780 @@ export interface components {
             findings: components["schemas"]["ForecastFindings"];
             gates: components["schemas"]["GateResult"][];
         };
-        Forecast: {
-            branch: components["schemas"]["BranchId"];
-            /** @description SHA-256 over the RFC 8785 form of `result`, in hex. */
-            hash: string;
-            result: components["schemas"]["ForecastResult"];
-            counts: components["schemas"]["ForecastCounts"];
-            four_eyes: boolean;
-            read_set: unknown;
-            created_at: components["schemas"]["Timestamp"];
+        /** @description The body of `subjects.forget`. */
+        ForgetRequest: {
+            /** @description Why the subject is forgotten. The audit row keeps it. */
+            reason: string;
         };
-        Approval: {
-            branch: components["schemas"]["BranchId"];
+        /** @description One failing rule of a profile gap. */
+        GapRule: {
+            rule: string;
+            message: string;
+        };
+        /** @description A record that keeps a gate closed. */
+        GateFailure: {
+            thing: string;
+            gap: components["schemas"]["ProfileGap"];
+        };
+        /** @description The result of one gate. */
+        GateResult: {
+            /** @description `profile` in the first release. */
+            gtype: string;
+            /** @description The profile of a profile gate. */
+            profile?: string | null;
+            passes: boolean;
+            /** @description The records that fail, with their gap. */
+            failing?: components["schemas"]["GateFailure"][];
+        };
+        /**
+         * @description The file format of a git target.
+         * @enum {string}
+         */
+        GitFormat: "yaml" | "json";
+        /** @description A grant of a role to a subject. */
+        Grant: {
+            id: string;
+            subject: components["schemas"]["SubjectInfo"];
+            role: components["schemas"]["Role"];
+            /** @description `null` for the landscape. */
+            space: string | null;
+            /** @description For `puller`: the export targets. */
+            targets?: string[] | null;
+            /** Format: date-time */
+            expires_at?: string | null;
+            /** Format: date-time */
+            created_at: string;
+        };
+        /** @description The body of `grants.create`. */
+        GrantCreate: {
+            /**
+             * @description A person, a team or a service. A team can have the form
+             *     `team:<handle>`.
+             */
+            subject: string;
+            role: components["schemas"]["Role"];
+            /**
+             * @description `null` for the landscape: only `admin` and `viewer`.
+             * @default null
+             */
+            space?: string | null;
+            /** @description For `puller`: the export targets. Required for `puller`. */
+            targets?: string[] | null;
+            /** Format: date-time */
+            expires_at?: string | null;
+        };
+        /** @description The answer of `grants.list`. */
+        GrantList: {
+            items: components["schemas"]["Grant"][];
+        };
+        /** @description The path of `grants.delete`. */
+        GrantPath: {
+            grant: string;
+        };
+        /** @description The query of `grants.list`. */
+        GrantsQuery: {
+            /** @description The space. Without it, the answer holds the landscape grants. */
+            space?: string | null;
+            subject?: string | null;
+        };
+        /** @description A record that the build leaves out. */
+        HeldBack: {
+            /** @description The full thing id. */
+            thing: string;
+            reason: string;
+        };
+        /** @description The query of `records.history`. */
+        HistoryQuery: {
+            /**
+             * @description `main`, or a branch id. Default: main and the branches that the
+             *     actor can read.
+             */
+            branch?: string | null;
+            /** Format: uint32 */
+            page_size?: number | null;
+            page_token?: string | null;
+        };
+        /** @description A span of a pool on main that an open branch or a change set takes. */
+        Hold: {
+            id: string;
+            space: string;
+            /** @description `thing#name`. */
+            pool: string;
+            /** @description The span, in the form of the pool. */
+            span: unknown;
+            change_set?: string | null;
+            branch?: string | null;
+            /**
+             * Format: date-time
+             * @description `None` for a branch hold.
+             */
+            expires_at?: string | null;
+            state: components["schemas"]["HoldState"];
+        };
+        /** @description The body of `holds.create`: a span of a pool for a change set. */
+        HoldCreate: {
+            /** @description `thing#name` of the pool. The thing is a thing id. */
+            pool: string;
+            size?: components["schemas"]["PoolSize"] | null;
+            /** @description The exact span, in the form of the pool. */
+            span?: unknown;
+            change_set: string;
+            /**
+             * Format: date-time
+             * @description Default: now plus 14 days. At most now plus 90 days.
+             */
+            expires_at?: string | null;
+        };
+        /** @description The body of `holds.extend`. */
+        HoldExtend: {
+            /**
+             * Format: date-time
+             * @description At most now plus 90 days.
+             */
+            expires_at: string;
+        };
+        /** @description The path of an operation of one hold. */
+        HoldPath: {
+            space: string;
+            hold: string;
+        };
+        /**
+         * @description The state of a hold.
+         * @enum {string}
+         */
+        HoldState: "active" | "converted" | "released" | "expired";
+        /** @description The query of `holds.list`. */
+        HoldsQuery: {
+            change_set?: string | null;
+            state?: components["schemas"]["HoldState"] | null;
+            /** Format: uint32 */
+            page_size?: number | null;
+            page_token?: string | null;
+        };
+        /**
+         * @description The path of `inventory.ansible-host` and `inventory.chef-node`: a host
+         *     by its `fqdn` key.
+         */
+        HostPath: {
+            space: string;
+            name: string;
+        };
+        /** @description The query of `inventory.ansible` and `inventory.ansible-host`. */
+        InventoryQuery: {
+            /** @description A pinned team query: `name@revision`. */
+            query: string;
+            context?: string | null;
+            /** Format: date-time */
+            as_of?: string | null;
+        };
+        /**
+         * @description Who can approve a join. See `design/branch-and-join#review`.
+         * @enum {string}
+         */
+        JoinPolicy: "owner" | "four-eyes";
+        /** @description The body of `branches.join`. */
+        JoinRequest: {
+            /**
+             * @description The approved hash. Under the policy `owner` on a branch without an
+             *     approval: the hash of the forecast to approve and join.
+             */
             forecast_hash: string;
-            approver: components["schemas"]["SubjectId"];
-            accepted: components["schemas"]["FindingKey"][];
-            at: components["schemas"]["Timestamp"];
         };
+        /** @description The answer of `branches.join`. */
         JoinResult: {
-            branch: components["schemas"]["BranchId"];
+            branch: string;
+            /**
+             * Format: int64
+             * @description The first and the last `seq` of the join in the event log of the
+             *     space. They are contiguous.
+             */
             first_seq: number;
+            /** Format: int64 */
             last_seq: number;
+            /** Format: int64 */
             words_version: number;
         };
-        Evidence: {
-            id: components["schemas"]["EvidenceId"];
-            branch: components["schemas"]["BranchId"];
-            title: string;
-            /** @enum {string} */
-            media: "text/plain" | "application/json" | "text/uri-list";
-            body: string;
-            author: components["schemas"]["SubjectId"];
-            at: components["schemas"]["Timestamp"];
+        /** @description A label setting of a named part. */
+        Label: {
+            field: string;
+            /** Format: uint32 */
+            width?: number | null;
+            /** @description `end` or `middle`. */
+            cut?: string | null;
         };
-        RecordDiff: {
-            thing: components["schemas"]["ThingId"];
-            kind: components["schemas"]["WordName"];
-            base: components["schemas"]["Values"] | null;
-            ours: components["schemas"]["Values"] | null;
-            theirs: components["schemas"]["Values"] | null;
-        };
-        WordDiff: {
-            name: components["schemas"]["WordName"];
-            base: components["schemas"]["Declaration"] | null;
-            ours: components["schemas"]["Declaration"] | null;
-            theirs: components["schemas"]["Declaration"] | null;
-        };
-        DiffItem: components["schemas"]["RecordDiff"] | components["schemas"]["WordDiff"];
-        /** @description A screen declaration. */
-        ScreenDecl: {
-            screen: string;
-            title?: string;
-            /** @enum {string} */
-            reach?: "me" | "team";
-            from?: components["schemas"]["ScreenId"];
-            context?: components["schemas"]["Context"];
-            params?: {
-                [key: string]: {
-                    type: string;
-                    target?: components["schemas"]["WordRef"];
-                };
+        /**
+         * @description The level of a rule and of a finding. The order is the severity.
+         * @enum {string}
+         */
+        Level: "info" | "warning" | "stop";
+        /** @description The life cycle of a kind: states, the initial state, allowed transitions. */
+        LifeCycle: {
+            states: string[];
+            initial: string;
+            /** @description From a state to the states that may follow it. */
+            transitions: {
+                [key: string]: string[];
             };
-            /** @description Splits and tabs of panels. */
-            layout?: unknown;
-            panels: components["schemas"]["Panel"][];
-            links?: {
-                from: string;
-                selection: string;
-            }[];
         };
+        /** @description A link: the selection of one panel goes to a parameter or a panel. */
+        Link: {
+            from: string;
+            /** @description `params.<name>` or a panel id. */
+            selection: string;
+        };
+        /** @description One allowed value of a list. Records store only `value`. */
+        ListValue: {
+            value: string;
+            label?: components["schemas"]["LocalText"] | null;
+        };
+        /** @description Text for forms and docs: one string, or a map of BCP 47 tags. */
+        LocalText: string | {
+            [key: string]: string;
+        };
+        /** @description The query of `things.lookup`. */
+        LookupQuery: {
+            /** @description `<name>:<value>` of a landscape key, for example `serial:CZ2D1A0B7`. */
+            key: string;
+        };
+        /**
+         * @description The manifest of a bundle: `manifest.json`. The bundle signature signs
+         *     its exact bytes.
+         */
+        Manifest: {
+            /**
+             * Format: uint32
+             * @description The format version of the bundle.
+             */
+            format: number;
+            kind: components["schemas"]["TargetKind"];
+            target: string;
+            instance: string;
+            space: string;
+            build: string;
+            /**
+             * Format: int64
+             * @description One more for each build of the target.
+             */
+            generation: number;
+            /** @description Space name to `seq`. */
+            snapshot: {
+                [key: string]: number;
+            };
+            /** @description The id of the signing key. */
+            key_id: string;
+            /** @description SHA-256 of `bundle.tar`, in hex. */
+            bundle_sha256: string;
+            /** @description SHA-256 of each file, in hex, by path. */
+            files: {
+                [key: string]: string;
+            };
+            /** @description BIND: the serial of each zone, by `<view>/<zone>`. */
+            serials?: {
+                [key: string]: number;
+            };
+            /** @description `git`: the directory that the target owns. */
+            root?: string | null;
+            /** @description `git`: the change sets that joined since the build before. */
+            change_sets?: string[];
+        };
+        /** @description The answer of `me.get`. */
+        Me: {
+            subject: components["schemas"]["SubjectInfo"];
+            /** @description The person that an agent acts for. */
+            acts_for?: components["schemas"]["SubjectInfo"] | null;
+            /** @description The teams of the person at the last login. */
+            teams: components["schemas"]["Team"][];
+            /**
+             * @description The grants of the subject and of its teams. An agent shows the
+             *     grants of its person.
+             */
+            grants: components["schemas"]["Grant"][];
+            auth: components["schemas"]["AuthKind"];
+            scopes: components["schemas"]["Scope"][];
+            /** @description The spaces of the token. `null` means no limit. */
+            spaces: string[] | null;
+            /** @description The value of the header `X-Bembel-Csrf` for writes of a session. */
+            csrf?: string | null;
+            /** @description The ends of the browser session. */
+            session?: components["schemas"]["SessionInfo"] | null;
+            /**
+             * @description The links of the web UI, from the `ui` settings.
+             * @default {
+             *       "help_url": "",
+             *       "accessibility_statement_url": "",
+             *       "feedback_url": ""
+             *     }
+             */
+            ui: components["schemas"]["UiLinks"];
+        };
+        /** @description One merged record of the forecast. */
+        MergedRecord: {
+            thing: string;
+            change: components["schemas"]["ChangeKind"];
+            values: {
+                [key: string]: unknown;
+            };
+            estimates: string[];
+            sketch: boolean;
+            state?: string | null;
+        };
+        /** @description One merged word of the forecast. */
+        MergedWord: {
+            name: string;
+            change: components["schemas"]["ChangeKind"];
+            /** @description The merged declaration. `None` when the word step gives a conflict. */
+            declaration?: components["schemas"]["DeclarationOutput"] | null;
+        };
+        /**
+         * @description Who writes the values of a field.
+         * @enum {string}
+         */
+        Mode: "intended" | "observed" | "both";
+        /** @description The path of a screen or a saved query. */
+        NamePath: {
+            name: string;
+        };
+        /** @description The body of `requests.create`. */
+        NewRequest: {
+            title: string;
+            /** @description What the author wants. */
+            wish: string;
+            /** @description Why: the case for the change. */
+            case: string;
+        };
+        /** @description A new token. The server shows `token` one time only. */
+        NewToken: {
+            id: string;
+            subject: string;
+            kind: components["schemas"]["TokenKind"];
+            name: string;
+            scopes: components["schemas"]["Scope"][];
+            spaces: string[] | null;
+            record?: string | null;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            expires_at: string;
+            /** Format: date-time */
+            last_used_at?: string | null;
+            /** Format: date-time */
+            revoked_at?: string | null;
+            /** @description The secret: the prefix of the kind and 32 random bytes in base32. */
+            token: string;
+        };
+        /** @description The body of `observations.post`. */
+        ObservationBatch: {
+            source: string;
+            items: components["schemas"]["ObservationItem"][];
+        };
+        /** @description One observed value of one field from one source. */
+        ObservationEntry: {
+            field: string;
+            source: string;
+            value: unknown;
+            /** Format: date-time */
+            as_of: string;
+            /** Format: date-time */
+            received_at: string;
+            /**
+             * @description True for the effective observed value of the field.
+             * @default false
+             */
+            effective: boolean;
+        };
+        /** @description One item of `observations.post`. It names the thing by id or by a key. */
+        ObservationItem: {
+            thing?: string | null;
+            /** @description `<name>:<value>` of a landscape key. */
+            key?: string | null;
+            field: string;
+            value: unknown;
+            /** Format: date-time */
+            as_of: string;
+        };
+        /** @description The answer of `observations.list`. */
+        ObservationList: {
+            thing: string;
+            /** @description The latest value of each field and source. */
+            latest: components["schemas"]["ObservationEntry"][];
+            /** @description Raw observations within the retention, newest first. */
+            raw: components["schemas"]["ObservationEntry"][];
+        };
+        /** @description The answer of `observations.post`. */
+        ObservationResult: {
+            /** Format: uint */
+            accepted: number;
+            rejected: components["schemas"]["RejectedObservation"][];
+        };
+        /** @description The query of `observations.list`. */
+        ObservationsQuery: {
+            field?: string | null;
+            source?: string | null;
+            /**
+             * Format: date-time
+             * @description RFC 3339. The values as they were at this time.
+             */
+            as_of?: string | null;
+        };
+        /** @description One observed value of a field, from one source. */
+        ObservedValue: {
+            value: unknown;
+            source: string;
+            /** Format: date-time */
+            as_of: string;
+        };
+        /**
+         * @description A long-running operation: the answer `202` of `exports.build` and
+         *     `imports.create`. `operations.get` gives the same form.
+         */
+        OperationAnswer: {
+            id: string;
+            state: components["schemas"]["OperationState"];
+            progress: unknown;
+            result?: unknown;
+            problem?: components["schemas"]["Problem"] | null;
+        };
+        /** @description The path of `operations.get`. */
+        OperationPath: {
+            op: string;
+        };
+        /**
+         * @description The state of a long-running operation.
+         * @enum {string}
+         */
+        OperationState: "pending" | "running" | "done" | "failed";
+        /**
+         * @description The state of a long-running operation.
+         * @enum {string}
+         */
+        OperationState2: "pending" | "running" | "done" | "failed";
+        /** @description The answer of `operations.get`, and the body of a `202` answer. */
+        OperationStatus: {
+            id: string;
+            state: components["schemas"]["OperationState2"];
+            /** @description Free progress data of the operation, for example `{"done": 3, "total": 9}`. */
+            progress: unknown;
+            /** @description The result when the state is `done`. */
+            result: unknown;
+            /** @description The problem when the state is `failed`. */
+            problem: components["schemas"]["Problem"] | null;
+        };
+        /** @description One page of a list. Only `next_page_token: null` ends the list. */
+        Page: {
+            items: components["schemas"]["CloudEvent"][];
+            next_page_token: string | null;
+            /**
+             * Format: uint64
+             * @description The total, when the call asks for `count`.
+             */
+            count?: number | null;
+        };
+        /** @description One page of a list. Only `next_page_token: null` ends the list. */
+        Page10: {
+            items: components["schemas"]["Evidence"][];
+            next_page_token: string | null;
+            /**
+             * Format: uint64
+             * @description The total, when the call asks for `count`.
+             */
+            count?: number | null;
+        };
+        /** @description One page of a list. Only `next_page_token: null` ends the list. */
+        Page11: {
+            items: components["schemas"]["ChangeSet"][];
+            next_page_token: string | null;
+            /**
+             * Format: uint64
+             * @description The total, when the call asks for `count`.
+             */
+            count?: number | null;
+        };
+        /** @description One page of a list. Only `next_page_token: null` ends the list. */
+        Page12: {
+            items: components["schemas"]["Hold"][];
+            next_page_token: string | null;
+            /**
+             * Format: uint64
+             * @description The total, when the call asks for `count`.
+             */
+            count?: number | null;
+        };
+        /** @description One page of a list. Only `next_page_token: null` ends the list. */
+        Page13: {
+            items: components["schemas"]["Request"][];
+            next_page_token: string | null;
+            /**
+             * Format: uint64
+             * @description The total, when the call asks for `count`.
+             */
+            count?: number | null;
+        };
+        /** @description One page of a list. Only `next_page_token: null` ends the list. */
+        Page14: {
+            items: components["schemas"]["DriftItem"][];
+            next_page_token: string | null;
+            /**
+             * Format: uint64
+             * @description The total, when the call asks for `count`.
+             */
+            count?: number | null;
+        };
+        /** @description One page of a list. Only `next_page_token: null` ends the list. */
+        Page15: {
+            items: components["schemas"]["Target"][];
+            next_page_token: string | null;
+            /**
+             * Format: uint64
+             * @description The total, when the call asks for `count`.
+             */
+            count?: number | null;
+        };
+        /** @description One page of a list. Only `next_page_token: null` ends the list. */
+        Page16: {
+            items: components["schemas"]["Build"][];
+            next_page_token: string | null;
+            /**
+             * Format: uint64
+             * @description The total, when the call asks for `count`.
+             */
+            count?: number | null;
+        };
+        /** @description One page of a list. Only `next_page_token: null` ends the list. */
+        Page17: {
+            items: components["schemas"]["AuditRow"][];
+            next_page_token: string | null;
+            /**
+             * Format: uint64
+             * @description The total, when the call asks for `count`.
+             */
+            count?: number | null;
+        };
+        /** @description One page of a list. Only `next_page_token: null` ends the list. */
+        Page18: {
+            items: components["schemas"]["Space"][];
+            next_page_token: string | null;
+            /**
+             * Format: uint64
+             * @description The total, when the call asks for `count`.
+             */
+            count?: number | null;
+        };
+        /** @description One page of a list. Only `next_page_token: null` ends the list. */
+        Page2: {
+            items: components["schemas"]["Backlink"][];
+            next_page_token: string | null;
+            /**
+             * Format: uint64
+             * @description The total, when the call asks for `count`.
+             */
+            count?: number | null;
+        };
+        /** @description One page of a list. Only `next_page_token: null` ends the list. */
+        Page3: {
+            items: components["schemas"]["SearchHit"][];
+            next_page_token: string | null;
+            /**
+             * Format: uint64
+             * @description The total, when the call asks for `count`.
+             */
+            count?: number | null;
+        };
+        /** @description One page of a list. Only `next_page_token: null` ends the list. */
+        Page4: {
+            items: components["schemas"]["Finding"][];
+            next_page_token: string | null;
+            /**
+             * Format: uint64
+             * @description The total, when the call asks for `count`.
+             */
+            count?: number | null;
+        };
+        /** @description One page of a list. Only `next_page_token: null` ends the list. */
+        Page5: {
+            items: components["schemas"]["Task"][];
+            next_page_token: string | null;
+            /**
+             * Format: uint64
+             * @description The total, when the call asks for `count`.
+             */
+            count?: number | null;
+        };
+        /** @description One page of a list. Only `next_page_token: null` ends the list. */
+        Page6: {
+            items: components["schemas"]["Word"][];
+            next_page_token: string | null;
+            /**
+             * Format: uint64
+             * @description The total, when the call asks for `count`.
+             */
+            count?: number | null;
+        };
+        /** @description One page of a list. Only `next_page_token: null` ends the list. */
+        Page7: {
+            items: components["schemas"]["WordHit"][];
+            next_page_token: string | null;
+            /**
+             * Format: uint64
+             * @description The total, when the call asks for `count`.
+             */
+            count?: number | null;
+        };
+        /** @description One page of a list. Only `next_page_token: null` ends the list. */
+        Page8: {
+            items: components["schemas"]["Branch"][];
+            next_page_token: string | null;
+            /**
+             * Format: uint64
+             * @description The total, when the call asks for `count`.
+             */
+            count?: number | null;
+        };
+        /** @description One page of a list. Only `next_page_token: null` ends the list. */
+        Page9: {
+            items: components["schemas"]["DiffItem"][];
+            next_page_token: string | null;
+            /**
+             * Format: uint64
+             * @description The total, when the call asks for `count`.
+             */
+            count?: number | null;
+        };
+        /** @description The page parameters of a list call. */
+        PageParams: {
+            /** Format: uint32 */
+            page_size?: number | null;
+            page_token?: string | null;
+        };
+        /**
+         * @description One panel of a screen: a view type with its settings.
+         *     See `design/screens#settings`.
+         */
         Panel: {
             id: string;
-            title?: string;
-            /** @enum {string} */
-            view: "table" | "form" | "card" | "tree" | "rack" | "graph";
-            /** @description A kind, or `selection(panel)`. */
+            view: string;
+            /** @description A kind, or `selection(<panel>)`. */
             of: string;
-            where?: string;
+            where?: string | null;
             uses?: {
-                [key: string]: components["schemas"]["WordRef"];
+                [key: string]: string;
             };
             columns?: string[];
             sort?: string[];
-            colour?: {
-                value: string;
-                map: {
-                    [key: string]: string;
-                };
-            };
+            colour?: components["schemas"]["Colour"] | null;
             hide?: string[];
-            label?: {
-                field?: string;
-                width?: number;
-                /** @enum {string} */
-                cut?: "end" | "middle";
-            };
-            fields?: string[] | string;
-            sections?: {
-                title?: string;
-                fields?: string[];
-            }[];
-            fold?: string[];
-            print?: {
-                paper?: string;
-                /** @enum {string} */
-                orientation?: "portrait" | "landscape";
-                break?: string;
-            };
+            label?: components["schemas"]["Label"] | null;
+            /** @description A list of field paths, or `gap(<profile>)`. */
+            fields?: unknown;
+            sections?: unknown;
+            fold?: unknown;
+            print?: unknown;
+            /** @description Named part to style properties. */
             style?: {
                 [key: string]: {
                     [key: string]: unknown;
                 };
             };
-            /** @enum {string} */
-            faces?: "front" | "rear" | "both";
         };
-        Screen: {
-            id: components["schemas"]["ScreenId"];
-            name: string;
-            /** @enum {string} */
-            owner_kind: "person" | "team";
-            revision: number;
-            etag?: string;
-            copied_from?: components["schemas"]["ScreenId"];
-            copied_revision?: number;
-            body: components["schemas"]["ScreenDecl"];
+        /**
+         * @description A permission that an operation requires.
+         * @enum {string}
+         */
+        Permission: "space.read" | "branch.write" | "word.write" | "join.request" | "join.approve" | "export.admin" | "space.admin" | "main.write" | "observe.write" | "export.pull" | "token.enroll" | "landscape.admin" | "audit.read";
+        /** @description The answer of `me.permissions`. */
+        Permissions: {
+            /** @description `null` for the landscape. */
+            space: string | null;
+            permissions: components["schemas"]["Permission"][];
         };
+        /** @description The query of `me.permissions`. */
+        PermissionsQuery: {
+            /** @description The space. Without it, the answer holds the landscape permissions. */
+            space?: string | null;
+        };
+        /** @description The pin of a target to an older build. */
+        Pin: {
+            /** @description The build whose content the target serves. */
+            build: string;
+            reason: string;
+        };
+        /** @description The body of `exports.pin`. */
+        PinBody: {
+            build: string;
+            reason: string;
+        };
+        /**
+         * @description An integer pool that each thing of a kind has. A pack defines the pools
+         *     of its own kinds in code.
+         */
+        PoolDecl: {
+            min: components["schemas"]["Bound"];
+            max: components["schemas"]["Bound"];
+        };
+        /** @description The size of an allocation: a count, or a pack form such as `"/26"`. */
+        PoolSize: number | string;
+        /** @description Line and column in a CEL expression, from 1. */
+        Position: {
+            /** Format: uint32 */
+            line: number;
+            /** Format: uint32 */
+            column: number;
+        };
+        /** @description A problem document (`application/problem+json`). */
+        Problem: {
+            /** @description `urn:bembel:problem:<code>`. */
+            type: string;
+            code: components["schemas"]["Code"];
+            title: string;
+            /** Format: uint16 */
+            status: number;
+            detail?: string | null;
+            /** @description The path of the call. */
+            instance?: string | null;
+            call_id?: string | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /** @description The gap of a record to a profile: missing fields and failing rules. */
+        ProfileGap: {
+            profile: string;
+            /** @description True when the record passes the profile. */
+            passes: boolean;
+            missing: string[];
+            failing: components["schemas"]["GapRule"][];
+            /** @description True when `no_sketch` fails. */
+            sketch: boolean;
+            /** @description The estimates that `no_estimates` refuses. */
+            estimates: string[];
+        };
+        /** @description The path of `records.profile-gap`. */
+        ProfileGapPath: {
+            space: string;
+            thing: string;
+            /** @description `team/name` of the profile. */
+            profile: string;
+        };
+        /** @description The query of `records.profile-gap`. */
+        ProfileGapQuery: {
+            /** @description `main` (default), `branch:<id>` or `changeset:<id>`. */
+            context?: string | null;
+        };
+        /**
+         * @description A profile gate: each record that a branch creates or changes, of the
+         *     named kinds, must pass the profile.
+         */
+        ProfileGate: {
+            profile: string;
+            kinds: string[];
+        };
+        /** @description A saved query declaration. See `design/screens#saved-queries`. */
         QueryDecl: {
+            /** @description The name. It equals the name in the path. */
             query: string;
-            /** @enum {string} */
-            reach?: "me" | "team";
-            team?: string;
-            of: components["schemas"]["WordRef"];
-            where?: string;
+            /** @default me */
+            reach?: components["schemas"]["Reach"];
+            /** @description The handle of the owner team, for `reach: team`. */
+            team?: string | null;
+            /** @description The space of the query. Default: the space of a pinned `of`. */
+            space?: string | null;
+            of: string;
+            where?: string | null;
+            params?: {
+                [key: string]: components["schemas"]["FieldDef"];
+            };
             fields?: string[];
+            /** @description `bembel_<name>` to a field path or a CEL expression. */
             vars?: {
                 [key: string]: string;
             };
             sort?: string[];
         };
-        SavedQuery: {
-            id: components["schemas"]["QueryId"];
-            name: string;
-            space: components["schemas"]["SpaceName"];
-            /** @enum {string} */
-            owner_kind: "person" | "team";
-            revision: number;
-            etag?: string;
-            body: components["schemas"]["QueryDecl"];
+        /** @description A saved query declaration. See `design/screens#saved-queries`. */
+        QueryDeclOutput: {
+            /** @description The name. It equals the name in the path. */
+            query: string;
+            /** @default me */
+            reach: components["schemas"]["Reach"];
+            /** @description The handle of the owner team, for `reach: team`. */
+            team?: string | null;
+            /** @description The space of the query. Default: the space of a pinned `of`. */
+            space?: string | null;
+            of: string;
+            where?: string | null;
+            params?: {
+                [key: string]: components["schemas"]["FieldDefOutput"];
+            };
+            fields?: string[];
+            /** @description `bembel_<name>` to a field path or a CEL expression. */
+            vars?: {
+                [key: string]: string;
+            };
+            sort?: string[];
         };
+        /** @description The query of `queries.get`. */
+        QueryGetQuery: {
+            /**
+             * Format: uint32
+             * @description Default: the latest revision.
+             */
+            revision?: number | null;
+            /** @description Default: the own query, else the team query of a readable space. */
+            space?: string | null;
+        };
+        /** @description The query of `queries.list`. */
+        QueryListQuery: {
+            space?: string | null;
+        };
+        /** @description The body of `queries.run`. */
+        QueryRun: {
+            /** Format: uint32 */
+            revision?: number | null;
+            space?: string | null;
+            /** @description `main` (default), `branch:<id>` or `changeset:<id>`. */
+            context?: string | null;
+            /**
+             * Format: date-time
+             * @description RFC 3339. Works on main only.
+             */
+            as_of?: string | null;
+            /**
+             * Format: int64
+             * @description The `seq` of an earlier answer. It repeats that read exactly.
+             */
+            as_of_seq?: number | null;
+            params?: {
+                [key: string]: unknown;
+            };
+            count?: components["schemas"]["CountMode"] | null;
+            /** Format: uint32 */
+            page_size?: number | null;
+            page_token?: string | null;
+        };
+        /**
+         * @description Who sees a screen or a saved query.
+         * @enum {string}
+         */
+        Reach: "me" | "team";
+        /** @description The body of `branches.close`, `branches.reject` and `change-sets.stop`. */
+        Reason: {
+            reason?: string | null;
+        };
+        /** @description A record in an answer. See `design/contract#operations`. */
+        Record: {
+            id: string;
+            space: string;
+            kind: string;
+            /** @description The life-cycle state of the kind. */
+            state?: string | null;
+            sketch: boolean;
+            /**
+             * Format: int64
+             * @description The sequence number of the last change.
+             */
+            seq: number;
+            /** @description True in the home space of the thing. */
+            is_home: boolean;
+            values: {
+                [key: string]: unknown;
+            };
+            /** @description The field paths whose values are estimates. */
+            estimates: string[];
+            /** @description Observed values per field, in the priority order of the sources. */
+            observed?: {
+                [key: string]: components["schemas"]["ObservedValue"][];
+            };
+            /** @description Computed columns of the call, keyed by their expression. */
+            fields?: {
+                [key: string]: unknown;
+            };
+            /**
+             * @description The command ops that the actor may send for this record.
+             * @default []
+             */
+            allowed: string[];
+            /**
+             * @description The paths of `fields` that cross into a space the actor cannot read.
+             * @default []
+             */
+            denied: string[];
+        };
+        /** @description One changed record of `branches.diff`. */
+        RecordDiff: {
+            thing: string;
+            kind: string;
+            /** @description Main at the first touch. `None` for a record that the branch created. */
+            base: {
+                [key: string]: unknown;
+            } | null;
+            /** @description The branch. `None` for a record that the branch deleted. */
+            ours: {
+                [key: string]: unknown;
+            } | null;
+            /** @description Main now. `None` when main does not hold the record. */
+            theirs: {
+                [key: string]: unknown;
+            } | null;
+        };
+        /** @description The query of `records.get`. `fields` may repeat. */
+        RecordGetQuery: {
+            /** @description `main` (default), `branch:<id>` or `changeset:<id>`. */
+            context?: string | null;
+            /**
+             * Format: date-time
+             * @description RFC 3339. Works on main only.
+             */
+            as_of?: string | null;
+            /**
+             * Format: int64
+             * @description The `seq` of an earlier answer. It repeats that read exactly.
+             */
+            as_of_seq?: number | null;
+            /** @description Field paths and CEL expressions. Each gives a member of `fields`. */
+            fields?: string[];
+        };
+        /** @description One page of records. */
+        RecordPage: {
+            items: components["schemas"]["Record"][];
+            /** @description Only `null` ends the list. */
+            next_page_token: string | null;
+            /** Format: uint64 */
+            count?: number | null;
+            as_of_seq?: {
+                [key: string]: number;
+            };
+        };
+        /** @description The path of an operation on one record. */
+        RecordPath: {
+            space: string;
+            thing: string;
+        };
+        /** @description The body of `records.query`. See `design/contract#pagination`. */
+        RecordQuery: {
+            /** @description The kind: `team/name`, or a pin of a published kind of another space. */
+            of: string;
+            /** @description A CEL filter over `self` and `params`. */
+            where?: string | null;
+            params?: {
+                [key: string]: unknown;
+            };
+            /** @description Field paths and CEL expressions. Each gives a member of `fields`. */
+            fields?: string[];
+            /** @description Field paths. A leading `-` sorts down. The id ends each sort. */
+            sort?: string[];
+            /** @description `main` (default), `branch:<id>` or `changeset:<id>`. */
+            context?: string | null;
+            /**
+             * Format: date-time
+             * @description RFC 3339. Works on main only.
+             */
+            as_of?: string | null;
+            /**
+             * Format: int64
+             * @description The `seq` of an earlier answer. It repeats that read exactly.
+             */
+            as_of_seq?: number | null;
+            count?: components["schemas"]["CountMode"] | null;
+            /** Format: uint32 */
+            page_size?: number | null;
+            page_token?: string | null;
+        };
+        /** @description A record with the `seq` of each space that an `as_of` read used. */
+        RecordView: {
+            id: string;
+            space: string;
+            kind: string;
+            /** @description The life-cycle state of the kind. */
+            state?: string | null;
+            sketch: boolean;
+            /**
+             * Format: int64
+             * @description The sequence number of the last change.
+             */
+            seq: number;
+            /** @description True in the home space of the thing. */
+            is_home: boolean;
+            values: {
+                [key: string]: unknown;
+            };
+            /** @description The field paths whose values are estimates. */
+            estimates: string[];
+            /** @description Observed values per field, in the priority order of the sources. */
+            observed?: {
+                [key: string]: components["schemas"]["ObservedValue"][];
+            };
+            /** @description Computed columns of the call, keyed by their expression. */
+            fields?: {
+                [key: string]: unknown;
+            };
+            /**
+             * @description The command ops that the actor may send for this record.
+             * @default []
+             */
+            allowed: string[];
+            /**
+             * @description The paths of `fields` that cross into a space the actor cannot read.
+             * @default []
+             */
+            denied: string[];
+            as_of_seq?: {
+                [key: string]: number;
+            };
+        };
+        /** @description One refused item of `observations.post`. */
+        RejectedObservation: {
+            /**
+             * Format: uint
+             * @description The index in `items`.
+             */
+            index: number;
+            reason: string;
+        };
+        /** @description The body of `exports.report`. */
+        ReportBody: {
+            build: string;
+            result: components["schemas"]["DeployResult"];
+            /** @default {} */
+            detail?: components["schemas"]["DeployDetail"];
+        };
+        /** @description A request to the engineers: the fifth change door. */
         Request: {
-            id: components["schemas"]["RequestId"];
+            id: string;
+            author: string;
             title: string;
             wish: string;
             case: string;
+            state: components["schemas"]["RequestState"];
+            note?: string | null;
+            /** Format: uint64 */
             votes: number;
-            /** @enum {string} */
-            state: "open" | "planned" | "done" | "declined";
-            author: components["schemas"]["SubjectId"];
-            created_at: components["schemas"]["Timestamp"];
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
         };
-        ObservationItem: {
-            thing?: components["schemas"]["ThingId"];
-            key?: string;
-            field: components["schemas"]["FieldPath"];
-            value: unknown;
-            as_of: components["schemas"]["Timestamp"];
+        /** @description The query of `requests.list`. */
+        RequestListQuery: {
+            state?: components["schemas"]["RequestState"] | null;
+            /** Format: uint32 */
+            page_size?: number | null;
+            page_token?: string | null;
         };
-        ObservationBatch: {
-            source: string;
-            items: components["schemas"]["ObservationItem"][];
+        /** @description The path of `requests.vote` and `requests.update`. */
+        RequestPath: {
+            req: string;
         };
-        ObservationResult: {
-            accepted: number;
-            rejected: {
-                index: number;
-                reason: string;
-            }[];
+        /**
+         * @description The state of a request to the engineers.
+         * @enum {string}
+         */
+        RequestState: "open" | "accepted" | "done" | "declined";
+        /** @description The body of `requests.update`. An absent member stays. */
+        RequestUpdate: {
+            state?: components["schemas"]["RequestState"] | null;
+            note?: string | null;
         };
-        Observation: {
-            field: components["schemas"]["FieldPath"];
-            source: string;
-            value: unknown;
-            as_of: components["schemas"]["Timestamp"];
-            effective?: boolean;
+        /** @description The body of `requests.vote`. */
+        RequestVote: {
+            note?: string | null;
         };
-        ObservationList: {
-            latest: components["schemas"]["Observation"][];
-            raw: components["schemas"]["Observation"][];
+        /** @description The body of `branches.request-review`. */
+        ReviewRequest: {
+            note?: string | null;
         };
-        DriftItem: {
-            thing: components["schemas"]["ThingId"];
-            field: components["schemas"]["FieldPath"];
-            intended: unknown;
-            observed: unknown;
-            source: string;
-            since: components["schemas"]["Timestamp"];
-        };
-        ExportReport: {
-            server: string;
-            result: string;
-            detail?: string;
-            at: components["schemas"]["Timestamp"];
-        };
-        ExportBuild: {
+        /**
+         * @description A role of a grant.
+         * @enum {string}
+         */
+        Role: "viewer" | "editor" | "owner" | "admin" | "observer" | "writer" | "puller" | "enroller";
+        /** @description One revision of a saved query. */
+        SavedQuery: {
+            /** @description Stable across revisions. */
             id: string;
-            generation: number;
-            /** @enum {string} */
-            state: "running" | "built" | "failed" | "unchanged";
-            snapshot: {
-                [key: string]: number;
-            };
-            created_at: components["schemas"]["Timestamp"];
-            reports: components["schemas"]["ExportReport"][];
-        };
-        ExportTarget: {
             name: string;
-            /** @enum {string} */
-            kind: "bind" | "kea-dhcp4" | "kea-dhcp6" | "git";
-            etag?: string;
-            declaration: unknown;
-            pin?: {
-                build: string;
-                reason: string;
+            /** @description The person of a personal query. */
+            owner?: string | null;
+            /** @description The handle of the team of a team query. */
+            team?: string | null;
+            reach: components["schemas"]["Reach"];
+            space: string;
+            /** Format: uint32 */
+            revision: number;
+            deleted: boolean;
+            /** Format: date-time */
+            created_at: string;
+            declaration: components["schemas"]["QueryDeclOutput"];
+        };
+        /** @description The query of `words.schema`. */
+        SchemaQuery: {
+            /** @description Default `main`. */
+            context?: string | null;
+        };
+        /**
+         * @description A scope of a token or a session.
+         * @enum {string}
+         */
+        Scope: "read" | "write" | "observe" | "main" | "pull" | "enroll" | "join" | "admin";
+        /** @description A stored screen. */
+        Screen: {
+            id: string;
+            name: string;
+            /** @description The person of a personal screen. */
+            owner?: string | null;
+            /** @description The handle of the team of a team default. */
+            team?: string | null;
+            reach: components["schemas"]["Reach"];
+            /** Format: uint32 */
+            revision: number;
+            copied_from?: string | null;
+            /** Format: uint32 */
+            copied_revision?: number | null;
+            declaration: components["schemas"]["ScreenDeclOutput"];
+        };
+        /** @description A screen declaration. See `design/screens#screen-declaration`. */
+        ScreenDecl: {
+            /** @description The name. It equals the name in the path. */
+            screen: string;
+            title: string;
+            /** @default me */
+            reach?: components["schemas"]["Reach"];
+            /** @description The screen that this one copies. */
+            from?: string | null;
+            /** @description The default context. */
+            context?: string | null;
+            params?: {
+                [key: string]: components["schemas"]["FieldDef"];
             };
-            last_build?: components["schemas"]["ExportBuild"];
+            /** @description The outer tree of splits and tabs. */
+            layout?: unknown;
+            panels: components["schemas"]["Panel"][];
+            links?: components["schemas"]["Link"][];
+            print?: unknown;
         };
-        OperationState: {
-            id: components["schemas"]["OperationId"];
-            /** @enum {string} */
-            state: "running" | "done" | "failed";
-            progress?: number;
-            result?: unknown;
-            problem?: components["schemas"]["Problem"];
+        /** @description A screen declaration. See `design/screens#screen-declaration`. */
+        ScreenDeclOutput: {
+            /** @description The name. It equals the name in the path. */
+            screen: string;
+            title: string;
+            /** @default me */
+            reach: components["schemas"]["Reach"];
+            /** @description The screen that this one copies. */
+            from?: string | null;
+            /** @description The default context. */
+            context?: string | null;
+            params?: {
+                [key: string]: components["schemas"]["FieldDefOutput"];
+            };
+            /** @description The outer tree of splits and tabs. */
+            layout?: unknown;
+            panels: components["schemas"]["Panel"][];
+            links?: components["schemas"]["Link"][];
+            print?: unknown;
         };
+        /** @description One record of main that matches the search text. */
+        SearchHit: {
+            thing: string;
+            space: string;
+            kind: string;
+            matches: components["schemas"]["SearchMatch"][];
+        };
+        /** @description One value that matches the search text. */
+        SearchMatch: {
+            /** @description A field path, `id`, or `key:<name>`. */
+            field: string;
+            value: string;
+        };
+        /** @description The query of `search.run`. */
+        SearchQuery: {
+            /** @description The text to find, 1 to 256 characters. */
+            q: string;
+            /** @description Space names, separated by commas. Default: all readable spaces. */
+            spaces?: string | null;
+            /** Format: uint32 */
+            page_size?: number | null;
+            page_token?: string | null;
+        };
+        /** @description A service subject. */
+        Service: {
+            id: string;
+            name: string;
+            description: string;
+            space: string;
+            sources: string[];
+            disabled: boolean;
+            /** Format: date-time */
+            created_at: string;
+        };
+        /** @description The body of `services.create`. */
+        ServiceCreate: {
+            /** @description `^[a-z][a-z0-9-]{0,47}$`. The handle is `service:<name>`. */
+            name: string;
+            /** @default  */
+            description?: string;
+            /** @description The space of the service. */
+            space: string;
+            /**
+             * @description The sources that the service may report in `observations.post`.
+             * @default []
+             */
+            sources?: string[];
+        };
+        /** @description The ends of a browser session. */
+        SessionInfo: {
+            /**
+             * Format: date-time
+             * @description The end of the session.
+             */
+            expires_at: string;
+            /**
+             * Format: date-time
+             * @description The end when no call comes.
+             */
+            idle_expires_at: string;
+            /**
+             * @description The time without a call that ends the session: an ISO 8601
+             *     duration.
+             */
+            idle_timeout: string;
+        };
+        /** @description The body of `screens.share`. */
+        ShareScreen: {
+            /** @description The handle of the team. */
+            team: string;
+        };
+        /** @description A space of the landscape. */
+        Space: {
+            name: string;
+            title: string;
+            kind: components["schemas"]["SpaceKind"];
+            /** @description The handle of the team that owns the space. */
+            owner_team: string;
+            /** @description The packs of the space, for example `network`. */
+            packs: string[];
+            settings: components["schemas"]["SpaceSettings"];
+            /**
+             * Format: int64
+             * @description Goes up by 1 with each join that changes words in main.
+             */
+            words_version: number;
+            /**
+             * Format: int64
+             * @description The `seq` of the last event.
+             */
+            last_seq: number;
+        };
+        /** @description The body of `spaces.create`. */
+        SpaceCreate: {
+            name: string;
+            title: string;
+            /**
+             * @description `native` or `foreign`. Default `native`.
+             * @default native
+             */
+            kind?: components["schemas"]["SpaceKind"];
+            /** @description The handle of the team that owns the space. */
+            owner_team: string;
+            /**
+             * @description Packs whose words the space gets, for example `network`.
+             * @default []
+             */
+            packs?: string[];
+        };
+        /**
+         * @description The kind of a space.
+         * @enum {string}
+         */
+        SpaceKind: "native" | "foreign" | "system";
+        /** @description The path of an operation of one space. */
+        SpacePath: {
+            space: string;
+        };
+        /** @description The settings of a space. Only `space.admin` changes them. */
+        SpaceSettings: {
+            /** @default owner */
+            join_policy: components["schemas"]["JoinPolicy"];
+            /** @default [] */
+            direct_main: components["schemas"]["DirectMain"][];
+            /** @default [] */
+            profile_gates: components["schemas"]["ProfileGate"][];
+            /**
+             * @description BCP 47 tags in the order of fallback.
+             * @default [
+             *       "en"
+             *     ]
+             */
+            languages: string[];
+            /**
+             * @description `false` turns the chat off for the space.
+             * @default true
+             */
+            chat: boolean;
+        };
+        /** @description The body of `spaces.update`. An absent member stays as it is. */
+        SpaceUpdate: {
+            title?: string;
+            /**
+             * @description Members of the settings to replace: `join_policy`, `direct_main`,
+             *     `profile_gates`, `languages`. Other members stay.
+             */
+            settings?: {
+                [key: string]: unknown;
+            };
+        };
+        /**
+         * @description How the server chooses a span.
+         * @enum {string}
+         */
+        Strategy: "first" | "last" | "best-fit" | "exact";
+        /**
+         * @description A subject in an answer. Names come from the `subject` table at read
+         *     time.
+         */
+        SubjectInfo: {
+            id: string;
+            kind: components["schemas"]["SubjectKind"];
+            /** @description `former-<8 hex>` after `subjects.forget`. */
+            handle: string;
+            disabled: boolean;
+        };
+        /**
+         * @description The kind of a subject.
+         * @enum {string}
+         */
+        SubjectKind: "person" | "team" | "service" | "agent" | "system";
+        /** @description The path of `subjects.forget`. The subject id or its bare ULID. */
+        SubjectPath: {
+            subject: string;
+        };
+        /**
+         * @description Which side a conflict resolution takes.
+         * @enum {string}
+         */
+        Take: "ours" | "theirs" | "value";
+        /** @description An export target in an answer. */
+        Target: {
+            space: string;
+            name: string;
+            declaration: components["schemas"]["TargetDeclaration"];
+            /**
+             * Format: int32
+             * @description The revision of the declaration: the `ETag`.
+             */
+            revision: number;
+            /**
+             * Format: int64
+             * @description The highest generation that a build made or a puller reported.
+             */
+            generation: number;
+            /** @description The build that `exports.bundle` gives. */
+            current_build?: string | null;
+            pin?: components["schemas"]["Pin"] | null;
+            /** Format: date-time */
+            last_pull_at?: string | null;
+        };
+        /** @description The declaration of an export target: the body of `exports.put`. */
+        TargetDeclaration: {
+            /** @description The target name. When given, it equals the name in the path. */
+            export?: string | null;
+            kind: components["schemas"]["TargetKind"];
+            /**
+             * @description `join`: a join in a space that the target reads starts a build.
+             *     `manual`: only `exports.build` starts one.
+             */
+            trigger?: components["schemas"]["Trigger"];
+            /**
+             * @description The export gate: a profile. A record that fails it stays out of the
+             *     bundle; the build report lists it.
+             */
+            gate?: string | null;
+            /**
+             * @description More spaces that the target reads. A join in one of them starts a
+             *     build, and the snapshot holds their `seq`.
+             */
+            reads?: string[];
+            /** @description `git`: a pinned team query, `name@revision`. */
+            query?: string | null;
+            /** @description `git`: the file format. Default `yaml`. */
+            format?: components["schemas"]["GitFormat"] | null;
+            /** @description `git`: the directory that the target owns, for example `facts/hosts/`. */
+            root?: string | null;
+            /**
+             * @description `git`: the path of a file below `root`, with field names in braces,
+             *     for example `{host.fqdn}.yaml`.
+             */
+            path?: string | null;
+            /**
+             * Format: uint32
+             * @description `git`: the most files that one build deletes. Default 5.
+             */
+            max_deletes?: number | null;
+            /** @description The name of a credential of the configuration. */
+            credential?: string | null;
+            /**
+             * @description Settings that the export source and the renderer read, for example
+             *     `base_dir` of a BIND target.
+             */
+            settings?: {
+                [key: string]: unknown;
+            };
+        };
+        /**
+         * @description The kind of an export target.
+         * @enum {string}
+         */
+        TargetKind: "bind" | "kea-dhcp4" | "kea-dhcp6" | "git";
+        /** @description The path of an operation of one export target. */
+        TargetPath: {
+            space: string;
+            target: string;
+        };
+        /** @description A finding that persists. A team works on it. */
+        Task: {
+            id: string;
+            space: string;
+            thing?: string | null;
+            /** @description `drift`, `facet.orphan`, `ref.retired` or `signal`. */
+            cause: string;
+            /** @description The handle of the owner team. */
+            owner_team: string;
+            title: string;
+            state: components["schemas"]["TaskState"];
+            /** Format: date-time */
+            due?: string | null;
+            /** Format: date-time */
+            created_at: string;
+        };
+        /** @description The body of `tasks.close`. */
+        TaskClose: {
+            /** @description `done` or `dismissed`. */
+            state: components["schemas"]["TaskState"];
+            note?: string | null;
+        };
+        /** @description The path of `tasks.close`. */
+        TaskPath: {
+            space: string;
+            task: string;
+        };
+        /**
+         * @description The state of a task.
+         * @enum {string}
+         */
+        TaskState: "open" | "done" | "dismissed";
+        /** @description The query of `tasks.list`. */
+        TasksQuery: {
+            /** @description Only tasks in this state. */
+            state?: components["schemas"]["TaskState"] | null;
+            /** @description Only tasks of the team with this handle. */
+            team?: string | null;
+            /** Format: uint32 */
+            page_size?: number | null;
+            page_token?: string | null;
+        };
+        /** @description A team: a group of people with a handle. It maps to one OIDC group. */
         Team: {
+            /** @description The subject of the team: `team:<ULID>`. */
+            id: string;
             handle: string;
             oidc_group: string;
             title: string;
         };
-        Grant: {
-            id: components["schemas"]["GrantId"];
-            subject: components["schemas"]["SubjectId"];
-            subject_handle?: string;
-            role: components["schemas"]["Role"];
-            /** @description `null` for the landscape. */
-            space: string | null;
-            targets?: string[];
-            expires_at?: components["schemas"]["Timestamp"];
-        };
-        Session: {
-            expires_at: components["schemas"]["Timestamp"];
-            idle_expires_at: components["schemas"]["Timestamp"];
-            /** @description ISO 8601 duration. */
-            idle_timeout?: string;
-        };
-        UiSettings: {
-            help_url?: string;
-            accessibility_statement_url?: string;
-            feedback_url?: string;
-        };
-        Me: {
-            subject: components["schemas"]["SubjectId"];
-            /** @enum {string} */
-            kind: "person" | "team" | "service" | "agent" | "system";
+        /** @description The body of `teams.create`. */
+        TeamCreate: {
+            /** @description `^[a-z][a-z0-9-]{1,31}$`. */
             handle: string;
-            teams: components["schemas"]["Team"][];
-            grants: components["schemas"]["Grant"][];
-            /** @description The value of `X-Bembel-Csrf` for writes of a browser session. */
-            csrf?: string;
-            session?: components["schemas"]["Session"];
-            ui?: components["schemas"]["UiSettings"];
+            /** @description The group of the OIDC provider. Unique. */
+            oidc_group: string;
+            title: string;
         };
-        Permissions: {
-            space: string | null;
-            permissions: components["schemas"]["Permission"][];
+        /** @description The answer of `teams.list`. */
+        TeamList: {
+            items: components["schemas"]["Team"][];
         };
-        Service: {
-            id: components["schemas"]["SubjectId"];
-            name: string;
-            description: string;
-            space: components["schemas"]["SpaceName"];
-            sources: string[];
+        /** @description Child records that a template adds to a new record. */
+        TemplateChild: {
+            kind: string;
+            /**
+             * Format: uint32
+             * @default 1
+             */
+            count?: number;
+            /** @description The name of each child. `{n}` is the index, from 0. */
+            name?: string | null;
+            /** @description The `ref` field of the child that points to the new record. */
+            link: string;
+            values?: {
+                [key: string]: unknown;
+            };
         };
-        Agent: {
-            id: components["schemas"]["SubjectId"];
-            name: string;
-            description: string;
-            disabled: boolean;
-            created_at?: components["schemas"]["Timestamp"];
+        /** @description Child records that a template adds to a new record. */
+        TemplateChildOutput: {
+            kind: string;
+            /**
+             * Format: uint32
+             * @default 1
+             */
+            count: number;
+            /** @description The name of each child. `{n}` is the index, from 0. */
+            name?: string | null;
+            /** @description The `ref` field of the child that points to the new record. */
+            link: string;
+            values?: {
+                [key: string]: unknown;
+            };
         };
-        Token: {
-            id: components["schemas"]["TokenId"];
-            subject: components["schemas"]["SubjectId"];
-            /** @enum {string} */
-            kind: "personal" | "service" | "agent";
+        /** @description A row of the registry: id, kind, keys and home of a thing. */
+        Thing: {
+            id: string;
+            home_space: string;
+            /** @description The full name of the kind in the home. */
+            kind: string;
+            /** @description Landscape keys, for example `serial`. */
+            keys: {
+                [key: string]: string;
+            };
+            state: components["schemas"]["ThingState"];
+            /** @description The branch that proposed the thing. Set only in state `proposed`. */
+            branch?: string | null;
+            merged_into?: string | null;
+        };
+        /** @description The path of `things.get`. */
+        ThingPath: {
+            thing: string;
+        };
+        /**
+         * @description The state of a thing in the registry.
+         * @enum {string}
+         */
+        ThingState: "proposed" | "active" | "retired" | "discarded" | "merged";
+        /** @description The body of `tokens.create`. */
+        TokenCreate: {
+            /**
+             * @description The holder. Default: the actor. An agent token names the agent; a
+             *     service token names the service.
+             */
+            subject?: string | null;
+            kind: components["schemas"]["TokenKind"];
+            /** @description Default: `read`. */
+            scopes?: components["schemas"]["Scope"][] | null;
+            /** @description The token works only in these spaces. */
+            spaces?: string[] | null;
+            /** @description A record-bound service token: one host record. */
+            record?: string | null;
+            /**
+             * Format: date-time
+             * @description Default and upper limit: the longest life of the kind.
+             */
+            expires_at?: string | null;
+            /** @default  */
             name?: string;
-            scopes: components["schemas"]["Scope"][];
-            spaces?: components["schemas"]["SpaceName"][];
-            record?: components["schemas"]["ThingId"];
-            expires_at: components["schemas"]["Timestamp"];
-            last_used_at?: components["schemas"]["Timestamp"];
-            revoked_at?: components["schemas"]["Timestamp"];
         };
-        TokenSecret: components["schemas"]["Token"] & {
-            /** @description Shown one time. */
+        /** @description A token without its secret. */
+        TokenInfo: {
+            id: string;
+            subject: string;
+            kind: components["schemas"]["TokenKind"];
+            name: string;
+            scopes: components["schemas"]["Scope"][];
+            spaces: string[] | null;
+            record?: string | null;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            expires_at: string;
+            /** Format: date-time */
+            last_used_at?: string | null;
+            /** Format: date-time */
+            revoked_at?: string | null;
+        };
+        /**
+         * @description The kind of a token.
+         * @enum {string}
+         */
+        TokenKind: "personal" | "service" | "agent";
+        /** @description The answer of `tokens.list`. */
+        TokenList: {
+            items: components["schemas"]["TokenInfo"][];
+        };
+        /** @description The path of `tokens.revoke`. */
+        TokenPath: {
             token: string;
         };
-        Subject: {
-            id: components["schemas"]["SubjectId"];
-            kind: string;
-            handle: string;
-            disabled: boolean;
+        /** @description The query of `tokens.list`. */
+        TokensQuery: {
+            /**
+             * @description Default: the actor and its agents. Other subjects need
+             *     `landscape.admin`.
+             */
+            subject?: string | null;
         };
-        SpaceSettings: {
-            /** @enum {string} */
-            join_policy?: "owner" | "four-eyes";
-            direct_main?: {
-                service: string;
-                kinds: components["schemas"]["WordRef"][];
-            }[];
-            profile_gates?: {
-                profile: components["schemas"]["WordRef"];
-                kinds: components["schemas"]["WordRef"][];
-            }[];
-            languages?: string[];
+        /**
+         * @description What starts a build.
+         * @enum {string}
+         */
+        Trigger: "join" | "manual";
+        /** @description The links of the web UI. An empty text means no link. */
+        UiLinks: {
+            /** @default  */
+            help_url: string;
+            /** @default  */
+            accessibility_statement_url: string;
+            /** @default  */
+            feedback_url: string;
         };
-        Space: {
-            name: components["schemas"]["SpaceName"];
-            title: string;
-            /** @enum {string} */
-            kind: "native" | "foreign" | "system";
-            owner_team: string;
-            packs: string[];
-            settings: components["schemas"]["SpaceSettings"];
-            words_version: number;
-            last_seq: number;
+        /**
+         * @description The scope of a unique field.
+         * @enum {string}
+         */
+        UniqueScope: "space";
+        /**
+         * @description Who sees a branch.
+         * @enum {string}
+         */
+        Visibility: "space" | "private";
+        /**
+         * @description A word as a space holds it: the declaration with its release, revision
+         *     and state.
+         */
+        Word: {
+            name: string;
+            type: components["schemas"]["WordType"];
+            /**
+             * Format: uint32
+             * @description Goes up only with a breaking change.
+             */
+            release: number;
+            /**
+             * Format: uint32
+             * @description Goes up with each additive change in a release.
+             */
+            revision: number;
+            state: components["schemas"]["WordState"];
+            /** @description True when the word is in the front door of the space. */
+            published: boolean;
+            /**
+             * Format: int64
+             * @description The sequence number of the last change.
+             */
+            seq: number;
+            declaration: components["schemas"]["DeclarationOutput"];
         };
-        AuditRow: {
-            at: components["schemas"]["Timestamp"];
-            actor: components["schemas"]["SubjectId"];
-            acts_for?: components["schemas"]["SubjectId"];
-            operation: string;
-            outcome: string;
-            call_id: string;
-            space?: components["schemas"]["SpaceName"];
-            target?: string;
+        /** @description One changed word of `branches.diff`. */
+        WordDiff: {
+            name: string;
+            base: components["schemas"]["DeclarationOutput"] | null;
+            ours: components["schemas"]["DeclarationOutput"] | null;
+            theirs: components["schemas"]["DeclarationOutput"] | null;
+        };
+        /** @description The query of `words.get`. */
+        WordGetQuery: {
+            /**
+             * Format: uint32
+             * @description A joined release of main. Default: the release of the context.
+             */
+            release?: number | null;
+            /** @description Default `main`. */
+            context?: string | null;
+        };
+        /** @description One hit of `words.search`. */
+        WordHit: {
+            space: string;
+            name: string;
+            type: components["schemas"]["WordType"];
+            /** Format: uint32 */
+            release: number;
+            state: components["schemas"]["WordState"];
+            /** @description True when the word is in the front door of its space. */
+            published: boolean;
+            description: string;
+            /** @description The pin that another space uses for the word. */
+            pin: string;
+            /** @description What matched: `name`, `description`, `field`, `label` or `value`. */
+            matched: string[];
+        };
+        /** @description The path of `words.get` and `words.use`. */
+        WordPath: {
+            space: string;
+            /** @description The team part of the word name. */
+            team: string;
+            /** @description The name part of the word name. */
+            name: string;
+        };
+        /** @description The body of `words.search`. */
+        WordSearch: {
+            /** @description Text to find in names, descriptions, fields, labels and list values. */
+            q: string;
+            /** @description Only these spaces. Default: all spaces. */
+            spaces?: string[];
+            /** @description Only these word types. Default: all types. */
+            types?: components["schemas"]["WordType"][];
+            /**
+             * Format: uint32
+             * @description The most hits. Default 50, at most 200.
+             */
+            limit?: number | null;
+        };
+        /**
+         * @description The life-cycle state of a word.
+         * @enum {string}
+         */
+        WordState: "draft" | "active" | "deprecated" | "retired";
+        /**
+         * @description The type of a word.
+         * @enum {string}
+         */
+        WordType: "kind" | "aspect" | "list" | "rule" | "profile" | "template";
+        /** @description Use counts of a word. Computed. */
+        WordUse: {
+            /**
+             * Format: uint64
+             * @description Records with a value.
+             */
+            records: number;
+            /**
+             * Format: uint64
+             * @description Records that the word applies to.
+             */
+            applicable: number;
+            /**
+             * Format: double
+             * @description `records / applicable`, from 0 to 1.
+             */
+            fill_rate: number;
+            /** Format: date-time */
+            last_value_at?: string | null;
+            /** @description Rules that use the word. */
+            rules: string[];
+            /**
+             * Format: uint64
+             * @description Count of screens that use the word.
+             */
+            screens: number;
+            /** @description Fill rate per field of a kind or an aspect. */
+            fields?: {
+                [key: string]: number;
+            };
+        };
+        /** @description The query of `words.list`. */
+        WordsQuery: {
+            /** @description Default `main`. */
+            context?: string | null;
+            type?: components["schemas"]["WordType"] | null;
+            state?: components["schemas"]["WordState"] | null;
+            published?: boolean | null;
+            /** Format: uint32 */
+            page_size?: number | null;
+            page_token?: string | null;
         };
     };
-    responses: never;
+    responses: {
+        /** @description A problem document (RFC 9457) with a stable `code`. */
+        Problem: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
+    };
     parameters: never;
     requestBodies: never;
     headers: never;
@@ -2326,37 +4377,34 @@ export interface operations {
     "records.get": {
         parameters: {
             query?: {
-                context?: components["schemas"]["Context"];
-                as_of?: components["schemas"]["Timestamp"];
+                /** @description `main` (default), `branch:<id>` or `changeset:<id>`. */
+                context?: string | null;
+                /** @description RFC 3339. Works on main only. */
+                as_of?: string | null;
+                /** @description The `seq` of an earlier answer. It repeats that read exactly. */
+                as_of_seq?: number | null;
+                /** @description Field paths and CEL expressions. Each gives a member of `fields`. */
                 fields?: string[];
             };
             header?: never;
             path: {
-                space: components["schemas"]["SpaceName"];
+                space: string;
                 thing: string;
             };
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            /** @description The answer. */
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Record"];
+                    "application/json": components["schemas"]["RecordView"];
                 };
             };
-            /** @description A problem. */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
+            default: components["responses"]["Problem"];
         };
     };
     "records.query": {
@@ -2364,7 +4412,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                space: components["schemas"]["SpaceName"];
+                space: string;
             };
             cookie?: never;
         };
@@ -2374,7 +4422,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The answer. */
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -2383,260 +4431,66 @@ export interface operations {
                     "application/json": components["schemas"]["RecordPage"];
                 };
             };
-            /** @description A problem. */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
+            default: components["responses"]["Problem"];
         };
     };
     "records.history": {
         parameters: {
             query?: {
-                branch?: components["schemas"]["BranchSel"];
-                page_size?: number;
-                page_token?: string;
+                /**
+                 * @description `main`, or a branch id. Default: main and the branches that the
+                 *     actor can read.
+                 */
+                branch?: string | null;
+                page_size?: number | null;
+                page_token?: string | null;
             };
             header?: never;
             path: {
-                space: components["schemas"]["SpaceName"];
+                space: string;
                 thing: string;
             };
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            /** @description The answer. */
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        items: components["schemas"]["CloudEvent"][];
-                        /** @description Only `null` ends the list. */
-                        next_page_token: string | null;
-                        /** @description The total, when the call asks for `count`. */
-                        count?: number;
-                    };
+                    "application/json": components["schemas"]["Page"];
                 };
             };
-            /** @description A problem. */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
+            default: components["responses"]["Problem"];
         };
     };
     "records.backlinks": {
         parameters: {
             query?: {
-                page_size?: number;
-                page_token?: string;
+                page_size?: number | null;
+                page_token?: string | null;
             };
             header?: never;
             path: {
-                space: components["schemas"]["SpaceName"];
+                space: string;
                 thing: string;
             };
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            /** @description The answer. */
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        items: components["schemas"]["Backlink"][];
-                        /** @description Only `null` ends the list. */
-                        next_page_token: string | null;
-                        /** @description The total, when the call asks for `count`. */
-                        count?: number;
-                    };
+                    "application/json": components["schemas"]["Page2"];
                 };
             };
-            /** @description A problem. */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    "records.profile-gap": {
-        parameters: {
-            query?: {
-                context?: components["schemas"]["Context"];
-            };
-            header?: never;
-            path: {
-                space: components["schemas"]["SpaceName"];
-                thing: string;
-                profile: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The answer. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ProfileGap"];
-                };
-            };
-            /** @description A problem. */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    "findings.list": {
-        parameters: {
-            query?: {
-                branch?: components["schemas"]["BranchSel"];
-                level?: components["schemas"]["Level"];
-                thing?: components["schemas"]["ThingId"];
-                page_size?: number;
-                page_token?: string;
-            };
-            header?: never;
-            path: {
-                space: components["schemas"]["SpaceName"];
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The answer. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        items: components["schemas"]["Finding"][];
-                        /** @description Only `null` ends the list. */
-                        next_page_token: string | null;
-                        /** @description The total, when the call asks for `count`. */
-                        count?: number;
-                    };
-                };
-            };
-            /** @description A problem. */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    "tasks.list": {
-        parameters: {
-            query?: {
-                state?: "open" | "done" | "dismissed";
-                team?: string;
-                page_size?: number;
-                page_token?: string;
-            };
-            header?: never;
-            path: {
-                space: components["schemas"]["SpaceName"];
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The answer. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        items: components["schemas"]["Task"][];
-                        /** @description Only `null` ends the list. */
-                        next_page_token: string | null;
-                        /** @description The total, when the call asks for `count`. */
-                        count?: number;
-                    };
-                };
-            };
-            /** @description A problem. */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    "tasks.close": {
-        parameters: {
-            query?: never;
-            header: {
-                "Idempotency-Key": string;
-            };
-            path: {
-                space: components["schemas"]["SpaceName"];
-                task: components["schemas"]["TaskId"];
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": {
-                    /** @enum {string} */
-                    state: "done" | "dismissed";
-                    note?: string;
-                };
-            };
-        };
-        responses: {
-            /** @description The answer. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Task"];
-                };
-            };
-            /** @description A problem. */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
+            default: components["responses"]["Problem"];
         };
     };
     "things.get": {
@@ -2650,7 +4504,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The answer. */
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -2659,20 +4513,13 @@ export interface operations {
                     "application/json": components["schemas"]["Thing"];
                 };
             };
-            /** @description A problem. */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
+            default: components["responses"]["Problem"];
         };
     };
     "things.lookup": {
         parameters: {
             query: {
+                /** @description `<name>:<value>` of a landscape key, for example `serial:CZ2D1A0B7`. */
                 key: string;
             };
             header?: never;
@@ -2681,35 +4528,27 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The answer. */
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        items: components["schemas"]["Thing"][];
-                    };
+                    "application/json": components["schemas"]["Thing"][];
                 };
             };
-            /** @description A problem. */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
+            default: components["responses"]["Problem"];
         };
     };
     "search.run": {
         parameters: {
             query: {
+                /** @description The text to find, 1 to 256 characters. */
                 q: string;
-                spaces?: components["schemas"]["SpaceName"][];
-                page_size?: number;
-                page_token?: string;
+                /** @description Space names, separated by commas. Default: all readable spaces. */
+                spaces?: string | null;
+                page_size?: number | null;
+                page_token?: string | null;
             };
             header?: never;
             path?: never;
@@ -2717,41 +4556,151 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The answer. */
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        items: components["schemas"]["SearchHit"][];
-                        /** @description Only `null` ends the list. */
-                        next_page_token: string | null;
-                        /** @description The total, when the call asks for `count`. */
-                        count?: number;
-                    };
+                    "application/json": components["schemas"]["Page3"];
                 };
             };
-            /** @description A problem. */
-            default: {
+            default: components["responses"]["Problem"];
+        };
+    };
+    "records.profile-gap": {
+        parameters: {
+            query?: {
+                /** @description `main` (default), `branch:<id>` or `changeset:<id>`. */
+                context?: string | null;
+            };
+            header?: never;
+            path: {
+                space: string;
+                thing: string;
+                /** @description `team/name` of the profile. */
+                profile: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/problem+json": components["schemas"]["Problem"];
+                    "application/json": components["schemas"]["ProfileGap"];
                 };
             };
+            default: components["responses"]["Problem"];
+        };
+    };
+    "findings.list": {
+        parameters: {
+            query?: {
+                /**
+                 * @description `main`, or a branch id. Default `main`. A branch sees its own
+                 *     findings for the records that it checked, else those of main.
+                 */
+                branch?: string | null;
+                /** @description Only findings at this level. */
+                level?: components["schemas"]["Level"] | null;
+                /** @description Only findings of this thing. */
+                thing?: string | null;
+                page_size?: number | null;
+                page_token?: string | null;
+            };
+            header?: never;
+            path: {
+                space: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page4"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    "tasks.list": {
+        parameters: {
+            query?: {
+                /** @description Only tasks in this state. */
+                state?: components["schemas"]["TaskState"] | null;
+                /** @description Only tasks of the team with this handle. */
+                team?: string | null;
+                page_size?: number | null;
+                page_token?: string | null;
+            };
+            header?: never;
+            path: {
+                space: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page5"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    "tasks.close": {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                space: string;
+                task: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TaskClose"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Task"];
+                };
+            };
+            default: components["responses"]["Problem"];
         };
     };
     "commands.submit": {
         parameters: {
             query?: never;
-            header?: {
-                "Idempotency-Key"?: string;
+            header: {
+                "Idempotency-Key": string;
             };
             path: {
-                space: components["schemas"]["SpaceName"];
-                branch: components["schemas"]["BranchSel"];
+                space: string;
+                branch: string;
             };
             cookie?: never;
         };
@@ -2761,7 +4710,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The answer. */
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -2770,34 +4719,29 @@ export interface operations {
                     "application/json": components["schemas"]["CommandResult"];
                 };
             };
-            /** @description A problem. */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
+            default: components["responses"]["Problem"];
         };
     };
     "events.list": {
         parameters: {
             query?: {
+                /** @description The `seq` of the last event that the client has. Default 0. */
                 after?: number;
-                branch?: components["schemas"]["BranchSel"];
-                types?: string;
-                page_size?: number;
+                /** @description `main`, or a branch id. Default: all branches. */
+                branch?: string | null;
+                /** @description Event types, separated by commas. `record.*` names a group. */
+                types?: string | null;
+                page_size?: number | null;
             };
             header?: never;
             path: {
-                space: components["schemas"]["SpaceName"];
+                space: string;
             };
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            /** @description The answer. */
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -2806,78 +4750,61 @@ export interface operations {
                     "application/json": components["schemas"]["EventList"];
                 };
             };
-            /** @description A problem. */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
+            default: components["responses"]["Problem"];
         };
     };
     "words.list": {
         parameters: {
             query?: {
-                context?: components["schemas"]["Context"];
-                type?: "kind" | "aspect" | "list" | "rule" | "profile" | "template";
-                state?: "draft" | "active" | "deprecated" | "retired";
-                published?: boolean;
-                page_size?: number;
-                page_token?: string;
+                /** @description Default `main`. */
+                context?: string | null;
+                type?: components["schemas"]["WordType"] | null;
+                state?: components["schemas"]["WordState"] | null;
+                published?: boolean | null;
+                page_size?: number | null;
+                page_token?: string | null;
             };
             header?: never;
             path: {
-                space: components["schemas"]["SpaceName"];
+                space: string;
             };
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            /** @description The answer. */
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        items: components["schemas"]["Word"][];
-                        /** @description Only `null` ends the list. */
-                        next_page_token: string | null;
-                        /** @description The total, when the call asks for `count`. */
-                        count?: number;
-                    };
+                    "application/json": components["schemas"]["Page6"];
                 };
             };
-            /** @description A problem. */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
+            default: components["responses"]["Problem"];
         };
     };
     "words.get": {
         parameters: {
             query?: {
-                release?: number;
-                context?: components["schemas"]["Context"];
+                /** @description A joined release of main. Default: the release of the context. */
+                release?: number | null;
+                /** @description Default `main`. */
+                context?: string | null;
             };
             header?: never;
             path: {
-                space: components["schemas"]["SpaceName"];
+                space: string;
+                /** @description The team part of the word name. */
                 team: string;
+                /** @description The name part of the word name. */
                 name: string;
             };
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            /** @description The answer. */
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -2886,15 +4813,7 @@ export interface operations {
                     "application/json": components["schemas"]["Word"];
                 };
             };
-            /** @description A problem. */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
+            default: components["responses"]["Problem"];
         };
     };
     "words.use": {
@@ -2902,15 +4821,17 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                space: components["schemas"]["SpaceName"];
+                space: string;
+                /** @description The team part of the word name. */
                 team: string;
+                /** @description The name part of the word name. */
                 name: string;
             };
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            /** @description The answer. */
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -2919,15 +4840,42 @@ export interface operations {
                     "application/json": components["schemas"]["WordUse"];
                 };
             };
-            /** @description A problem. */
-            default: {
+            default: components["responses"]["Problem"];
+        };
+    };
+    "words.schema": {
+        parameters: {
+            query?: {
+                /** @description Default `main`. */
+                context?: string | null;
+            };
+            header?: {
+                "If-None-Match"?: string;
+            };
+            path: {
+                space: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/problem+json": components["schemas"]["Problem"];
+                    "application/json": unknown;
                 };
             };
+            /** @description Not Modified */
+            304: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Problem"];
         };
     };
     "words.search": {
@@ -2939,70 +4887,20 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": {
-                    q: string;
-                    spaces?: components["schemas"]["SpaceName"][];
-                    types?: string[];
-                };
+                "application/json": components["schemas"]["WordSearch"];
             };
         };
         responses: {
-            /** @description The answer. */
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        items: components["schemas"]["WordHit"][];
-                    };
+                    "application/json": components["schemas"]["Page7"];
                 };
             };
-            /** @description A problem. */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    "words.schema": {
-        parameters: {
-            query?: {
-                context?: components["schemas"]["Context"];
-            };
-            header?: never;
-            path: {
-                space: components["schemas"]["SpaceName"];
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The answer. */
-            200: {
-                headers: {
-                    ETag?: string;
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description A problem. */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
+            default: components["responses"]["Problem"];
         };
     };
     "declarations.check": {
@@ -3014,73 +4912,49 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": {
-                    space?: components["schemas"]["SpaceName"];
-                    declaration: unknown;
-                };
+                "application/json": components["schemas"]["DeclarationCheck"];
             };
         };
         responses: {
-            /** @description The answer. */
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["CheckResult"];
+                    "application/json": components["schemas"]["DeclarationReport"];
                 };
             };
-            /** @description A problem. */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
+            default: components["responses"]["Problem"];
         };
     };
     "branches.list": {
         parameters: {
             query?: {
-                state?: "open" | "review" | "approved" | "joined" | "closed";
-                author?: "me";
-                page_size?: number;
-                page_token?: string;
+                state?: components["schemas"]["BranchState"] | null;
+                /** @description `me`: only the branches of the actor. */
+                author?: components["schemas"]["AuthorFilter"] | null;
+                page_size?: number | null;
+                page_token?: string | null;
             };
             header?: never;
             path: {
-                space: components["schemas"]["SpaceName"];
+                space: string;
             };
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            /** @description The answer. */
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        items: components["schemas"]["Branch"][];
-                        /** @description Only `null` ends the list. */
-                        next_page_token: string | null;
-                        /** @description The total, when the call asks for `count`. */
-                        count?: number;
-                    };
+                    "application/json": components["schemas"]["Page8"];
                 };
             };
-            /** @description A problem. */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
+            default: components["responses"]["Problem"];
         };
     };
     "branches.create": {
@@ -3090,23 +4964,18 @@ export interface operations {
                 "Idempotency-Key": string;
             };
             path: {
-                space: components["schemas"]["SpaceName"];
+                space: string;
             };
             cookie?: never;
         };
         requestBody: {
             content: {
-                "application/json": {
-                    name: string;
-                    /** @enum {string} */
-                    visibility?: "space" | "private";
-                    change_set?: components["schemas"]["ChangeSetId"];
-                };
+                "application/json": components["schemas"]["BranchCreate"];
             };
         };
         responses: {
-            /** @description The answer. */
-            200: {
+            /** @description Created */
+            201: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -3114,15 +4983,7 @@ export interface operations {
                     "application/json": components["schemas"]["Branch"];
                 };
             };
-            /** @description A problem. */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
+            default: components["responses"]["Problem"];
         };
     };
     "branches.get": {
@@ -3130,14 +4991,14 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                space: components["schemas"]["SpaceName"];
-                branch: components["schemas"]["BranchSel"];
+                space: string;
+                branch: string;
             };
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            /** @description The answer. */
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -3146,90 +5007,61 @@ export interface operations {
                     "application/json": components["schemas"]["Branch"];
                 };
             };
-            /** @description A problem. */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
+            default: components["responses"]["Problem"];
         };
     };
     "branches.diff": {
         parameters: {
             query?: {
-                page_size?: number;
-                page_token?: string;
+                page_size?: number | null;
+                page_token?: string | null;
             };
             header?: never;
             path: {
-                space: components["schemas"]["SpaceName"];
-                branch: components["schemas"]["BranchSel"];
+                space: string;
+                branch: string;
             };
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            /** @description The answer. */
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        items: components["schemas"]["DiffItem"][];
-                        /** @description Only `null` ends the list. */
-                        next_page_token: string | null;
-                        /** @description The total, when the call asks for `count`. */
-                        count?: number;
-                    };
+                    "application/json": components["schemas"]["Page9"];
                 };
             };
-            /** @description A problem. */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
+            default: components["responses"]["Problem"];
         };
     };
     "branches.evidence-list": {
         parameters: {
-            query?: never;
+            query?: {
+                page_size?: number | null;
+                page_token?: string | null;
+            };
             header?: never;
             path: {
-                space: components["schemas"]["SpaceName"];
-                branch: components["schemas"]["BranchSel"];
+                space: string;
+                branch: string;
             };
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            /** @description The answer. */
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        items: components["schemas"]["Evidence"][];
-                    };
+                    "application/json": components["schemas"]["Page10"];
                 };
             };
-            /** @description A problem. */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
+            default: components["responses"]["Problem"];
         };
     };
     "branches.evidence-add": {
@@ -3239,24 +5071,19 @@ export interface operations {
                 "Idempotency-Key": string;
             };
             path: {
-                space: components["schemas"]["SpaceName"];
-                branch: components["schemas"]["BranchSel"];
+                space: string;
+                branch: string;
             };
             cookie?: never;
         };
         requestBody: {
             content: {
-                "application/json": {
-                    title: string;
-                    /** @enum {string} */
-                    media: "text/plain" | "application/json" | "text/uri-list";
-                    body: string;
-                };
+                "application/json": components["schemas"]["EvidenceAdd"];
             };
         };
         responses: {
-            /** @description The answer. */
-            200: {
+            /** @description Created */
+            201: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -3264,15 +5091,7 @@ export interface operations {
                     "application/json": components["schemas"]["Evidence"];
                 };
             };
-            /** @description A problem. */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
+            default: components["responses"]["Problem"];
         };
     };
     "branches.forecast": {
@@ -3280,14 +5099,14 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                space: components["schemas"]["SpaceName"];
-                branch: components["schemas"]["BranchSel"];
+                space: string;
+                branch: string;
             };
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            /** @description The answer. */
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -3296,15 +5115,7 @@ export interface operations {
                     "application/json": components["schemas"]["Forecast"];
                 };
             };
-            /** @description A problem. */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
+            default: components["responses"]["Problem"];
         };
     };
     "branches.request-review": {
@@ -3314,20 +5125,18 @@ export interface operations {
                 "Idempotency-Key": string;
             };
             path: {
-                space: components["schemas"]["SpaceName"];
-                branch: components["schemas"]["BranchSel"];
+                space: string;
+                branch: string;
             };
             cookie?: never;
         };
         requestBody: {
             content: {
-                "application/json": {
-                    note?: string;
-                };
+                "application/json": components["schemas"]["ReviewRequest"];
             };
         };
         responses: {
-            /** @description The answer. */
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -3336,15 +5145,7 @@ export interface operations {
                     "application/json": components["schemas"]["Branch"];
                 };
             };
-            /** @description A problem. */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
+            default: components["responses"]["Problem"];
         };
     };
     "branches.close": {
@@ -3354,20 +5155,18 @@ export interface operations {
                 "Idempotency-Key": string;
             };
             path: {
-                space: components["schemas"]["SpaceName"];
-                branch: components["schemas"]["BranchSel"];
+                space: string;
+                branch: string;
             };
             cookie?: never;
         };
         requestBody: {
             content: {
-                "application/json": {
-                    reason?: string;
-                };
+                "application/json": components["schemas"]["Reason"];
             };
         };
         responses: {
-            /** @description The answer. */
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -3376,15 +5175,7 @@ export interface operations {
                     "application/json": components["schemas"]["Branch"];
                 };
             };
-            /** @description A problem. */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
+            default: components["responses"]["Problem"];
         };
     };
     "branches.approve": {
@@ -3394,22 +5185,18 @@ export interface operations {
                 "Idempotency-Key": string;
             };
             path: {
-                space: components["schemas"]["SpaceName"];
-                branch: components["schemas"]["BranchSel"];
+                space: string;
+                branch: string;
             };
             cookie?: never;
         };
         requestBody: {
             content: {
-                "application/json": {
-                    forecast_hash: string;
-                    accept?: components["schemas"]["FindingKey"][];
-                    note?: string;
-                };
+                "application/json": components["schemas"]["ApproveRequest"];
             };
         };
         responses: {
-            /** @description The answer. */
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -3418,15 +5205,7 @@ export interface operations {
                     "application/json": components["schemas"]["Approval"];
                 };
             };
-            /** @description A problem. */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
+            default: components["responses"]["Problem"];
         };
     };
     "branches.reject": {
@@ -3436,20 +5215,18 @@ export interface operations {
                 "Idempotency-Key": string;
             };
             path: {
-                space: components["schemas"]["SpaceName"];
-                branch: components["schemas"]["BranchSel"];
+                space: string;
+                branch: string;
             };
             cookie?: never;
         };
         requestBody: {
             content: {
-                "application/json": {
-                    reason: string;
-                };
+                "application/json": components["schemas"]["Reason"];
             };
         };
         responses: {
-            /** @description The answer. */
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -3458,15 +5235,7 @@ export interface operations {
                     "application/json": components["schemas"]["Branch"];
                 };
             };
-            /** @description A problem. */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
+            default: components["responses"]["Problem"];
         };
     };
     "branches.join": {
@@ -3476,20 +5245,18 @@ export interface operations {
                 "Idempotency-Key": string;
             };
             path: {
-                space: components["schemas"]["SpaceName"];
-                branch: components["schemas"]["BranchSel"];
+                space: string;
+                branch: string;
             };
             cookie?: never;
         };
         requestBody: {
             content: {
-                "application/json": {
-                    forecast_hash: string;
-                };
+                "application/json": components["schemas"]["JoinRequest"];
             };
         };
         responses: {
-            /** @description The answer. */
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -3498,23 +5265,15 @@ export interface operations {
                     "application/json": components["schemas"]["JoinResult"];
                 };
             };
-            /** @description A problem. */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
+            default: components["responses"]["Problem"];
         };
     };
     "change-sets.list": {
         parameters: {
             query?: {
-                state?: "open" | "joining" | "joined" | "stopped";
-                page_size?: number;
-                page_token?: string;
+                state?: components["schemas"]["ChangeSetState"] | null;
+                page_size?: number | null;
+                page_token?: string | null;
             };
             header?: never;
             path?: never;
@@ -3522,30 +5281,16 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The answer. */
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        items: components["schemas"]["ChangeSet"][];
-                        /** @description Only `null` ends the list. */
-                        next_page_token: string | null;
-                        /** @description The total, when the call asks for `count`. */
-                        count?: number;
-                    };
+                    "application/json": components["schemas"]["Page11"];
                 };
             };
-            /** @description A problem. */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
+            default: components["responses"]["Problem"];
         };
     };
     "change-sets.create": {
@@ -3559,17 +5304,12 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": {
-                    title: string;
-                    external_ref?: string;
-                    spaces?: components["schemas"]["SpaceName"][];
-                    branches?: components["schemas"]["BranchId"][];
-                };
+                "application/json": components["schemas"]["ChangeSetCreate"];
             };
         };
         responses: {
-            /** @description The answer. */
-            200: {
+            /** @description Created */
+            201: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -3577,15 +5317,7 @@ export interface operations {
                     "application/json": components["schemas"]["ChangeSet"];
                 };
             };
-            /** @description A problem. */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
+            default: components["responses"]["Problem"];
         };
     };
     "change-sets.get": {
@@ -3593,13 +5325,13 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                cs: components["schemas"]["ChangeSetId"];
+                cs: string;
             };
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            /** @description The answer. */
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -3608,15 +5340,7 @@ export interface operations {
                     "application/json": components["schemas"]["ChangeSet"];
                 };
             };
-            /** @description A problem. */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
+            default: components["responses"]["Problem"];
         };
     };
     "change-sets.add-space": {
@@ -3626,20 +5350,18 @@ export interface operations {
                 "Idempotency-Key": string;
             };
             path: {
-                cs: components["schemas"]["ChangeSetId"];
+                cs: string;
             };
             cookie?: never;
         };
         requestBody: {
             content: {
-                "application/json": {
-                    space: components["schemas"]["SpaceName"];
-                };
+                "application/json": components["schemas"]["ChangeSetAddSpace"];
             };
         };
         responses: {
-            /** @description The answer. */
-            200: {
+            /** @description Created */
+            201: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -3647,15 +5369,7 @@ export interface operations {
                     "application/json": components["schemas"]["Branch"];
                 };
             };
-            /** @description A problem. */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
+            default: components["responses"]["Problem"];
         };
     };
     "change-sets.stop": {
@@ -3665,19 +5379,17 @@ export interface operations {
                 "Idempotency-Key": string;
             };
             path: {
-                cs: components["schemas"]["ChangeSetId"];
+                cs: string;
             };
             cookie?: never;
         };
         requestBody: {
             content: {
-                "application/json": {
-                    reason?: string;
-                };
+                "application/json": components["schemas"]["Reason"];
             };
         };
         responses: {
-            /** @description The answer. */
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -3686,57 +5398,35 @@ export interface operations {
                     "application/json": components["schemas"]["ChangeSet"];
                 };
             };
-            /** @description A problem. */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
+            default: components["responses"]["Problem"];
         };
     };
     "holds.list": {
         parameters: {
             query?: {
-                change_set?: components["schemas"]["ChangeSetId"];
-                state?: "active" | "converted" | "released" | "expired";
-                page_size?: number;
-                page_token?: string;
+                change_set?: string | null;
+                state?: components["schemas"]["HoldState"] | null;
+                page_size?: number | null;
+                page_token?: string | null;
             };
             header?: never;
             path: {
-                space: components["schemas"]["SpaceName"];
+                space: string;
             };
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            /** @description The answer. */
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        items: components["schemas"]["Hold"][];
-                        /** @description Only `null` ends the list. */
-                        next_page_token: string | null;
-                        /** @description The total, when the call asks for `count`. */
-                        count?: number;
-                    };
+                    "application/json": components["schemas"]["Page12"];
                 };
             };
-            /** @description A problem. */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
+            default: components["responses"]["Problem"];
         };
     };
     "holds.create": {
@@ -3746,24 +5436,18 @@ export interface operations {
                 "Idempotency-Key": string;
             };
             path: {
-                space: components["schemas"]["SpaceName"];
+                space: string;
             };
             cookie?: never;
         };
         requestBody: {
             content: {
-                "application/json": {
-                    pool: string;
-                    size?: number | string;
-                    span?: unknown;
-                    change_set: components["schemas"]["ChangeSetId"];
-                    expires_at?: components["schemas"]["Timestamp"];
-                };
+                "application/json": components["schemas"]["HoldCreate"];
             };
         };
         responses: {
-            /** @description The answer. */
-            200: {
+            /** @description Created */
+            201: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -3771,15 +5455,7 @@ export interface operations {
                     "application/json": components["schemas"]["Hold"];
                 };
             };
-            /** @description A problem. */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
+            default: components["responses"]["Problem"];
         };
     };
     "holds.extend": {
@@ -3789,20 +5465,18 @@ export interface operations {
                 "Idempotency-Key": string;
             };
             path: {
-                space: components["schemas"]["SpaceName"];
-                hold: components["schemas"]["HoldId"];
+                space: string;
+                hold: string;
             };
             cookie?: never;
         };
         requestBody: {
             content: {
-                "application/json": {
-                    expires_at: components["schemas"]["Timestamp"];
-                };
+                "application/json": components["schemas"]["HoldExtend"];
             };
         };
         responses: {
-            /** @description The answer. */
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -3811,15 +5485,7 @@ export interface operations {
                     "application/json": components["schemas"]["Hold"];
                 };
             };
-            /** @description A problem. */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
+            default: components["responses"]["Problem"];
         };
     };
     "holds.release": {
@@ -3829,14 +5495,14 @@ export interface operations {
                 "Idempotency-Key": string;
             };
             path: {
-                space: components["schemas"]["SpaceName"];
-                hold: components["schemas"]["HoldId"];
+                space: string;
+                hold: string;
             };
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            /** @description The answer. */
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -3845,15 +5511,7 @@ export interface operations {
                     "application/json": components["schemas"]["Hold"];
                 };
             };
-            /** @description A problem. */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
+            default: components["responses"]["Problem"];
         };
     };
     "screens.list": {
@@ -3865,26 +5523,16 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The answer. */
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        items: components["schemas"]["Screen"][];
-                    };
+                    "application/json": components["schemas"]["Screen"][];
                 };
             };
-            /** @description A problem. */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
+            default: components["responses"]["Problem"];
         };
     };
     "screens.get": {
@@ -3898,25 +5546,16 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The answer. */
+            /** @description OK */
             200: {
                 headers: {
-                    ETag?: string;
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["Screen"];
                 };
             };
-            /** @description A problem. */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
+            default: components["responses"]["Problem"];
         };
     };
     "screens.put": {
@@ -3937,7 +5576,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The answer. */
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -3946,15 +5585,7 @@ export interface operations {
                     "application/json": components["schemas"]["Screen"];
                 };
             };
-            /** @description A problem. */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
+            default: components["responses"]["Problem"];
         };
     };
     "screens.delete": {
@@ -3968,22 +5599,14 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Done. */
+            /** @description No Content */
             204: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
-            /** @description A problem. */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
+            default: components["responses"]["Problem"];
         };
     };
     "screens.share": {
@@ -3999,13 +5622,11 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": {
-                    team: string;
-                };
+                "application/json": components["schemas"]["ShareScreen"];
             };
         };
         responses: {
-            /** @description The answer. */
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -4014,21 +5635,13 @@ export interface operations {
                     "application/json": components["schemas"]["Screen"];
                 };
             };
-            /** @description A problem. */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
+            default: components["responses"]["Problem"];
         };
     };
     "queries.list": {
         parameters: {
             query?: {
-                space?: components["schemas"]["SpaceName"];
+                space?: string | null;
             };
             header?: never;
             path?: never;
@@ -4036,32 +5649,25 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The answer. */
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        items: components["schemas"]["SavedQuery"][];
-                    };
+                    "application/json": components["schemas"]["SavedQuery"][];
                 };
             };
-            /** @description A problem. */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
+            default: components["responses"]["Problem"];
         };
     };
     "queries.get": {
         parameters: {
             query?: {
-                revision?: number;
+                /** @description Default: the latest revision. */
+                revision?: number | null;
+                /** @description Default: the own query, else the team query of a readable space. */
+                space?: string | null;
             };
             header?: never;
             path: {
@@ -4071,25 +5677,16 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The answer. */
+            /** @description OK */
             200: {
                 headers: {
-                    ETag?: string;
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["SavedQuery"];
                 };
             };
-            /** @description A problem. */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
+            default: components["responses"]["Problem"];
         };
     };
     "queries.put": {
@@ -4110,7 +5707,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The answer. */
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -4119,20 +5716,14 @@ export interface operations {
                     "application/json": components["schemas"]["SavedQuery"];
                 };
             };
-            /** @description A problem. */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
+            default: components["responses"]["Problem"];
         };
     };
     "queries.delete": {
         parameters: {
-            query?: never;
+            query?: {
+                space?: string | null;
+            };
             header?: never;
             path: {
                 name: string;
@@ -4141,22 +5732,14 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Done. */
+            /** @description No Content */
             204: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
-            /** @description A problem. */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
+            default: components["responses"]["Problem"];
         };
     };
     "queries.run": {
@@ -4170,20 +5753,11 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": {
-                    revision?: number;
-                    context?: components["schemas"]["Context"];
-                    as_of?: components["schemas"]["Timestamp"];
-                    params?: {
-                        [key: string]: unknown;
-                    };
-                    page_size?: number;
-                    page_token?: string;
-                };
+                "application/json": components["schemas"]["QueryRun"];
             };
         };
         responses: {
-            /** @description The answer. */
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -4192,23 +5766,15 @@ export interface operations {
                     "application/json": components["schemas"]["RecordPage"];
                 };
             };
-            /** @description A problem. */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
+            default: components["responses"]["Problem"];
         };
     };
     "requests.list": {
         parameters: {
             query?: {
-                state?: string;
-                page_size?: number;
-                page_token?: string;
+                state?: components["schemas"]["RequestState"] | null;
+                page_size?: number | null;
+                page_token?: string | null;
             };
             header?: never;
             path?: never;
@@ -4216,30 +5782,16 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The answer. */
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        items: components["schemas"]["Request"][];
-                        /** @description Only `null` ends the list. */
-                        next_page_token: string | null;
-                        /** @description The total, when the call asks for `count`. */
-                        count?: number;
-                    };
+                    "application/json": components["schemas"]["Page13"];
                 };
             };
-            /** @description A problem. */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
+            default: components["responses"]["Problem"];
         };
     };
     "requests.create": {
@@ -4253,16 +5805,12 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": {
-                    title: string;
-                    wish: string;
-                    case: string;
-                };
+                "application/json": components["schemas"]["NewRequest"];
             };
         };
         responses: {
-            /** @description The answer. */
-            200: {
+            /** @description Created */
+            201: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -4270,15 +5818,7 @@ export interface operations {
                     "application/json": components["schemas"]["Request"];
                 };
             };
-            /** @description A problem. */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
+            default: components["responses"]["Problem"];
         };
     };
     "requests.vote": {
@@ -4288,19 +5828,17 @@ export interface operations {
                 "Idempotency-Key": string;
             };
             path: {
-                req: components["schemas"]["RequestId"];
+                req: string;
             };
             cookie?: never;
         };
         requestBody: {
             content: {
-                "application/json": {
-                    note?: string;
-                };
+                "application/json": components["schemas"]["RequestVote"];
             };
         };
         responses: {
-            /** @description The answer. */
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -4309,15 +5847,7 @@ export interface operations {
                     "application/json": components["schemas"]["Request"];
                 };
             };
-            /** @description A problem. */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
+            default: components["responses"]["Problem"];
         };
     };
     "requests.update": {
@@ -4327,20 +5857,17 @@ export interface operations {
                 "Idempotency-Key"?: string;
             };
             path: {
-                req: components["schemas"]["RequestId"];
+                req: string;
             };
             cookie?: never;
         };
         requestBody: {
             content: {
-                "application/json": {
-                    state?: string;
-                    note?: string;
-                };
+                "application/json": components["schemas"]["RequestUpdate"];
             };
         };
         responses: {
-            /** @description The answer. */
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -4349,15 +5876,7 @@ export interface operations {
                     "application/json": components["schemas"]["Request"];
                 };
             };
-            /** @description A problem. */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
+            default: components["responses"]["Problem"];
         };
     };
     "observations.post": {
@@ -4365,7 +5884,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                space: components["schemas"]["SpaceName"];
+                space: string;
             };
             cookie?: never;
         };
@@ -4375,7 +5894,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The answer. */
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -4384,34 +5903,27 @@ export interface operations {
                     "application/json": components["schemas"]["ObservationResult"];
                 };
             };
-            /** @description A problem. */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
+            default: components["responses"]["Problem"];
         };
     };
     "observations.list": {
         parameters: {
             query?: {
-                field?: components["schemas"]["FieldPath"];
-                source?: string;
-                as_of?: components["schemas"]["Timestamp"];
+                field?: string | null;
+                source?: string | null;
+                /** @description RFC 3339. The values as they were at this time. */
+                as_of?: string | null;
             };
             header?: never;
             path: {
-                space: components["schemas"]["SpaceName"];
+                space: string;
                 thing: string;
             };
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            /** @description The answer. */
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -4420,167 +5932,120 @@ export interface operations {
                     "application/json": components["schemas"]["ObservationList"];
                 };
             };
-            /** @description A problem. */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
+            default: components["responses"]["Problem"];
         };
     };
     "drift.list": {
         parameters: {
             query?: {
-                kind?: components["schemas"]["WordRef"];
-                field?: components["schemas"]["FieldPath"];
-                page_size?: number;
-                page_token?: string;
+                kind?: string | null;
+                field?: string | null;
+                page_size?: number | null;
+                page_token?: string | null;
             };
             header?: never;
             path: {
-                space: components["schemas"]["SpaceName"];
+                space: string;
             };
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            /** @description The answer. */
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        items: components["schemas"]["DriftItem"][];
-                        /** @description Only `null` ends the list. */
-                        next_page_token: string | null;
-                        /** @description The total, when the call asks for `count`. */
-                        count?: number;
-                    };
+                    "application/json": components["schemas"]["Page14"];
                 };
             };
-            /** @description A problem. */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
+            default: components["responses"]["Problem"];
         };
     };
     "inventory.ansible": {
         parameters: {
             query: {
+                /** @description A pinned team query: `name@revision`. */
                 query: string;
-                context?: components["schemas"]["Context"];
-                as_of?: components["schemas"]["Timestamp"];
+                context?: string | null;
+                as_of?: string | null;
             };
             header?: never;
             path: {
-                space: components["schemas"]["SpaceName"];
+                space: string;
             };
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            /** @description The answer. */
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": unknown;
                 };
             };
-            /** @description A problem. */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
+            default: components["responses"]["Problem"];
         };
     };
     "inventory.ansible-host": {
         parameters: {
             query: {
+                /** @description A pinned team query: `name@revision`. */
                 query: string;
-                context?: components["schemas"]["Context"];
+                context?: string | null;
+                as_of?: string | null;
             };
             header?: never;
             path: {
-                space: components["schemas"]["SpaceName"];
+                space: string;
                 name: string;
             };
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            /** @description The answer. */
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": unknown;
                 };
             };
-            /** @description A problem. */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
+            default: components["responses"]["Problem"];
         };
     };
     "inventory.chef-node": {
         parameters: {
             query?: {
-                context?: components["schemas"]["Context"];
+                context?: string | null;
+                /** @description True: the answer holds `secret_refs`. */
+                secret_refs?: boolean;
             };
             header?: never;
             path: {
-                space: components["schemas"]["SpaceName"];
+                space: string;
                 name: string;
             };
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            /** @description The answer. */
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["ChefNode"];
                 };
             };
-            /** @description A problem. */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
+            default: components["responses"]["Problem"];
         };
     };
     "chef.data-collector": {
@@ -4592,28 +6057,18 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": {
-                    [key: string]: unknown;
-                };
+                "application/json": unknown;
             };
         };
         responses: {
-            /** @description Done. */
+            /** @description No Content */
             204: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
-            /** @description A problem. */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
+            default: components["responses"]["Problem"];
         };
     };
     "exports.list": {
@@ -4621,32 +6076,22 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                space: components["schemas"]["SpaceName"];
+                space: string;
             };
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            /** @description The answer. */
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        items: components["schemas"]["ExportTarget"][];
-                    };
+                    "application/json": components["schemas"]["Page15"];
                 };
             };
-            /** @description A problem. */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
+            default: components["responses"]["Problem"];
         };
     };
     "exports.put": {
@@ -4657,37 +6102,27 @@ export interface operations {
                 "If-Match"?: string;
             };
             path: {
-                space: components["schemas"]["SpaceName"];
+                space: string;
                 target: string;
             };
             cookie?: never;
         };
         requestBody: {
             content: {
-                "application/json": {
-                    [key: string]: unknown;
-                };
+                "application/json": components["schemas"]["TargetDeclaration"];
             };
         };
         responses: {
-            /** @description The answer. */
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ExportTarget"];
+                    "application/json": components["schemas"]["Target"];
                 };
             };
-            /** @description A problem. */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
+            default: components["responses"]["Problem"];
         };
     };
     "exports.delete": {
@@ -4695,29 +6130,21 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                space: components["schemas"]["SpaceName"];
+                space: string;
                 target: string;
             };
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            /** @description Done. */
+            /** @description No Content */
             204: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
-            /** @description A problem. */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
+            default: components["responses"]["Problem"];
         };
     };
     "exports.build": {
@@ -4727,113 +6154,91 @@ export interface operations {
                 "Idempotency-Key": string;
             };
             path: {
-                space: components["schemas"]["SpaceName"];
+                space: string;
                 target: string;
             };
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            /** @description The answer. */
+            /** @description Accepted: the work goes on; read it with `operations.get`. */
             202: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["OperationState"];
+                    "application/json": components["schemas"]["OperationAnswer"];
                 };
             };
-            /** @description A problem. */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
+            default: components["responses"]["Problem"];
         };
     };
     "exports.builds": {
         parameters: {
             query?: {
-                page_size?: number;
-                page_token?: string;
+                page_size?: number | null;
+                page_token?: string | null;
             };
             header?: never;
             path: {
-                space: components["schemas"]["SpaceName"];
+                space: string;
                 target: string;
             };
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            /** @description The answer. */
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        items: components["schemas"]["ExportBuild"][];
-                        /** @description Only `null` ends the list. */
-                        next_page_token: string | null;
-                        /** @description The total, when the call asks for `count`. */
-                        count?: number;
-                    };
+                    "application/json": components["schemas"]["Page16"];
                 };
             };
-            /** @description A problem. */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
+            default: components["responses"]["Problem"];
         };
     };
     "exports.bundle": {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description The generation of the installed bundle. */
+                generation?: number | null;
+                /**
+                 * @description BIND: the served serials, `<view>/<zone>:<serial>` separated by
+                 *     commas.
+                 */
+                serials?: string | null;
+            };
             header?: {
                 "If-None-Match"?: string;
             };
             path: {
-                space: components["schemas"]["SpaceName"];
+                space: string;
                 target: string;
             };
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            /** @description The answer. */
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/x-tar": string;
+                    "application/x-tar": unknown;
                 };
             };
-            /** @description Not modified. */
+            /** @description Not Modified */
             304: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
-            /** @description A problem. */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
+            default: components["responses"]["Problem"];
         };
     };
     "exports.report": {
@@ -4843,37 +6248,25 @@ export interface operations {
                 "Idempotency-Key": string;
             };
             path: {
-                space: components["schemas"]["SpaceName"];
+                space: string;
                 target: string;
             };
             cookie?: never;
         };
         requestBody: {
             content: {
-                "application/json": {
-                    build: string;
-                    result: string;
-                    detail?: string;
-                };
+                "application/json": components["schemas"]["ReportBody"];
             };
         };
         responses: {
-            /** @description Done. */
+            /** @description No Content */
             204: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
-            /** @description A problem. */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
+            default: components["responses"]["Problem"];
         };
     };
     "exports.pin": {
@@ -4883,38 +6276,27 @@ export interface operations {
                 "Idempotency-Key": string;
             };
             path: {
-                space: components["schemas"]["SpaceName"];
+                space: string;
                 target: string;
             };
             cookie?: never;
         };
         requestBody: {
             content: {
-                "application/json": {
-                    build: string;
-                    reason: string;
-                };
+                "application/json": components["schemas"]["PinBody"];
             };
         };
         responses: {
-            /** @description The answer. */
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ExportTarget"];
+                    "application/json": components["schemas"]["Target"];
                 };
             };
-            /** @description A problem. */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
+            default: components["responses"]["Problem"];
         };
     };
     "exports.unpin": {
@@ -4922,31 +6304,23 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                space: components["schemas"]["SpaceName"];
+                space: string;
                 target: string;
             };
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            /** @description The answer. */
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ExportTarget"];
+                    "application/json": components["schemas"]["Target"];
                 };
             };
-            /** @description A problem. */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
+            default: components["responses"]["Problem"];
         };
     };
     "imports.create": {
@@ -4956,37 +6330,28 @@ export interface operations {
                 "Idempotency-Key": string;
             };
             path: {
-                space: components["schemas"]["SpaceName"];
+                space: string;
             };
             cookie?: never;
         };
         requestBody: {
             content: {
                 "multipart/form-data": {
-                    /** Format: binary */
                     file: string;
                 };
             };
         };
         responses: {
-            /** @description The answer. */
+            /** @description Accepted: the work goes on; read it with `operations.get`. */
             202: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["OperationState"];
+                    "application/json": components["schemas"]["OperationAnswer"];
                 };
             };
-            /** @description A problem. */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
+            default: components["responses"]["Problem"];
         };
     };
     "operations.get": {
@@ -4994,30 +6359,45 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                op: components["schemas"]["OperationId"];
+                op: string;
             };
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            /** @description The answer. */
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["OperationState"];
+                    "application/json": components["schemas"]["OperationStatus"];
                 };
             };
-            /** @description A problem. */
-            default: {
+            default: components["responses"]["Problem"];
+        };
+    };
+    "openapi.get": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/problem+json": components["schemas"]["Problem"];
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
                 };
             };
+            default: components["responses"]["Problem"];
         };
     };
     "me.get": {
@@ -5029,7 +6409,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The answer. */
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -5038,21 +6418,14 @@ export interface operations {
                     "application/json": components["schemas"]["Me"];
                 };
             };
-            /** @description A problem. */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
+            default: components["responses"]["Problem"];
         };
     };
     "me.permissions": {
         parameters: {
             query?: {
-                space?: components["schemas"]["SpaceName"];
+                /** @description The space. Without it, the answer holds the landscape permissions. */
+                space?: string | null;
             };
             header?: never;
             path?: never;
@@ -5060,7 +6433,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The answer. */
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -5069,15 +6442,7 @@ export interface operations {
                     "application/json": components["schemas"]["Permissions"];
                 };
             };
-            /** @description A problem. */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
+            default: components["responses"]["Problem"];
         };
     };
     "teams.list": {
@@ -5089,26 +6454,16 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The answer. */
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        items: components["schemas"]["Team"][];
-                    };
+                    "application/json": components["schemas"]["TeamList"];
                 };
             };
-            /** @description A problem. */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
+            default: components["responses"]["Problem"];
         };
     };
     "teams.create": {
@@ -5122,16 +6477,12 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": {
-                    handle: string;
-                    oidc_group: string;
-                    title: string;
-                };
+                "application/json": components["schemas"]["TeamCreate"];
             };
         };
         responses: {
-            /** @description The answer. */
-            200: {
+            /** @description Created */
+            201: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -5139,22 +6490,15 @@ export interface operations {
                     "application/json": components["schemas"]["Team"];
                 };
             };
-            /** @description A problem. */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
+            default: components["responses"]["Problem"];
         };
     };
     "grants.list": {
         parameters: {
             query?: {
-                space?: components["schemas"]["SpaceName"];
-                subject?: components["schemas"]["SubjectId"];
+                /** @description The space. Without it, the answer holds the landscape grants. */
+                space?: string | null;
+                subject?: string | null;
             };
             header?: never;
             path?: never;
@@ -5162,26 +6506,16 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The answer. */
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        items: components["schemas"]["Grant"][];
-                    };
+                    "application/json": components["schemas"]["GrantList"];
                 };
             };
-            /** @description A problem. */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
+            default: components["responses"]["Problem"];
         };
     };
     "grants.create": {
@@ -5195,19 +6529,12 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": {
-                    /** @description A person, a team or a service: `kind:ULID` or `kind:handle`. */
-                    subject: string;
-                    role: components["schemas"]["Role"];
-                    space: string | null;
-                    targets?: string[];
-                    expires_at?: components["schemas"]["Timestamp"];
-                };
+                "application/json": components["schemas"]["GrantCreate"];
             };
         };
         responses: {
-            /** @description The answer. */
-            200: {
+            /** @description Created */
+            201: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -5215,15 +6542,7 @@ export interface operations {
                     "application/json": components["schemas"]["Grant"];
                 };
             };
-            /** @description A problem. */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
+            default: components["responses"]["Problem"];
         };
     };
     "grants.delete": {
@@ -5231,28 +6550,20 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                grant: components["schemas"]["GrantId"];
+                grant: string;
             };
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            /** @description Done. */
+            /** @description No Content */
             204: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
-            /** @description A problem. */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
+            default: components["responses"]["Problem"];
         };
     };
     "services.create": {
@@ -5266,17 +6577,12 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": {
-                    name: string;
-                    description: string;
-                    space: components["schemas"]["SpaceName"];
-                    sources?: string[];
-                };
+                "application/json": components["schemas"]["ServiceCreate"];
             };
         };
         responses: {
-            /** @description The answer. */
-            200: {
+            /** @description Created */
+            201: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -5284,15 +6590,7 @@ export interface operations {
                     "application/json": components["schemas"]["Service"];
                 };
             };
-            /** @description A problem. */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
+            default: components["responses"]["Problem"];
         };
     };
     "agents.list": {
@@ -5304,26 +6602,16 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The answer. */
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        items: components["schemas"]["Agent"][];
-                    };
+                    "application/json": components["schemas"]["AgentList"];
                 };
             };
-            /** @description A problem. */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
+            default: components["responses"]["Problem"];
         };
     };
     "agents.create": {
@@ -5337,15 +6625,12 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": {
-                    name: string;
-                    description: string;
-                };
+                "application/json": components["schemas"]["AgentCreate"];
             };
         };
         responses: {
-            /** @description The answer. */
-            200: {
+            /** @description Created */
+            201: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -5353,15 +6638,7 @@ export interface operations {
                     "application/json": components["schemas"]["Agent"];
                 };
             };
-            /** @description A problem. */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
+            default: components["responses"]["Problem"];
         };
     };
     "agents.disable": {
@@ -5371,13 +6648,13 @@ export interface operations {
                 "Idempotency-Key": string;
             };
             path: {
-                agent: components["schemas"]["SubjectId"];
+                agent: string;
             };
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            /** @description The answer. */
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -5386,21 +6663,17 @@ export interface operations {
                     "application/json": components["schemas"]["Agent"];
                 };
             };
-            /** @description A problem. */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
+            default: components["responses"]["Problem"];
         };
     };
     "tokens.list": {
         parameters: {
             query?: {
-                subject?: components["schemas"]["SubjectId"];
+                /**
+                 * @description Default: the actor and its agents. Other subjects need
+                 *     `landscape.admin`.
+                 */
+                subject?: string | null;
             };
             header?: never;
             path?: never;
@@ -5408,26 +6681,16 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The answer. */
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        items: components["schemas"]["Token"][];
-                    };
+                    "application/json": components["schemas"]["TokenList"];
                 };
             };
-            /** @description A problem. */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
+            default: components["responses"]["Problem"];
         };
     };
     "tokens.create": {
@@ -5439,37 +6702,20 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": {
-                    subject?: components["schemas"]["SubjectId"];
-                    /** @enum {string} */
-                    kind: "personal" | "service" | "agent";
-                    scopes?: components["schemas"]["Scope"][];
-                    spaces?: components["schemas"]["SpaceName"][];
-                    record?: components["schemas"]["ThingId"];
-                    expires_at?: components["schemas"]["Timestamp"];
-                    name?: string;
-                };
+                "application/json": components["schemas"]["TokenCreate"];
             };
         };
         responses: {
-            /** @description The answer. */
-            200: {
+            /** @description Created */
+            201: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["TokenSecret"];
+                    "application/json": components["schemas"]["NewToken"];
                 };
             };
-            /** @description A problem. */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
+            default: components["responses"]["Problem"];
         };
     };
     "tokens.enroll": {
@@ -5477,39 +6723,26 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                space: components["schemas"]["SpaceName"];
+                space: string;
             };
             cookie?: never;
         };
         requestBody: {
             content: {
-                "application/json": {
-                    records?: components["schemas"]["ThingId"][];
-                    query?: string;
-                };
+                "application/json": components["schemas"]["EnrollRequest"];
             };
         };
         responses: {
-            /** @description The answer. */
-            200: {
+            /** @description Created */
+            201: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        items: components["schemas"]["TokenSecret"][];
-                    };
+                    "application/json": components["schemas"]["EnrollAnswer"];
                 };
             };
-            /** @description A problem. */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
+            default: components["responses"]["Problem"];
         };
     };
     "tokens.rotate": {
@@ -5521,24 +6754,16 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The answer. */
-            200: {
+            /** @description Created */
+            201: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["TokenSecret"];
+                    "application/json": components["schemas"]["NewToken"];
                 };
             };
-            /** @description A problem. */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
+            default: components["responses"]["Problem"];
         };
     };
     "tokens.revoke": {
@@ -5548,30 +6773,22 @@ export interface operations {
                 "Idempotency-Key": string;
             };
             path: {
-                token: components["schemas"]["TokenId"];
+                token: string;
             };
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            /** @description The answer. */
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Token"];
+                    "application/json": components["schemas"]["TokenInfo"];
                 };
             };
-            /** @description A problem. */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
+            default: components["responses"]["Problem"];
         };
     };
     "subjects.forget": {
@@ -5581,36 +6798,64 @@ export interface operations {
                 "Idempotency-Key": string;
             };
             path: {
-                subject: components["schemas"]["SubjectId"];
+                subject: string;
             };
             cookie?: never;
         };
         requestBody: {
             content: {
-                "application/json": {
-                    reason: string;
-                };
+                "application/json": components["schemas"]["ForgetRequest"];
             };
         };
         responses: {
-            /** @description The answer. */
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Subject"];
+                    "application/json": components["schemas"]["SubjectInfo"];
                 };
             };
-            /** @description A problem. */
-            default: {
+            default: components["responses"]["Problem"];
+        };
+    };
+    "audit.list": {
+        parameters: {
+            query: {
+                /**
+                 * @description Why the actor reads the log. Required. The `audit_access` row of the
+                 *     call keeps it.
+                 */
+                reason: string;
+                /** @description Default: `audit`. */
+                table?: components["schemas"]["AuditTable"];
+                actor?: string | null;
+                operation?: string | null;
+                space?: string | null;
+                /** @description Rows at or after this time. */
+                from?: string | null;
+                /** @description Rows before this time. */
+                to?: string | null;
+                page_size?: number | null;
+                page_token?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/problem+json": components["schemas"]["Problem"];
+                    "application/json": components["schemas"]["Page17"];
                 };
             };
+            default: components["responses"]["Problem"];
         };
     };
     "spaces.list": {
@@ -5622,26 +6867,16 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The answer. */
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        items: components["schemas"]["Space"][];
-                    };
+                    "application/json": components["schemas"]["Page18"];
                 };
             };
-            /** @description A problem. */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
+            default: components["responses"]["Problem"];
         };
     };
     "spaces.create": {
@@ -5655,19 +6890,12 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": {
-                    name: components["schemas"]["SpaceName"];
-                    title: string;
-                    /** @enum {string} */
-                    kind: "native" | "foreign";
-                    owner_team: string;
-                    packs?: string[];
-                };
+                "application/json": components["schemas"]["SpaceCreate"];
             };
         };
         responses: {
-            /** @description The answer. */
-            200: {
+            /** @description Created */
+            201: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -5675,15 +6903,7 @@ export interface operations {
                     "application/json": components["schemas"]["Space"];
                 };
             };
-            /** @description A problem. */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
+            default: components["responses"]["Problem"];
         };
     };
     "spaces.get": {
@@ -5691,13 +6911,13 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                space: components["schemas"]["SpaceName"];
+                space: string;
             };
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            /** @description The answer. */
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -5706,15 +6926,7 @@ export interface operations {
                     "application/json": components["schemas"]["Space"];
                 };
             };
-            /** @description A problem. */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
+            default: components["responses"]["Problem"];
         };
     };
     "spaces.update": {
@@ -5724,20 +6936,17 @@ export interface operations {
                 "Idempotency-Key"?: string;
             };
             path: {
-                space: components["schemas"]["SpaceName"];
+                space: string;
             };
             cookie?: never;
         };
         requestBody: {
             content: {
-                "application/json": {
-                    title?: string;
-                    settings?: components["schemas"]["SpaceSettings"];
-                };
+                "application/json": components["schemas"]["SpaceUpdate"];
             };
         };
         responses: {
-            /** @description The answer. */
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -5746,59 +6955,7 @@ export interface operations {
                     "application/json": components["schemas"]["Space"];
                 };
             };
-            /** @description A problem. */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    "audit.list": {
-        parameters: {
-            query: {
-                reason: string;
-                actor?: components["schemas"]["SubjectId"];
-                operation?: string;
-                space?: components["schemas"]["SpaceName"];
-                from?: components["schemas"]["Timestamp"];
-                to?: components["schemas"]["Timestamp"];
-                page_size?: number;
-                page_token?: string;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The answer. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        items: components["schemas"]["AuditRow"][];
-                        /** @description Only `null` ends the list. */
-                        next_page_token: string | null;
-                        /** @description The total, when the call asks for `count`. */
-                        count?: number;
-                    };
-                };
-            };
-            /** @description A problem. */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
+            default: components["responses"]["Problem"];
         };
     };
 }

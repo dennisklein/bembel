@@ -32,7 +32,7 @@ export function toProblem(body: unknown, status: number): ApiProblem {
   if (body && typeof body === 'object' && 'code' in body && 'status' in body) {
     return new ApiProblem(body as Problem);
   }
-  const code = status === 0 ? 'network' : status >= 500 ? 'server.error' : 'request.invalid';
+  const code = status === 0 ? 'server.unavailable' : status >= 500 ? 'server.error' : 'request.invalid';
   return new ApiProblem({
     type: `urn:bembel:problem:${code}`,
     code,

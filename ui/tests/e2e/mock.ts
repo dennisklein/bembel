@@ -207,7 +207,8 @@ export class MockApi {
     if (get && is('/spaces')) return [200, page(this.spaces)];
     if (post && is('/spaces')) {
       const b = body as { name: string; title: string; kind: 'native'; owner_team: string };
-      const space: S['Space'] = { ...b, packs: [], settings: {}, words_version: 0, last_seq: 0 };
+      const settings: S['SpaceSettings'] = { join_policy: 'owner', direct_main: [], profile_gates: [], languages: [], chat: true };
+      const space: S['Space'] = { ...b, packs: [], settings, words_version: 0, last_seq: 0 };
       this.spaces.push(space);
       return [201, space];
     }
@@ -232,14 +233,14 @@ export class MockApi {
     }
     if (get && is('/tokens')) return [200, page([])];
     if (get && is('/agents')) return [200, page([])];
-    if (get && is('/screens')) return [200, page(Object.values(this.screens))];
+    if (get && is('/screens')) return [200, Object.values(this.screens)];
     if (get && is('/screens/:n')) {
       const s = this.screens[parts[1]];
       return s ? [200, s, { ETag: `"${s.revision}"` }] : this.problem(404, 'not-found', 'No such screen');
     }
     if (method === 'PUT' && is('/screens/:n')) {
       const decl = body as S['ScreenDecl'];
-      const s: S['Screen'] = { id: `scr_${fx.ulid(this.next++)}`, name: parts[1], owner_kind: 'person', revision: 1, body: decl };
+      const s: S['Screen'] = { id: `scr_${fx.ulid(this.next++)}`, name: parts[1], owner: fx.ME, reach: 'me', revision: 1, declaration: decl as S['Screen']['declaration'] };
       this.screens[parts[1]] = s;
       return [200, s];
     }
@@ -248,13 +249,13 @@ export class MockApi {
       const hits: S['SearchHit'][] = this.records
         .map((r) => ({ r, name: Object.entries(r.values).find(([k]) => /\.(name|label)$/.test(k))?.[1] }))
         .filter(({ name }) => typeof name === 'string' && name.toLowerCase().includes(needle))
-        .map(({ r, name }) => ({ thing: r.id, space: r.space, kind: r.kind, title: String(name) }));
+        .map(({ r, name }) => ({ thing: r.id, space: r.space, kind: r.kind, matches: [{ field: 'name', value: String(name) }] }));
       return [200, page(hits)];
     }
     if (get && is('/things')) {
       const key = (q.get('key') ?? '').split(':').slice(1).join(':');
       const r = this.records.find((x) => Object.values(x.values).includes(key));
-      return [200, { items: r ? [this.thingOf(r)] : [] }];
+      return [200, r ? [this.thingOf(r)] : []];
     }
     if (get && is('/things/:t')) {
       const r = this.recordOf(parts[1]);
@@ -299,7 +300,7 @@ export class MockApi {
       if (post && is('/spaces/:s/records/query')) {
         const b = body as S['RecordQuery'];
         const kind = b.of.replace(/@\d+$/, '').replace(/^[a-z-]+:/, '');
-        const items = this.records.filter((r) => r.space === space && r.kind === kind && this.matches(r, b.where, b.params ?? {}));
+        const items = this.records.filter((r) => r.space === space && r.kind === kind && this.matches(r, b.where ?? undefined, b.params ?? {}));
         return [200, page(structuredClone(items))];
       }
       if (get && is('/spaces/:s/records/:t')) {
@@ -333,7 +334,7 @@ export class MockApi {
       if (get && is('/spaces/:s/tasks')) return [200, page([])];
       if (get && is('/spaces/:s/holds')) return [200, page(fx.holds.filter((h) => h.space === space))];
       if (get && is('/spaces/:s/exports')) return [200, page(space === 'phy' ? fx.exportTargets : [])];
-      if (get && is('/spaces/:s/exports/:t/builds')) return [200, page(fx.exportTargets[0].last_build ? [fx.exportTargets[0].last_build] : [])];
+      if (get && is('/spaces/:s/exports/:t/builds')) return [200, page(fx.exportBuilds)];
       if (post && is('/spaces/:s/exports/:t/build')) return [202, { id: 'op_1', state: 'running' }];
       if (get && is('/spaces/:s/branches')) {
         const state = q.get('state');

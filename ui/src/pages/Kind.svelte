@@ -15,7 +15,7 @@
   import { router, routeParams } from '../lib/router.svelte';
   import { session } from '../lib/session.svelte';
   import { title } from '../lib/title.svelte';
-  import { alias, aspectsOf, defaultColumns, listValues } from '../lib/words';
+  import { alias, aspectsOf, defaultColumns, lifeCycleOf, listValues } from '../lib/words';
   import FormView from '../views/FormView.svelte';
   import TableView from '../views/TableView.svelte';
 
@@ -106,7 +106,7 @@
     label="{kindName} records"
     {space}
     editor={edit}
-    transitions={kind.declaration.life_cycle?.transitions}
+    transitions={lifeCycleOf(kind.declaration)?.transitions}
     lists={page.data.lists}
     {hrefOf}
   />

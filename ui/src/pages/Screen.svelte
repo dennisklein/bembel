@@ -24,7 +24,7 @@
 
   const page = new Load(async () => {
     const { data } = await api.screen(name);
-    title.set(data.body.title ?? data.name);
+    title.set(data.declaration.title ?? data.name);
     return data;
   });
   const words = new WordCache(readParams(router.readAt.readAt).context, () => session.spaces.map((s) => s.name));
@@ -37,7 +37,7 @@
   const edit = editor({
     screenSpaces: () => [
       ...new Set(
-        (page.data?.body.panels ?? [])
+        (page.data?.declaration.panels ?? [])
           .map((p) => pinSpace(p.of))
           .filter((s): s is string => !!s),
       ),
@@ -49,14 +49,14 @@
 
   onMount(async () => {
     await page.run();
-    const decl = page.data?.body;
+    const decl = page.data?.declaration;
     // The default context of the screen applies when the URL names none.
     if (decl?.context && !router.url.searchParams.has('context') && parseContext(decl.context)) {
       router.navigate(router.withContext({ context: parseContext(decl.context)!, asOf: null }), { replace: true });
     }
   });
 
-  const decl = $derived(page.data?.body);
+  const decl = $derived(page.data?.declaration);
   const panels = $derived(decl?.panels ?? []);
   const errors = $derived(panels.flatMap((p, i) => checkPanel(p as unknown as { [key: string]: unknown }, i)));
   const layout = $derived<LayoutNode>(
@@ -116,7 +116,7 @@
     return link ? (applied[link.selection.slice('params.'.length)] ?? null) : null;
   }
 
-  const titleOf = (id: string) => panels.find((p) => p.id === id)?.title ?? id;
+  const titleOf = (id: string) => id;
 </script>
 
 <h1 tabindex="-1">{decl?.title ?? name}</h1>

@@ -4,7 +4,7 @@
   import Loading from '../components/Loading.svelte';
   import ProblemNotice from '../components/ProblemNotice.svelte';
   import { ApiProblem } from '../lib/api/client';
-  import { api, type SearchHit } from '../lib/api/ops';
+  import { api, ulidOf, type SearchHit } from '../lib/api/ops';
   import { thingHref } from '../lib/links';
   import { live } from '../lib/live.svelte';
   import { router } from '../lib/router.svelte';
@@ -48,9 +48,9 @@
     <ol class="hits">
       {#each hits as hit (hit.thing + hit.space)}
         <li>
-          <a href={thingHref(hit.thing)}>{hit.title}</a>
+          <a href={thingHref(hit.thing)}>{hit.matches[0]?.value ?? ulidOf(hit.thing)}</a>
           <span class="muted">{hit.kind} in {hit.space}</span>
-          {#if hit.text}<div class="text">{hit.field ? `${hit.field}: ` : ''}{hit.text}</div>{/if}
+          {#each hit.matches as match (match.field + match.value)}<div class="text">{match.field}: {match.value}</div>{/each}
         </li>
       {/each}
     </ol>

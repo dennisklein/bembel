@@ -45,7 +45,7 @@ export const spaces: S['Space'][] = [
     kind: 'native',
     owner_team: 'dc-ops',
     packs: ['physical'],
-    settings: { join_policy: 'four-eyes', languages: ['en'] },
+    settings: { join_policy: 'four-eyes', direct_main: [], profile_gates: [], languages: ['en'], chat: true },
     words_version: 3,
     last_seq: 120,
   },
@@ -55,23 +55,27 @@ export const spaces: S['Space'][] = [
     kind: 'native',
     owner_team: 'net-ops',
     packs: [],
-    settings: { join_policy: 'owner' },
+    settings: { join_policy: 'owner', direct_main: [], profile_gates: [], languages: [], chat: true },
     words_version: 1,
     last_seq: 40,
   },
 ];
 
 export const teams: S['Team'][] = [
-  { handle: 'dc-ops', oidc_group: 'dc-ops', title: 'Data centre operations' },
-  { handle: 'net-ops', oidc_group: 'net-ops', title: 'Network operations' },
+  { id: `team:${ulid(910)}`, handle: 'dc-ops', oidc_group: 'dc-ops', title: 'Data centre operations' },
+  { id: `team:${ulid(911)}`, handle: 'net-ops', oidc_group: 'net-ops', title: 'Network operations' },
 ];
 
+const avery: S['SubjectInfo'] = { id: ME, kind: 'person', handle: 'avery', disabled: false };
+const blake: S['SubjectInfo'] = { id: OTHER, kind: 'person', handle: 'blake', disabled: false };
+
 export const me: S['Me'] = {
-  subject: ME,
-  kind: 'person',
-  handle: 'avery',
+  subject: avery,
   teams: [teams[0]],
-  grants: [{ id: 'grant_1', subject: ME, subject_handle: 'avery', role: 'editor', space: 'phy' }],
+  grants: [{ id: 'grant_1', subject: avery, role: 'editor', space: 'phy', created_at: NOW }],
+  auth: 'browser-session',
+  scopes: [],
+  spaces: null,
   csrf: 'csrf-token-1',
   session: { expires_at: '2099-01-01T00:00:00Z', idle_expires_at: '2099-01-01T00:00:00Z', idle_timeout: 'PT8H' },
   ui: {
@@ -167,10 +171,10 @@ export const decls: { [space: string]: S['Declaration'][] } = {
       },
       life_cycle: lifeCycle(['planned', 'installed', 'removed']),
     },
-    { word: 'list', name: 'physical/device-role', description: 'Roles.', values: ['server', 'switch', 'pdu'] },
-    { word: 'list', name: 'physical/mount', description: 'Mounts.', values: ['rack', 'zero-u', 'none'] },
-    { word: 'list', name: 'physical/face', description: 'Faces.', values: ['front', 'rear'] },
-    { word: 'list', name: 'physical/side', description: 'Sides.', values: ['left', 'right'] },
+    { word: 'list', name: 'physical/device-role', description: 'Roles.', values: [{ value: 'server' }, { value: 'switch' }, { value: 'pdu' }] },
+    { word: 'list', name: 'physical/mount', description: 'Mounts.', values: [{ value: 'rack' }, { value: 'zero-u' }, { value: 'none' }] },
+    { word: 'list', name: 'physical/face', description: 'Faces.', values: [{ value: 'front' }, { value: 'rear' }] },
+    { word: 'list', name: 'physical/side', description: 'Sides.', values: [{ value: 'left' }, { value: 'right' }] },
     {
       word: 'aspect',
       name: 'ops/monitoring',
@@ -208,7 +212,7 @@ export function words(space: string): S['Word'][] {
     state: 'active',
     published: true,
     seq: i + 1,
-    declaration: d,
+    declaration: d as S['Word']['declaration'],
   }));
 }
 
@@ -237,7 +241,7 @@ export const uses: { [word: string]: S['WordUse'] } = {
   'ops/monitoring': { records: 4, applicable: 4, fill_rate: 0.5, rules: [], screens: 0, fields: { check: 0.5 } },
 };
 
-const rec = (id: string, kind: string, values: S['Values'], extra: Partial<S['Record']> = {}): S['Record'] => ({
+const rec = (id: string, kind: string, values: S['Record']['values'], extra: Partial<S['Record']> = {}): S['Record'] => ({
   id,
   space: id.split('/')[1].split(':')[0],
   kind,
@@ -405,6 +409,7 @@ export const forecast: S['Forecast'] = {
         },
       ],
       cleared: [],
+      accepted: [],
     },
     gates: [{ gtype: 'profile', profile: 'physical/ready', passes: true }],
   },
@@ -427,10 +432,10 @@ export const diff: S['DiffItem'][] = [
 export const screen: S['Screen'] = {
   id: `scr_${ulid(400)}`,
   name: 'racks',
-  owner_kind: 'team',
+  team: 'dc-ops',
+  reach: 'team',
   revision: 2,
-  etag: '"2"',
-  body: {
+  declaration: {
     screen: 'racks',
     title: 'Racks of Site A',
     reach: 'team',
@@ -441,9 +446,9 @@ export const screen: S['Screen'] = {
       items: [{ split: 'vertical', items: [{ panel: 'tree' }, { panel: 'card' }] }, { panel: 'rack' }],
     },
     panels: [
-      { id: 'tree', title: 'Sites and racks', view: 'tree', of: 'phy:physical/rack@1' },
-      { id: 'card', title: 'Selected', view: 'card', of: 'selection(tree)' },
-      { id: 'rack', title: 'Rack', view: 'rack', of: 'phy:physical/rack@1', where: 'self.id == params.rack' },
+      { id: 'tree', view: 'tree', of: 'phy:physical/rack@1' },
+      { id: 'card', view: 'card', of: 'selection(tree)' },
+      { id: 'rack', view: 'rack', of: 'phy:physical/rack@1', where: 'self.id == params.rack' },
     ],
     links: [{ from: 'tree', selection: 'params.rack' }],
   },
@@ -461,6 +466,8 @@ export const history: S['CloudEvent'][] = [
     bembelseq: 7,
     bembelactor: ME,
     bembelorigin: 'ui',
+    datacontenttype: 'application/json',
+    data: {},
   },
 ];
 
@@ -468,18 +475,26 @@ export const findings: S['Finding'][] = [
   { thing: ids.srv1, rule: 'physical/rack-power', level: 'warning', message: 'Rack A1 draws more power than its capacity.', first_seq: 80 },
 ];
 
-export const exportTargets: S['ExportTarget'][] = [
+export const exportTargets: S['Target'][] = [
+  { space: 'net', name: 'zone-example', declaration: { kind: 'bind' }, revision: 1, generation: 4 },
+];
+
+export const exportBuilds: S['Build'][] = [
   {
-    name: 'zone-example',
-    kind: 'bind',
-    declaration: {},
-    last_build: { id: 'b1', generation: 4, state: 'built', snapshot: {}, created_at: NOW, reports: [] },
+    id: `build_${ulid(420)}`,
+    target: 'zone-example',
+    generation: 4,
+    snapshot: {},
+    state: 'built',
+    report: { files: { added: 0, changed: 0, deleted: 0 } },
+    created_at: NOW,
+    deployments: [],
   },
 ];
 
 export const grants: S['Grant'][] = [
-  { id: 'grant_1', subject: ME, subject_handle: 'avery', role: 'editor', space: 'phy' },
-  { id: 'grant_2', subject: OTHER, subject_handle: 'blake', role: 'admin', space: null },
+  { id: 'grant_1', subject: avery, role: 'editor', space: 'phy', created_at: NOW },
+  { id: 'grant_2', subject: blake, role: 'admin', space: null, created_at: NOW },
 ];
 
 /** A command result with `n` events and the given new findings. */
@@ -495,6 +510,9 @@ export function commandResult(n: number, added: S['Finding'][] = []): S['Command
       bembelbranch: 'main',
       bembelseq: 200 + i,
       bembelactor: ME,
+      bembelorigin: 'ui',
+      datacontenttype: 'application/json',
+      data: {},
     })),
     findings: { added, cleared: [] },
     head: 200 + n,

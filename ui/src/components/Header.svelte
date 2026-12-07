@@ -33,7 +33,7 @@
     <input id="global-search" type="search" bind:value={q} placeholder="Search records" />
     <button type="submit">Search</button>
   </form>
-  {#if session.me}<span class="who">{session.me.handle}</span>{/if}
+  {#if session.me}<span class="who">{session.me.subject.handle}</span>{/if}
 </header>
 
 <style>

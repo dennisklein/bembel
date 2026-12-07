@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { decls, ids, records } from '../../tests/fixtures';
 import { fakeEditor } from '../../tests/fake-editor';
 import { live } from '../lib/live.svelte';
-import { listValues, resolveColumn } from '../lib/words';
+import { lifeCycleOf, listValues, resolveColumn } from '../lib/words';
 import TableView from './TableView.svelte';
 
 const phy = decls.phy;
@@ -21,7 +21,7 @@ function setup(editor = fakeEditor(), extra: Record<string, unknown> = {}) {
     label: 'Devices',
     space: 'phy',
     editor,
-    transitions: device.life_cycle!.transitions,
+    transitions: lifeCycleOf(device)!.transitions,
     lists: listValues(phy),
     ...extra,
   });

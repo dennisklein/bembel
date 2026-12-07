@@ -68,7 +68,7 @@ test('form: Enter sends; the error summary links to the field', async ({ page, m
 test('tree and card: arrow keys open the tree, Enter selects, M moves', async ({ page, mock }) => {
   await page.goto(`/screens/racks?context=branch:${ids.mine}`);
   await ready(page, 'Racks of Site A');
-  const tree = page.getByRole('tree', { name: 'Sites and racks' });
+  const tree = page.getByRole('tree', { name: 'tree' });
   await expect(page.getByText('Set the parameter rack of the screen.')).toBeVisible();
   await tree.getByRole('treeitem').first().focus();
   await page.keyboard.press('ArrowRight');

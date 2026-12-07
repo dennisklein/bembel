@@ -9,7 +9,7 @@
 
 <h1 tabindex="-1">No access yet</h1>
 {#if me}
-  <p>You are signed in as <strong>{me.handle}</strong>.</p>
+  <p>You are signed in as <strong>{me.subject.handle}</strong>.</p>
   <p>
     Your teams:
     {#if me.teams.length}{me.teams.map((t) => t.handle).join(', ')}{:else}none{/if}.

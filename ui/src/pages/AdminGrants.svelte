@@ -43,7 +43,7 @@
     problem = null;
     try {
       await api.deleteGrant(grant.id);
-      live.say(`Removed the grant ${grant.role} of ${grant.subject_handle ?? grant.subject}.`);
+      live.say(`Removed the grant ${grant.role} of ${grant.subject.handle}.`);
       await page.run();
     } catch (error) {
       if (error instanceof ApiProblem) problem = error;
@@ -71,11 +71,11 @@
     <tbody>
       {#each page.data as g (g.id)}
         <tr>
-          <th scope="row">{g.subject_handle ?? g.subject}</th>
+          <th scope="row">{g.subject.handle}</th>
           <td>{g.role}</td>
           <td>{g.space ?? 'landscape'}</td>
           <td>{g.expires_at ?? '—'}</td>
-          <td><button type="button" onclick={() => remove(g)}>Remove&#32;<span class="visually-hidden">{g.role} of {g.subject_handle ?? g.subject}</span></button></td>
+          <td><button type="button" onclick={() => remove(g)}>Remove&#32;<span class="visually-hidden">{g.role} of {g.subject.handle}</span></button></td>
         </tr>
       {:else}
         <tr><td colspan="5" class="muted">No grants.</td></tr>
