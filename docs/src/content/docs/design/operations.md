@@ -215,8 +215,8 @@ Logs are JSON lines on stdout, in the JSON form of `tracing-subscriber`. With `l
 | `span.trace_id` | The trace id of the `traceparent` header, or empty |
 
 - Logs never hold record values, tokens, prompts or secret references.
-- OpenTelemetry traces go to `tracing.otlp_endpoint` when it is set.
-- Traces carry no subject. The log pipeline keeps logs for at most 14 days.
+- (Later) OpenTelemetry traces go to `tracing.otlp_endpoint`. Traces carry no subject.
+- The log pipeline keeps logs for at most 14 days.
 
 ## Backup and restore
 
