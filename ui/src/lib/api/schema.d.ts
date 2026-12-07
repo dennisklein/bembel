@@ -3231,7 +3231,7 @@ export interface components {
              */
             count?: number | null;
         };
-        /** @description The page parameters of a list call. */
+        /** @description The page parameters of a list call. An unknown parameter is an error. */
         PageParams: {
             /** Format: uint32 */
             page_size?: number | null;

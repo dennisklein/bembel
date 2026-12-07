@@ -31,6 +31,7 @@ use crate::engine::Engine;
 use crate::pack::{GraceKeep, HoldChange, PoolRequest};
 use crate::primitives::{self, Span};
 use crate::project::{self, is_pack_kind};
+use crate::query::PageToken;
 use crate::rules_run::{self, Impact};
 use crate::write::WriteCx;
 
@@ -804,12 +805,13 @@ impl Engine {
             page_token: None,
         }
         .size()?;
-        let after = match &query.page_token {
+        let filter = json!({"op": "holds.list", "space": space,
+                            "change_set": query.change_set, "state": query.state});
+        let after = match PageToken::read_text(self, query.page_token.as_deref(), &filter)? {
             Some(token) => Some(
-                hex::decode(token)
-                    .ok()
-                    .and_then(|b| Uuid::from_slice(&b).ok())
-                    .ok_or_else(|| Problem::invalid_request("bad page_token"))?,
+                token
+                    .parse::<Uuid>()
+                    .map_err(|_| Problem::invalid_request("page_token is not valid"))?,
             ),
             None => None,
         };
@@ -842,11 +844,9 @@ impl Engine {
             .map(|r| r.to_hold(space))
             .collect::<Result<Vec<_>>>()?;
         let next_page_token = more
-            .then(|| {
-                rows.get(size as usize - 1)
-                    .map(|r| hex::encode(r.id.as_bytes()))
-            })
-            .flatten();
+            .then(|| rows.get(size as usize - 1))
+            .flatten()
+            .map(|r| PageToken::write(self, &filter, vec![json!(r.id)]));
         Ok(Page {
             items,
             next_page_token,

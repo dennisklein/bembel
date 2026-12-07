@@ -390,3 +390,128 @@ async fn diff_and_evidence_show_the_branch(pool: PgPool) {
         .unwrap();
     assert_eq!(list.items, vec![evidence]);
 }
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn page_tokens_bind_to_their_list_and_age(pool: PgPool) {
+    use bembel_core::dto::branches::BranchesQuery;
+    use bembel_core::page::PageParams;
+
+    let cfg = Fx::new(pool.clone(), "cfg").await;
+    let clock = std::sync::Arc::new(bembel_testkit::FakeClock::default());
+    let engine = cfg.engine.clone().with_clock(clock.clone());
+    let ada = &cfg.ada;
+    let x = cfg
+        .create_main("test/item", json!({"test/item.a": "x"}))
+        .await;
+    let branch = cfg.branch("ada/one").await;
+    let sel = BranchSel::Id(branch.id);
+    cfg.edit(
+        &sel,
+        &x,
+        Some(p1_support::values(json!({"test/item.a": "y"}))),
+    )
+    .await;
+    cfg.create_on(&branch, "test/item", json!({"test/item.b": "z"}))
+        .await;
+    cfg.branch("ada/two").await;
+    cfg.branch("ada/three").await;
+    let bad = |result: bembel_core::Result<()>| {
+        let problem = result.unwrap_err();
+        assert_eq!(problem.code.as_str(), "request.invalid", "{problem:?}");
+    };
+
+    // branches.list: the token of `state=open` does not page `state=joined`.
+    let open = BranchesQuery {
+        state: Some(BranchState::Open),
+        page_size: Some(1),
+        ..BranchesQuery::default()
+    };
+    let first = engine
+        .branch_list(ada, &cfg.name, open.clone())
+        .await
+        .unwrap();
+    let token = first.next_page_token.clone().unwrap();
+    let next = engine
+        .branch_list(
+            ada,
+            &cfg.name,
+            BranchesQuery {
+                page_token: Some(token.clone()),
+                ..open.clone()
+            },
+        )
+        .await
+        .unwrap();
+    assert_ne!(next.items[0].id, first.items[0].id);
+    let joined = BranchesQuery {
+        state: Some(BranchState::Joined),
+        page_token: Some(token.clone()),
+        ..open.clone()
+    };
+    bad(engine.branch_list(ada, &cfg.name, joined).await.map(|_| ()));
+    // A bare id is no token.
+    let bare = BranchesQuery {
+        page_token: Some(format!("b:{}", first.items[0].id)),
+        ..open.clone()
+    };
+    bad(engine.branch_list(ada, &cfg.name, bare).await.map(|_| ()));
+
+    // branches.diff: its token does not page the evidence or another branch.
+    let page = |token: Option<String>| PageParams {
+        page_size: Some(1),
+        page_token: token,
+    };
+    let diff = engine
+        .branch_diff(ada, &cfg.name, &sel, page(None))
+        .await
+        .unwrap();
+    let diff_token = diff.next_page_token.clone().unwrap();
+    let evidence = engine
+        .evidence_list(ada, &cfg.name, &sel, page(Some(diff_token.clone())))
+        .await;
+    bad(evidence.map(|_| ()));
+    let other = BranchSel::Id(next.items[0].id);
+    let other_diff = engine
+        .branch_diff(ada, &cfg.name, &other, page(Some(diff_token.clone())))
+        .await;
+    bad(other_diff.map(|_| ()));
+
+    // change-sets.list: the token of one state does not page another.
+    for title in ["A", "B"] {
+        engine
+            .change_set_create(
+                ada,
+                ChangeSetCreate {
+                    title: title.into(),
+                    external_ref: None,
+                    spaces: Vec::new(),
+                    branches: Vec::new(),
+                },
+            )
+            .await
+            .unwrap();
+    }
+    let sets = ChangeSetsQuery {
+        page_size: Some(1),
+        ..ChangeSetsQuery::default()
+    };
+    let first = engine.change_set_list(ada, sets.clone()).await.unwrap();
+    let stopped = ChangeSetsQuery {
+        state: Some(ChangeSetState::Stopped),
+        page_token: first.next_page_token.clone(),
+        ..sets
+    };
+    bad(engine.change_set_list(ada, stopped).await.map(|_| ()));
+
+    // A token ends after 24 hours.
+    clock.advance(chrono::TimeDelta::hours(25));
+    let old = BranchesQuery {
+        page_token: Some(token),
+        ..open
+    };
+    bad(engine.branch_list(ada, &cfg.name, old).await.map(|_| ()));
+    let old = engine
+        .branch_diff(ada, &cfg.name, &sel, page(Some(diff_token)))
+        .await;
+    bad(old.map(|_| ()));
+}

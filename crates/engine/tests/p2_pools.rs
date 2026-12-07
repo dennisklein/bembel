@@ -509,6 +509,14 @@ async fn change_set_holds(pool: PgPool) {
     let rest = w.engine.holds_list(&w.person, &lab(), &next).await.unwrap();
     assert_eq!(rest.items.len(), 1);
     assert!(rest.next_page_token.is_none());
+    // The token belongs to the filter of its list.
+    let other = HoldsQuery {
+        state: Some(HoldState::Active),
+        page_token: first.next_page_token.clone(),
+        ..HoldsQuery::default()
+    };
+    let refused = w.engine.holds_list(&w.person, &lab(), &other).await;
+    assert_eq!(code(refused), "request.invalid");
 
     let later = w.clock.now() + TimeDelta::days(30);
     let extended = w

@@ -13405,6 +13405,7 @@
       },
       "PageParams": {
         "type": "object",
+        "additionalProperties": false,
         "properties": {
           "page_size": {
             "type": [
@@ -13421,7 +13422,7 @@
             ]
           }
         },
-        "description": "The page parameters of a list call."
+        "description": "The page parameters of a list call. An unknown parameter is an error."
       },
       "Panel": {
         "type": "object",

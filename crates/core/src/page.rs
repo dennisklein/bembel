@@ -27,8 +27,9 @@ impl<T> Page<T> {
     }
 }
 
-/// The page parameters of a list call.
+/// The page parameters of a list call. An unknown parameter is an error.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct PageParams {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub page_size: Option<u32>,
@@ -64,5 +65,8 @@ mod tests {
             json,
             serde_json::json!({"items": [1, 2], "next_page_token": null})
         );
+        // A misspelt parameter is an error, not a silent default.
+        let typo = serde_json::from_value::<PageParams>(serde_json::json!({"page_sise": 10}));
+        assert!(typo.is_err());
     }
 }

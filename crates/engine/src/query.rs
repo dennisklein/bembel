@@ -91,6 +91,19 @@ impl PageToken {
         }
         Ok(Some(token.k))
     }
+
+    /// The key of a token whose key is one text, for example an id.
+    pub fn read_text(
+        engine: &Engine,
+        token: Option<&str>,
+        filter: &Value,
+    ) -> Result<Option<String>> {
+        match Self::read(engine, token, filter)?.as_deref() {
+            None => Ok(None),
+            Some([Value::String(text)]) => Ok(Some(text.clone())),
+            Some(_) => Err(Problem::invalid_request("page_token is not valid")),
+        }
+    }
 }
 
 /// Orders two JSON values for a sort: numbers by value, then text, then

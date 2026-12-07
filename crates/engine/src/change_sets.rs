@@ -28,6 +28,7 @@ use crate::branches::{
     is_own as is_own_branch, open_branch, sees, state_of,
 };
 use crate::engine::Engine;
+use crate::query::PageToken;
 use crate::wordset::WordSet;
 use crate::write::{WriteCx, WriteFuture, before_commit};
 
@@ -456,12 +457,13 @@ impl Engine {
             page_token: None,
         }
         .size()? as usize;
-        let mut after = match query.page_token.as_deref() {
+        let filter = json!({"op": "change-sets.list", "state": query.state});
+        let mut after = match PageToken::read_text(self, query.page_token.as_deref(), &filter)? {
             None => None,
             Some(token) => Some(
                 token
                     .parse::<ChangeSetId>()
-                    .map_err(|_| Problem::invalid_request("bad page_token"))?
+                    .map_err(|_| Problem::invalid_request("page_token is not valid"))?
                     .uuid(),
             ),
         };
@@ -502,8 +504,9 @@ impl Engine {
             }
         }
         let next_page_token = more
-            .then(|| items.last().map(|c| c.id.to_string()))
-            .flatten();
+            .then(|| items.last())
+            .flatten()
+            .map(|c| PageToken::write(self, &filter, vec![json!(c.id.to_string())]));
         Ok(Page {
             items,
             next_page_token,

@@ -34,6 +34,7 @@ use uuid::Uuid;
 use crate::engine::Engine;
 use crate::merge::{word_path_get, word_path_set};
 use crate::pack::{RecordChange, RecordState};
+use crate::query::PageToken;
 use crate::read::redact_values;
 use crate::wordset::{WordSet, word_of_row};
 use crate::write::WriteCx;
@@ -429,11 +430,6 @@ pub(crate) async fn close_branch(
     Ok(())
 }
 
-/// Reads a page token of the form `<prefix>:<text>`.
-fn token_after<'a>(token: &'a Option<String>, prefix: &str) -> Option<&'a str> {
-    token.as_deref()?.strip_prefix(prefix)?.strip_prefix(':')
-}
-
 impl Engine {
     /// Requires a permission in a space, with a connection of the pool.
     pub(crate) async fn require(
@@ -514,15 +510,14 @@ impl Engine {
             page_token: None,
         }
         .size()?;
-        let after = match token_after(&query.page_token, "b") {
+        let filter = json!({"op": "branches.list", "space": space, "state": query.state,
+                            "author": query.author});
+        let after = match PageToken::read_text(self, query.page_token.as_deref(), &filter)? {
             Some(text) => Some(
                 text.parse::<BranchId>()
-                    .map_err(|_| Problem::invalid_request("bad page_token"))?
+                    .map_err(|_| Problem::invalid_request("page_token is not valid"))?
                     .uuid(),
             ),
-            None if query.page_token.is_some() => {
-                return Err(Problem::invalid_request("bad page_token"));
-            }
             None => None,
         };
         let mut conn = self.pool.acquire().await.db()?;
@@ -547,7 +542,10 @@ impl Engine {
         let next_page_token = (rows.len() == size as usize)
             .then(|| rows.last())
             .flatten()
-            .map(|r| format!("b:{}", BranchId::from_uuid(r.row.id)));
+            .map(|r| {
+                let key = BranchId::from_uuid(r.row.id).to_string();
+                PageToken::write(self, &filter, vec![json!(key)])
+            });
         let items = rows.iter().map(BranchFull::answer).collect::<Result<_>>()?;
         Ok(Page {
             items,
@@ -587,23 +585,21 @@ impl Engine {
         let (space_row, full) = self.read_branch(&mut conn, actor, space, branch).await?;
         not_main(&full.row, "diff")?;
         let main = state::main_branch(&mut conn, space_row.id).await.db()?;
-        let (record_after, word_after) = match &page.page_token {
-            None => (None, None),
-            Some(_) => match (
-                token_after(&page.page_token, "r"),
-                token_after(&page.page_token, "w"),
-            ) {
-                (Some(r), None) => (
-                    Some(
-                        r.parse::<Uuid>()
-                            .map_err(|_| Problem::invalid_request("bad page_token"))?,
-                    ),
-                    None,
-                ),
-                (None, Some(w)) => (None, Some(w.to_owned())),
-                _ => return Err(Problem::invalid_request("bad page_token")),
-            },
-        };
+        let filter = json!({"op": "branches.diff", "space": space,
+                            "branch": BranchId::from_uuid(full.row.id)});
+        let bad = || Problem::invalid_request("page_token is not valid");
+        // The key is `["r", thing]` in the records, `["w", name]` in the words.
+        let (record_after, word_after) =
+            match PageToken::read(self, page.page_token.as_deref(), &filter)?.as_deref() {
+                None => (None, None),
+                Some([Value::String(part), Value::String(key)]) if part == "r" => {
+                    (Some(key.parse::<Uuid>().map_err(|_| bad())?), None)
+                }
+                Some([Value::String(part), Value::String(key)]) if part == "w" => {
+                    (None, Some(key.clone()))
+                }
+                Some(_) => return Err(bad()),
+            };
         let mut items = Vec::new();
         let mut last = None;
         if word_after.is_none() {
@@ -640,7 +636,7 @@ impl Engine {
                         .map(|t| values(&t.vals))
                         .transpose()?,
                 }));
-                last = Some(format!("r:{}", row.thing));
+                last = Some(vec![json!("r"), json!(row.thing)]);
             }
         }
         if items.len() < size {
@@ -689,7 +685,7 @@ impl Engine {
                     ours: Some(ours.declaration),
                     theirs: theirs.map(|t| t.declaration),
                 }));
-                last = Some(format!("w:{}", row.name));
+                last = Some(vec![json!("w"), json!(row.name)]);
             }
         }
         if actor.is_agent() {
@@ -706,7 +702,10 @@ impl Engine {
                 }
             }
         }
-        let next_page_token = (items.len() == size).then_some(last).flatten();
+        let next_page_token = (items.len() == size)
+            .then_some(last)
+            .flatten()
+            .map(|key| PageToken::write(self, &filter, key));
         Ok(Page {
             items,
             next_page_token,

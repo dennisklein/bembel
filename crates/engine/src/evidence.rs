@@ -9,11 +9,13 @@ use bembel_core::{
     Actor, BranchSel, Code, Permission, Problem, Result, SubjectId, SubjectKind, Timestamp,
 };
 use bembel_store::DbResultExt;
+use serde_json::json;
 use sqlx::FromRow;
 use uuid::Uuid;
 
 use crate::branches::{agent_owns, not_main, state_of, wrong_state};
 use crate::engine::Engine;
+use crate::query::PageToken;
 use crate::write::before_commit;
 
 /// The largest body of one piece of evidence.
@@ -138,17 +140,19 @@ impl Engine {
         self.require(actor, Some(space), Permission::SpaceRead)
             .await?;
         let size = page.size()?;
-        let after = match page.page_token.as_deref() {
+        let mut conn = self.pool.acquire().await.db()?;
+        let (_, full) = self.read_branch(&mut conn, actor, space, branch).await?;
+        let filter = json!({"op": "branches.evidence-list", "space": space,
+                            "branch": BranchId::from_uuid(full.row.id)});
+        let after = match PageToken::read_text(self, page.page_token.as_deref(), &filter)? {
             None => None,
             Some(token) => Some(
                 token
                     .parse::<EvidenceId>()
-                    .map_err(|_| Problem::invalid_request("bad page_token"))?
+                    .map_err(|_| Problem::invalid_request("page_token is not valid"))?
                     .uuid(),
             ),
         };
-        let mut conn = self.pool.acquire().await.db()?;
-        let (_, full) = self.read_branch(&mut conn, actor, space, branch).await?;
         let rows: Vec<EvidenceRow> = sqlx::query_as(select_evidence!(
             "WHERE e.branch = $1 AND ($2::uuid IS NULL OR e.id > $2) ORDER BY e.id LIMIT $3"
         ))
@@ -161,7 +165,10 @@ impl Engine {
         let next_page_token = (rows.len() == size as usize)
             .then(|| rows.last())
             .flatten()
-            .map(|r| EvidenceId::from_uuid(r.id).to_string());
+            .map(|r| {
+                let key = EvidenceId::from_uuid(r.id).to_string();
+                PageToken::write(self, &filter, vec![json!(key)])
+            });
         Ok(Page {
             items: rows
                 .iter()
