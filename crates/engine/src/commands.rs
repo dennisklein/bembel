@@ -208,12 +208,18 @@ async fn check_branch(cx: &mut WriteCx<'_>) -> Result<()> {
     }
     match branch.state.as_str() {
         "open" => Ok(()),
+        // A new command ends the review: the approval goes with it.
         "review" | "approved" => {
-            sqlx::query("UPDATE branch SET state = 'open' WHERE id = $1")
-                .bind(branch.id)
-                .execute(&mut *cx.conn)
-                .await
-                .db()?;
+            for statement in [
+                "UPDATE branch SET state = 'open' WHERE id = $1",
+                "DELETE FROM approval WHERE branch = $1",
+            ] {
+                sqlx::query(statement)
+                    .bind(branch.id)
+                    .execute(&mut *cx.conn)
+                    .await
+                    .db()?;
+            }
             Ok(())
         }
         other => Err(Problem::new(Code::BranchNotOpen)
