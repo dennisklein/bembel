@@ -246,3 +246,53 @@ async fn spans_of_an_integer_pool_do_not_overlap_on_main(pool: PgPool) {
         .unwrap();
     assert_eq!(taken, [span(10, 12, device)]);
 }
+
+/// The new starts of a snapshot transaction during its lock wait do not
+/// count against its runs. A serialisation failure after the wait still
+/// gets a new run.
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn restarts_in_the_lock_wait_do_not_use_up_the_runs(pool: PgPool) {
+    use std::sync::atomic::{AtomicU32, Ordering};
+    use std::time::Duration;
+
+    let mut conn = pool.acquire().await.unwrap();
+    let team = db::team(&mut conn, "infra").await;
+    db::space(&mut conn, "cfg", &team, &[]).await;
+    let actor =
+        db::session(db::subject(&mut conn, bembel_core::SubjectKind::Person, "ada", None).await);
+    let lock_wait = Duration::from_millis(300);
+    let mut config = Config::default();
+    config.limits.lock_wait = lock_wait;
+    let engine = Engine::new(pool.clone(), config, PackRegistry::default())
+        .with_access(Arc::new(AllowAll))
+        .with_rules(Arc::new(NoRules))
+        .with_clock(Arc::new(FakeClock::default()))
+        .with_ids(Arc::new(SeededIds::new(1)));
+    let name: SpaceName = "cfg".parse().unwrap();
+    let busy = || bembel_core::Problem::new(bembel_core::Code::SpaceBusy).with("sqlstate", "40001");
+    let runs = AtomicU32::new(0);
+    let mode = bembel_engine::TxMode {
+        dry_run: true,
+        snapshot: true,
+    };
+    let value = engine
+        .write_with(&actor, &name, &BranchSel::Main, mode, |_cx| {
+            let run = runs.fetch_add(1, Ordering::SeqCst) + 1;
+            Box::pin(async move {
+                match run {
+                    // Two commits of others end the wait.
+                    1 | 2 => Err(busy()),
+                    // A long run, then a failure after the wait.
+                    3 => {
+                        tokio::time::sleep(lock_wait + Duration::from_millis(100)).await;
+                        Err(busy())
+                    }
+                    _ => Ok(run),
+                }
+            })
+        })
+        .await
+        .unwrap();
+    assert_eq!(value, 4);
+    assert_eq!(runs.load(Ordering::SeqCst), 4);
+}

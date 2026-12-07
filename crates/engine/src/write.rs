@@ -214,7 +214,9 @@ impl Engine {
     /// A snapshot transaction reads from a snapshot that is older than
     /// its wait for the sequence lock. So a wait ends in a serialisation
     /// failure when the holder commits. The transaction then starts again
-    /// with a new snapshot, as long as the lock wait lasts.
+    /// with a new snapshot, as long as the lock wait lasts. These starts do
+    /// not count against the 3 runs of a transaction: a serialisation
+    /// failure or a deadlock after the lock wait still gets its runs again.
     pub async fn write_with<'env, T: Any + Send + Sync>(
         &self,
         actor: &Actor,
@@ -225,7 +227,7 @@ impl Engine {
     ) -> Result<T> {
         let lock_wait = self.config.limits.lock_wait;
         let deadline = Instant::now() + lock_wait;
-        let mut attempt = 0;
+        let (mut attempt, mut restarts) = (0, 0);
         loop {
             attempt += 1;
             let wait = if mode.snapshot {
@@ -242,9 +244,10 @@ impl Engine {
                 .await;
             if mode.snapshot && Instant::now() < deadline && repeats(&result) {
                 let _ = tx.rollback().await;
+                restarts += 1;
                 continue;
             }
-            if let Some(value) = settle(tx, result, attempt).await? {
+            if let Some(value) = settle(tx, result, attempt - restarts).await? {
                 return Ok(value);
             }
         }
