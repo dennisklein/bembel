@@ -273,7 +273,7 @@ mise installs the tools and runs the tasks. There is no Makefile.
 ```toml
 # mise.toml (excerpt)
 [tasks.build]
-run = "npm --prefix ui ci && npm --prefix ui run build && cargo build --release"
+run = "deploy/dev/build.sh"   # npm ci and build in ui/, then cargo build --release --locked -p bembel
 
 [tasks."dev:up"]
 run = "deploy/dev/up.sh"
@@ -284,9 +284,10 @@ run = "deploy/dev/down.sh"
 
 | Task | Does |
 |---|---|
-| `mise run build` | Builds the UI, then the binary with the UI embedded (`rust-embed`). |
+| `mise run build` | Builds the UI when `ui/package.json` exists, then the binary with the UI embedded (`rust-embed`). |
 | `mise run test` | `cargo nextest run` and the UI tests; see [testing](/bembel/design/testing/). |
-| `mise run lint` | `cargo fmt --check`, `cargo clippy -D warnings`, UI lint, `helm lint`, `ansible-lint`, `rubocop` for the Ohai plugin. |
+| `mise run test:chart`, `test:integrations` | The chart checks; the tests of the Ansible collection and the Cinc cookbook. |
+| `mise run lint` | `cargo fmt --check`, `cargo clippy -D warnings`, UI lint, `helm lint --strict`, `ansible-test sanity` for the Ansible collection, `rubocop` for the Ohai plugin. |
 | `mise run docs` | Builds this site. |
 | `mise run db:up`, `db:down` | Starts or stops a PostgreSQL container for local mode. |
 | `mise run dev:up` | Creates the kind cluster `bembel-dev` (see below). |
