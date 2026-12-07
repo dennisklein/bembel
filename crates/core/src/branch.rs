@@ -188,8 +188,10 @@ text_enum! {
         RecordChangedOnMain => "record.changed-on-main",
         KeyTaken => "key.taken",
         GraphEndFull => "graph.end-full",
+        TreeCycle => "tree.cycle",
         RefRetired => "ref.retired",
         RefProposed => "ref.proposed",
+        RefUnknown => "ref.unknown",
         LifecycleTransition => "lifecycle.transition",
         WordBothChanged => "word.both-changed",
         WordRetired => "word.retired",
@@ -436,6 +438,6 @@ mod tests {
         assert!("feature/x".parse::<BranchSel>().is_err());
         assert!(BranchState::Approved.takes_commands());
         assert!(!BranchState::Joined.takes_commands());
-        assert_eq!(ConflictType::ALL.len(), 10);
+        assert_eq!(ConflictType::ALL.len(), 12);
     }
 }

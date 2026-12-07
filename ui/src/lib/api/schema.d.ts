@@ -1977,7 +1977,7 @@ export interface components {
          * @description The type of a conflict of the forecast.
          * @enum {string}
          */
-        ConflictType: "field.both-changed" | "record.deleted-on-main" | "record.changed-on-main" | "key.taken" | "graph.end-full" | "ref.retired" | "ref.proposed" | "lifecycle.transition" | "word.both-changed" | "word.retired";
+        ConflictType: "field.both-changed" | "record.deleted-on-main" | "record.changed-on-main" | "key.taken" | "graph.end-full" | "tree.cycle" | "ref.retired" | "ref.proposed" | "ref.unknown" | "lifecycle.transition" | "word.both-changed" | "word.retired";
         /**
          * @description The kind of total that a list adds.
          * @enum {string}
