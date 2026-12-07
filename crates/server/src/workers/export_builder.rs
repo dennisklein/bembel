@@ -67,18 +67,19 @@ impl Worker for ExportBuilder {
                 break;
             }
             let lease_name = format!("export:{space}/{target}");
-            if !lease::hold(state, &lease_name, PERIOD).await? {
+            let Some(lease) = lease::hold(state, &lease_name, PERIOD).await? else {
                 continue;
-            }
-            let outcome = build::run(
+            };
+            let build = build::run(
                 &state.engine,
                 &StoredQuery,
                 &signer,
                 &space,
                 &target,
                 Mode::Auto,
-            )
-            .await;
+            );
+            // The writes of the build check the lease of the target.
+            let outcome = lease::fenced(lease, build).await;
             crate::metrics::observe_build(&space, target.as_str(), &outcome);
             match outcome {
                 Ok(outcome) => {

@@ -97,6 +97,8 @@ pub async fn read_batch(state: &AppState, sinks: &[Arc<dyn Sink>]) -> Result<usi
         .execute(&mut *tx)
         .await
         .db()?;
+    // The lease of the reader, when it runs as a worker.
+    bembel_engine::write::before_commit(&mut tx, &()).await?;
     tx.commit().await.db()?;
     Ok(events.len())
 }

@@ -89,7 +89,7 @@ async fn two_runners_never_hold_one_lease(pool: PgPool) {
         let held: Vec<usize> = held
             .into_iter()
             .enumerate()
-            .filter_map(|(i, r)| r.expect("hold").then_some(i))
+            .filter_map(|(i, r)| r.expect("hold").map(|_| i))
             .collect();
         assert_eq!(held.len(), 1, "{held:?}");
         assert_eq!(
@@ -107,11 +107,13 @@ async fn two_runners_never_hold_one_lease(pool: PgPool) {
         lease::hold(&replicas[other], "reaper", Duration::from_secs(60))
             .await
             .expect("hold")
+            .is_some()
     );
     assert!(
-        !lease::hold(&replicas[holder], "reaper", Duration::from_secs(60))
+        lease::hold(&replicas[holder], "reaper", Duration::from_secs(60))
             .await
             .expect("hold")
+            .is_none()
     );
 }
 
@@ -144,6 +146,93 @@ async fn a_lost_lease_fails_the_check(pool: PgPool) {
     let problem = old.check(&mut tx).await.expect_err("the lease is lost");
     assert_eq!(problem.code, Code::ServerError);
     new.check(&mut tx).await.expect("the new holder has it");
+}
+
+#[sqlx::test(migrator = "bembel_store::MIGRATOR")]
+async fn a_stale_lease_holder_cannot_write(pool: PgPool) {
+    use bembel_core::dto::branches::BranchCreate;
+    use bembel_core::{BranchSel, SpaceName, SubjectKind};
+    use bembel_testkit::db;
+
+    let mut conn = pool.acquire().await.expect("conn");
+    let team = db::team(&mut conn, "infra").await;
+    db::space(&mut conn, "cfg", &team, &[]).await;
+    let person = db::subject(&mut conn, SubjectKind::Person, "ada", None).await;
+    let agent = db::subject(&mut conn, SubjectKind::Agent, "ada/helper", Some(person)).await;
+    let helper = bembel_core::Actor {
+        acts_for: Some(person),
+        ..db::session(agent)
+    };
+    let mut state = replica(&pool);
+    state.engine = state
+        .engine
+        .clone()
+        .with_access(Arc::new(bembel_engine::AllowAll));
+    let cfg: SpaceName = "cfg".parse().expect("space");
+    let input: BranchCreate = serde_json::from_value(json!({"name": "agent/old"})).expect("input");
+    state
+        .engine
+        .branch_create(&helper, &cfg, input)
+        .await
+        .expect("branch");
+    sqlx::query("UPDATE branch SET head_at = head_at - interval '31 days' WHERE NOT is_main")
+        .execute(&pool)
+        .await
+        .expect("age");
+
+    // runner-a loses the lease to runner-b.
+    let short = Duration::from_millis(300);
+    let old = lease::take(&pool, "runner-a", "reaper", short)
+        .await
+        .expect("take")
+        .expect("lease");
+    tokio::time::sleep(short + Duration::from_millis(200)).await;
+    let new = lease::take(&pool, "runner-b", "reaper", TTL)
+        .await
+        .expect("take")
+        .expect("lease");
+    let state_of = || async {
+        sqlx::query_scalar::<_, String>("SELECT state FROM branch WHERE NOT is_main")
+            .fetch_one(&pool)
+            .await
+            .expect("state")
+    };
+
+    // The writes of the stale holder roll back: engine writes and an
+    // outbox batch.
+    let problem = lease::fenced(old.clone(), state.engine.close_idle_agent_branches())
+        .await
+        .expect_err("the lease is lost");
+    assert_eq!(problem.code, Code::ServerError);
+    assert_eq!(state_of().await, "open");
+    let actor = bembel_testkit::db::loose_session();
+    let write = state
+        .engine
+        .write(&actor, &cfg, &BranchSel::Main, false, |_| {
+            Box::pin(async { Ok(()) })
+        });
+    assert!(lease::fenced(old.clone(), write).await.is_err());
+    sqlx::query("INSERT INTO outbox (space, seq, event) VALUES (1, 1, '{}')")
+        .execute(&pool)
+        .await
+        .expect("outbox row");
+    let sinks: Vec<Arc<dyn Sink>> = Vec::new();
+    assert!(
+        lease::fenced(old, outbox::read_batch(&state, &sinks))
+            .await
+            .is_err()
+    );
+    assert_eq!(open_rows(&pool).await, 1);
+
+    // The new holder writes.
+    let closed = lease::fenced(new.clone(), state.engine.close_idle_agent_branches())
+        .await
+        .expect("the holder writes");
+    assert_eq!((closed, state_of().await.as_str()), (1, "closed"));
+    let read = lease::fenced(new, outbox::read_batch(&state, &sinks))
+        .await
+        .expect("the holder reads");
+    assert_eq!((read, open_rows(&pool).await), (1, 0));
 }
 
 /// A sink that keeps the ids it got. It fails once when `fail` is set.

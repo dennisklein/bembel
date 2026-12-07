@@ -4,13 +4,19 @@
 //! A lease has a holder, a `generation` and an end time in database time.
 //! Each take by a new holder raises `generation`; a renewal by the holder
 //! keeps it. A write of the holder checks holder and generation in its own
-//! transaction with [`Lease::check`].
+//! transaction with [`Lease::check`]: [`fenced`] runs work so that each
+//! write transaction of the engine in it does the check before its commit.
+//! A holder that lost its lease fails and rolls back.
 
+use std::any::Any;
+use std::future::Future;
 use std::sync::{Arc, LazyLock, Mutex, Weak};
 use std::time::Duration;
 
 use bembel_core::{Config, Problem, Result};
+use bembel_engine::{CommitHook, with_commit_hook};
 use bembel_store::{Conn, DbResultExt, Pool, sqlx};
+use futures::future::BoxFuture;
 use tokio_util::sync::CancellationToken;
 
 use crate::state::AppState;
@@ -128,6 +134,26 @@ impl Lease {
     }
 }
 
+/// The commit hook of a lease: each write transaction checks the lease.
+struct Fence(Lease);
+
+impl CommitHook for Fence {
+    fn before_commit<'a>(
+        &'a self,
+        conn: &'a mut Conn,
+        _value: &'a (dyn Any + Send + Sync),
+    ) -> BoxFuture<'a, Result<()>> {
+        Box::pin(self.0.check(conn))
+    }
+}
+
+/// Runs the work of a lease holder: each write transaction of the engine
+/// in `work`, and each one that calls `bembel_engine::write::before_commit`,
+/// checks the lease before its commit.
+pub async fn fenced<F: Future>(lease: Lease, work: F) -> F::Output {
+    with_commit_hook(Arc::new(Fence(lease)), work).await
+}
+
 /// Renews a lease every [`RENEW`] until it is dropped. Long work keeps its
 /// lease with it.
 pub struct KeepAlive {
@@ -169,14 +195,14 @@ impl Drop for KeepAlive {
     }
 }
 
-/// Takes or renews the lease of a worker for this replica. `false`:
+/// Takes or renews the lease of a worker for this replica. `None`:
 /// another replica holds it. The lease lives [`TTL`], or one period and
 /// [`RENEW`] for a worker with a longer period, so that the holder keeps
 /// it from one run to the next.
-pub async fn hold(state: &AppState, name: &str, period: Duration) -> Result<bool> {
+pub async fn hold(state: &AppState, name: &str, period: Duration) -> Result<Option<Lease>> {
     let holder = holder(state);
     let ttl = TTL.max(period + RENEW);
-    Ok(take(state.pool(), &holder, name, ttl).await?.is_some())
+    take(state.pool(), &holder, name, ttl).await
 }
 
 /// Gives the lease back at shutdown.

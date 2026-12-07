@@ -126,7 +126,7 @@ The reaper (Later) also removes old inbox rows and chat turns.
 
 - A lease is a row in `job_lease` with a holder, a `generation` and an end time in database time. It lives 2 minutes, or one period and 30 s for a worker with a longer period. The holder renews it at each run.
 - Each take by a new holder raises `generation`. At `SIGTERM` the replica gives its leases back.
-- (Later) Each write of the holder checks holder and generation in the same transaction.
+- Each write of the holder checks holder and generation in its transaction, before the commit: engine writes, export builds, outbox batches and drift sweeps. A holder that lost its lease rolls back. The plain deletes of the reaper and the partition keeper skip the check; a second run deletes nothing more.
 - Scale the Deployment by load. Two replicas are enough for most departments.
 - Replicas add read capacity. Writes of one space serialise.
 - Each replica has a pool of `db.max_conns` (20) and one connection for `LISTEN`. Rule: `replicas × (db.max_conns + 1) + 10 ≤ max_connections`.

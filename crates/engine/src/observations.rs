@@ -873,6 +873,8 @@ impl Engine {
         let pairs = drift_pairs(&mut tx, row.id, &words).await?;
         let now = self.clock.now();
         let pending = refresh_drift(&mut tx, row.id, main, &words, &pairs, now).await?;
+        // The worker checks its lease here.
+        crate::write::before_commit(&mut tx, &()).await?;
         tx.commit().await.db()?;
         if pending.is_empty() {
             return Ok(0);

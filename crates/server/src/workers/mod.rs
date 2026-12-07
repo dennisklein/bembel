@@ -64,15 +64,16 @@ async fn run_one(state: AppState, worker: Arc<dyn Worker>, stop: CancellationTok
             _ = stop.cancelled() => break,
             _ = timer.tick() => {}
         }
-        match lease::hold(&state, worker.name(), worker.period()).await {
-            Ok(true) => {}
-            Ok(false) => continue,
+        let lease = match lease::hold(&state, worker.name(), worker.period()).await {
+            Ok(Some(lease)) => lease,
+            Ok(None) => continue,
             Err(problem) => {
                 tracing::warn!(worker = worker.name(), %problem.code, "the lease check fails");
                 continue;
             }
-        }
-        if let Err(problem) = worker.tick(&state, &stop).await {
+        };
+        // Each write of the run checks the lease in its transaction.
+        if let Err(problem) = lease::fenced(lease, worker.tick(&state, &stop)).await {
             tracing::warn!(worker = worker.name(), %problem.code, detail = ?problem.detail, "the worker run fails");
         }
     }
