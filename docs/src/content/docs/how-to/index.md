@@ -14,6 +14,7 @@ Each guide solves one task with copy-paste steps. For all options, see the [refe
 | Install the Helm chart with a CloudNativePG database, OIDC, an ingress and backups | [Install on Kubernetes](/bembel/how-to/install-kubernetes/) |
 | Start a kind cluster with Bembel and Keycloak, or a local database | [Start the development setup](/bembel/how-to/dev-setup/) |
 | Check backups and restore to a point in time | [Back up and restore](/bembel/how-to/backup-restore/) |
+| Publish a version: image, chart, binaries and integration packages | [Make a release](/bembel/how-to/release/) |
 
 ## Control access
 
