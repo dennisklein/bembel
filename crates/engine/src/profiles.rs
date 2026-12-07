@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use bembel_core::id::{ThingId, Ulid, WordRef};
 use bembel_core::record::{GapRule, ProfileGap};
+use bembel_core::value::REDACTED;
 use bembel_core::{Actor, Code, Context, Problem, Result, SpaceName, Timestamp};
 use bembel_rules::{EvalError, EvalInput, RuleContext, RuleEngine, Snapshot, Value};
 use bembel_store::{Conn, DbResultExt, state};
@@ -28,6 +29,26 @@ struct GapCx<'s> {
     words: &'s WordSet,
     now: Timestamp,
     ctx: RuleContext,
+}
+
+/// The start of the message of an evaluation error of `when`.
+const WHEN_ERROR: &str = "when gives an error: ";
+/// The start of the message of an evaluation error of a rule.
+const RULE_ERROR: &str = "the rule gives an error: ";
+
+/// Replaces the error texts in a gap with `"[redacted]"`, for an agent. An
+/// evaluation error can quote a value of each record that the expression
+/// reads, so the whole error text goes. The messages of failing rules
+/// quote only placeholders, which never show a `sensitive` value.
+pub(crate) fn redact_gap(gap: &mut ProfileGap) {
+    for item in &mut gap.failing {
+        if let Some(start) = [WHEN_ERROR, RULE_ERROR]
+            .into_iter()
+            .find(|start| item.message.starts_with(start))
+        {
+            item.message = format!("{start}{REDACTED}");
+        }
+    }
 }
 
 /// The gap of one record of the snapshot.
@@ -60,7 +81,7 @@ fn gap_of(
             Ok(Value::Bool(true)) => {}
             Ok(other) => gap.failing.push(GapRule {
                 rule: profile.reference.clone(),
-                message: format!("when gives {}, not a bool", other.to_json()),
+                message: format!("{WHEN_ERROR}it gives {}, not a bool", other.to_json()),
             }),
             Err(EvalError::CostExceeded) => gap.failing.push(GapRule {
                 rule: profile.reference.clone(),
@@ -68,7 +89,7 @@ fn gap_of(
             }),
             Err(EvalError::Error(message)) => gap.failing.push(GapRule {
                 rule: profile.reference.clone(),
-                message,
+                message: format!("{WHEN_ERROR}{message}"),
             }),
         }
     }
@@ -86,7 +107,7 @@ fn gap_of(
         let message = match outcome(engine, rule, record, cx.now, &cx.ctx, snapshot) {
             Outcome::Skip | Outcome::Pass => continue,
             Outcome::Fail => compile::message(rule, cx.words, record),
-            Outcome::Error(message) => format!("the rule gives an error: {message}"),
+            Outcome::Error(message) => format!("{RULE_ERROR}{message}"),
             Outcome::CostExceeded => EvalError::CostExceeded.to_string(),
         };
         gap.failing.push(GapRule {
@@ -184,7 +205,8 @@ pub async fn gap(cx: &mut WriteCx<'_>, thing: &ThingId, profile: &WordRef) -> Re
 impl Engine {
     /// `records.profile-gap`: the gap of a record to a profile in a context.
     /// A private branch of another author gives the `404` of an unknown
-    /// branch, as in the other reads.
+    /// branch, as in the other reads. An agent gets `[redacted]` for the
+    /// error texts.
     pub async fn profile_gap(
         &self,
         actor: &Actor,
@@ -220,5 +242,11 @@ impl Engine {
         .await?
         .remove(&thing.ulid)
         .ok_or_else(|| Problem::not_found(format!("no record {thing} in {space}")))
+        .map(|mut gap| {
+            if actor.is_agent() {
+                redact_gap(&mut gap);
+            }
+            gap
+        })
     }
 }

@@ -1460,3 +1460,118 @@ async fn agents_get_redacted_finding_messages_in_lists_and_answers(pool: PgPool)
         messages(&answer.findings.added)
     );
 }
+
+const PORT_TOKEN_RULE: &str = "
+word: rule
+name: lab/port-token
+description: The device of a port has a known token.
+on: lab/port
+check: \"{'vault://kv/known': true}[ref(self, 'port.device').device.token]\"
+level: warning
+message: 'Port {port.name} has a device with an unknown token.'
+";
+
+const PORT_READY: &str = "
+word: profile
+name: lab/port-ready
+description: A port whose device has a known token.
+applies_to: [lab/port]
+rules: [lab/port-token]
+";
+
+/// A rule error can quote a value of a related record. An agent gets the
+/// rule key and `[redacted]` for the error text.
+#[sqlx::test(migrator = "bembel_store::MIGRATOR")]
+async fn agents_get_no_related_values_in_rule_errors(pool: PgPool) {
+    use bembel_core::Context;
+    use bembel_core::dto::rules::FindingsQuery;
+    use bembel_core::record::Finding;
+    let mut w = world(pool).await;
+    let cel = bembel_engine::Engine::new(w.pool.clone(), Default::default(), Default::default());
+    w.engine = w.engine.clone().with_rules(cel.rules);
+    w.seed_words(&lab(), &[PORT_TOKEN_RULE, PORT_READY]).await;
+    let agent = w.agent(&w.person).await;
+    let branch = w.branch(&w.lab, &agent).await;
+    let secret = "vault://kv/secret";
+    let errors = |findings: &[Finding]| -> Vec<String> {
+        findings
+            .iter()
+            .filter(|f| f.rule == "rule.error")
+            .map(|f| f.message.clone())
+            .collect()
+    };
+    let redacted = vec!["lab/port-token@1: [redacted]".to_owned()];
+
+    // The answer of a command of an agent.
+    let answer = w
+        .submit(
+            &agent,
+            &lab(),
+            &branch,
+            json!([
+                {"op": "record.create", "kind": "lab/device",
+                 "set": {"lab/device.name": "n", "lab/device.token": secret}},
+                {"op": "record.create", "kind": "lab/port",
+                 "set": {"lab/port.device": "$0", "lab/port.name": "eth0"}}
+            ]),
+        )
+        .await
+        .unwrap();
+    assert_eq!(errors(&answer.findings.added), redacted);
+    let port = answer.findings.added[0].thing.clone();
+
+    // `findings.list`: the person sees the error text; the agent does not.
+    let query = FindingsQuery {
+        branch: Some(branch),
+        ..FindingsQuery::default()
+    };
+    let real = w
+        .engine
+        .findings_list(&w.person, &lab(), &query)
+        .await
+        .unwrap();
+    let real = errors(&real.items);
+    assert!(real.len() == 1 && real[0].contains(secret), "{real:?}");
+    let page = w
+        .engine
+        .findings_list(&agent, &lab(), &query)
+        .await
+        .unwrap();
+    assert_eq!(errors(&page.items), redacted);
+
+    // A forecast.
+    let real = w.engine.forecast(&w.person, &lab(), &branch).await.unwrap();
+    assert!(
+        errors(&real.result.findings.new)[0].contains(secret),
+        "{:?}",
+        real.result.findings.new
+    );
+    let shown = w.engine.forecast(&agent, &lab(), &branch).await.unwrap();
+    assert_eq!(errors(&shown.result.findings.new), redacted);
+    let text = serde_json::to_string(&shown.result).unwrap();
+    assert!(!text.contains(secret), "{text}");
+    assert_eq!(real.hash, shown.hash);
+
+    // `records.profile-gap`.
+    let BranchSel::Id(id) = branch else {
+        panic!("a branch id")
+    };
+    let profile = "lab/port-ready".parse().unwrap();
+    let gap = |actor| {
+        let (engine, port, profile) = (&w.engine, &port, &profile);
+        async move {
+            engine
+                .profile_gap(actor, &lab(), port, profile, Context::Branch(id))
+                .await
+                .unwrap()
+        }
+    };
+    let real = gap(&w.person).await;
+    assert!(real.failing[0].message.contains(secret), "{real:?}");
+    let shown = gap(&agent).await;
+    assert_eq!(
+        shown.failing[0].message,
+        "the rule gives an error: [redacted]"
+    );
+    assert_eq!(shown.failing[0].rule, real.failing[0].rule);
+}

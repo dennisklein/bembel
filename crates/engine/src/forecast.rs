@@ -38,7 +38,7 @@ use crate::read::{is_redacted, redact_values};
 use crate::rules_run::{self, Impact};
 use crate::wordset::{WordSet, word_of_row};
 use crate::write::{JoinState, TxMode, WriteCx};
-use crate::{gates, holds, primitives, project, word_commands};
+use crate::{gates, holds, primitives, profiles, project, word_commands};
 
 /// The rules step of a join. The engine runs the rule run of the space;
 /// tests give their own findings.
@@ -916,7 +916,8 @@ async fn apply_record(
 
 /// Replaces the `sensitive` and `secret-ref` values of a forecast result
 /// with `"[redacted]"`: in the merged records, in the record conflicts and
-/// in the messages of the new findings. A field counts when one of the
+/// in the messages of the new findings. The error texts of `rule.error`
+/// findings and of gate gaps go as a whole. A field counts when one of the
 /// word sets marks it. `hidden` holds more value texts that the messages
 /// must not show, for example the values of the records of the findings.
 fn redact_result(result: &mut ForecastResult, sets: &[&WordSet], mut hidden: BTreeSet<String>) {
@@ -945,6 +946,12 @@ fn redact_result(result: &mut ForecastResult, sets: &[&WordSet], mut hidden: BTr
         result.findings.new.iter_mut().map(|f| &mut f.message),
         hidden,
     );
+    findings::redact_errors(result.findings.new.iter_mut(), sets);
+    for gate in &mut result.gates {
+        for failure in &mut gate.failing {
+            profiles::redact_gap(&mut failure.gap);
+        }
+    }
 }
 
 /// A stored forecast.

@@ -7,9 +7,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use bembel_core::dto::rules::FindingsQuery;
-use bembel_core::id::{SpaceName, ThingId, Ulid, to_uuid};
+use bembel_core::id::{SpaceName, ThingId, Ulid, WordName, to_uuid};
 use bembel_core::record::{Finding, FindingKey, FindingsDelta, Level, finding_rule};
 use bembel_core::value::REDACTED;
+use bembel_core::word::WordType;
 use bembel_core::{Actor, BranchSel, Page, PageParams, Problem, Result, Values};
 use bembel_store::{Conn, DbResultExt};
 use serde_json::Value;
@@ -136,9 +137,60 @@ pub(crate) fn redact_messages<'a>(
     }
 }
 
+/// True when the text is the key `team/name@release` of a rule that one
+/// of the word sets holds.
+fn is_rule_key(text: &str, sets: &[&WordSet]) -> bool {
+    let Some((name, release)) = text.split_once('@') else {
+        return false;
+    };
+    let (Ok(name), Ok(release)) = (name.parse::<WordName>(), release.parse::<u32>()) else {
+        return false;
+    };
+    sets.iter().any(|words| {
+        words
+            .get(&name)
+            .is_some_and(|w| w.wtype == WordType::Rule && w.release == release)
+    })
+}
+
+/// Replaces the error texts of `rule.error` findings with `"[redacted]"`.
+/// An evaluation error can quote a value of each record that the rule
+/// reads: a reference, a facet, a parent. The finding does not tell which
+/// records these are, so the whole error text goes. The keys of the rules
+/// stay; a part that does not start with a known rule key goes as well.
+pub(crate) fn redact_errors<'a>(
+    findings: impl IntoIterator<Item = &'a mut Finding>,
+    sets: &[&WordSet],
+) {
+    for finding in findings {
+        if finding.rule != finding_rule::RULE_ERROR {
+            continue;
+        }
+        // The run joins the errors of a record as `<key>: <error>; ...`.
+        let mut keys: Vec<&str> = Vec::new();
+        for part in finding.message.split("; ") {
+            if let Some((key, _)) = part.split_once(": ")
+                && is_rule_key(key, sets)
+                && !keys.contains(&key)
+            {
+                keys.push(key);
+            }
+        }
+        finding.message = if keys.is_empty() {
+            REDACTED.to_owned()
+        } else {
+            keys.iter()
+                .map(|key| format!("{key}: {REDACTED}"))
+                .collect::<Vec<_>>()
+                .join("; ")
+        };
+    }
+}
+
 /// Redacts the messages of findings for an agent: the `sensitive` and
 /// `secret-ref` values of the records of the findings, as the branch and
-/// main hold them, give `"[redacted]"`.
+/// main hold them, give `"[redacted]"`, and so does the error text of a
+/// `rule.error` finding.
 pub(crate) async fn redact_findings(
     conn: &mut Conn,
     space: i16,
@@ -149,6 +201,7 @@ pub(crate) async fn redact_findings(
     let things: Vec<Uuid> = findings.iter().map(|f| f.thing.uuid()).collect();
     let texts = record_texts(conn, space, branches, &things, sets).await?;
     redact_messages(findings.iter_mut().map(|f| &mut f.message), texts);
+    redact_errors(findings.iter_mut(), sets);
     Ok(())
 }
 
