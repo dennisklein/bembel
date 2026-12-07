@@ -1,6 +1,7 @@
-//! The words of one space as one branch sees them.
+//! The words of one space as one branch sees them, with the published
+//! words of other spaces that they pin. See `design/words#published-words`.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use bembel_core::field::{FieldDef, FieldType};
 use bembel_core::id::{FieldPath, WordName, WordRef};
@@ -65,6 +66,7 @@ impl WordSet {
     }
 
     /// Loads the words of a branch: each overlay row, else the main row.
+    /// It also loads the published words of other spaces that they pin.
     pub async fn load(
         conn: &mut Conn,
         space: &SpaceName,
@@ -74,11 +76,137 @@ impl WordSet {
     ) -> Result<Self> {
         let rows = state::words_on_branch(conn, id, branch, main).await.db()?;
         let words = rows.iter().map(word_of_row).collect::<Result<Vec<_>>>()?;
-        Ok(Self::new(space.clone(), words))
+        let mut set = Self::new(space.clone(), words);
+        let pins: BTreeSet<WordRef> = set
+            .words
+            .values()
+            .flat_map(|w| set.pins_of(&w.declaration))
+            .collect();
+        set.load_pins(conn, pins).await?;
+        Ok(set)
+    }
+
+    /// The references of a declaration to words of other spaces.
+    pub fn pins_of(&self, declaration: &Declaration) -> Vec<WordRef> {
+        crate::declare::references(declaration)
+            .into_iter()
+            .map(|r| r.target.clone())
+            .filter(|r| r.space.as_ref().is_some_and(|s| *s != self.space))
+            .collect()
+    }
+
+    /// Loads pinned words of other spaces that the set does not hold yet.
+    /// A pin finds a published word in main of its space, in the current
+    /// release or in a joined release. A pin without a published word
+    /// stays out of the set.
+    pub async fn load_pins(
+        &mut self,
+        conn: &mut Conn,
+        pins: impl IntoIterator<Item = WordRef>,
+    ) -> Result<()> {
+        let wanted: Vec<WordRef> = pins
+            .into_iter()
+            .filter(|p| p.space.as_ref().is_some_and(|s| *s != self.space))
+            .filter(|p| p.release.is_some() && !self.pins.contains_key(p))
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .collect();
+        if wanted.is_empty() {
+            return Ok(());
+        }
+        let spaces: Vec<String> = wanted.iter().map(space_of).collect();
+        let names: Vec<String> = wanted.iter().map(|p| p.name.to_string()).collect();
+        let rows: Vec<PinRow> = sqlx::query_as(
+            "SELECT s.name AS space_name, w.space, w.branch, w.name, w.wtype, w.release, \
+             w.revision, w.state, w.published, w.body, w.base, w.base_seq, w.seq \
+             FROM word w JOIN space s ON s.id = w.space \
+             JOIN branch b ON b.id = w.branch AND b.is_main \
+             WHERE (s.name, w.name) IN (SELECT * FROM unnest($1::text[], $2::text[]))",
+        )
+        .bind(&spaces)
+        .bind(&names)
+        .fetch_all(&mut *conn)
+        .await
+        .db()?;
+        let mut older = Vec::new();
+        for pin in wanted {
+            let row = rows
+                .iter()
+                .find(|r| r.space_name == space_of(&pin) && r.row.name == pin.name.to_string());
+            let Some(row) = row.filter(|r| r.row.published) else {
+                continue;
+            };
+            let current = word_of_row(&row.row)?;
+            if Some(current.release) == pin.release {
+                self.pins.insert(pin, current);
+            } else {
+                older.push((pin, current));
+            }
+        }
+        for (pin, current) in older {
+            let body: Option<(Value,)> = sqlx::query_as(
+                "SELECT r.body FROM word_release r JOIN space s ON s.id = r.space \
+                 WHERE s.name = $1 AND r.name = $2 AND r.release = $3",
+            )
+            .bind(space_of(&pin))
+            .bind(pin.name.to_string())
+            .bind(pin.release.and_then(|r| i32::try_from(r).ok()))
+            .fetch_optional(&mut *conn)
+            .await
+            .db()?;
+            if let Some((body,)) = body {
+                let declaration = serde_json::from_value(body)
+                    .map_err(|_| Problem::internal(format!("word release {pin}: bad body")))?;
+                let release = pin.release.unwrap_or(1);
+                self.pins.insert(
+                    pin,
+                    Word {
+                        release,
+                        declaration,
+                        ..current
+                    },
+                );
+            }
+        }
+        Ok(())
     }
 
     pub fn space(&self) -> &SpaceName {
         &self.space
+    }
+
+    /// The packs that check values of pack types.
+    pub fn packs(&self) -> &PackRegistry {
+        &self.packs
+    }
+
+    /// The count of words of the space.
+    pub fn len(&self) -> usize {
+        self.words.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.words.is_empty()
+    }
+
+    /// The highest `seq` of the words of the space.
+    pub fn max_seq(&self) -> i64 {
+        self.words.values().map(|w| w.seq).max().unwrap_or(0)
+    }
+
+    /// The front door: the published words of the space.
+    pub fn published(&self) -> impl Iterator<Item = &Word> {
+        self.words.values().filter(|w| w.published)
+    }
+
+    /// The pinned published words of other spaces.
+    pub fn pins(&self) -> impl Iterator<Item = (&WordRef, &Word)> {
+        self.pins.iter()
+    }
+
+    /// Removes a word of the space and returns it.
+    pub fn take(&mut self, name: &WordName) -> Option<Word> {
+        self.words.remove(name)
     }
 
     pub fn get(&self, name: &WordName) -> Option<&Word> {
@@ -128,6 +256,21 @@ impl WordSet {
         }
         fields
     }
+}
+
+fn space_of(pin: &WordRef) -> String {
+    pin.space
+        .as_ref()
+        .map(ToString::to_string)
+        .unwrap_or_default()
+}
+
+/// A word row of main with the name of its space.
+#[derive(sqlx::FromRow)]
+struct PinRow {
+    space_name: String,
+    #[sqlx(flatten)]
+    row: WordRow,
 }
 
 impl WordLookup for WordSet {
