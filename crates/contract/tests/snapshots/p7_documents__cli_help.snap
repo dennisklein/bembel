@@ -1,0 +1,179 @@
+---
+source: crates/contract/tests/p7_documents.rs
+expression: text
+---
+$ bembel commands --help
+Call the commands operations.
+
+Usage: bembel commands <COMMAND>
+
+Commands:
+  submit  Run a batch of commands on a branch.
+  help    Print this message or the help of the given subcommand(s)
+
+Options:
+  -h, --help  Print help
+
+$ bembel commands submit --help
+Run a batch of commands on a branch.
+
+All commands commit, or none. The answer holds the events and the findings that the batch adds or clears.
+
+Usage: bembel commands submit [OPTIONS] --space <SPACE> --branch <BRANCH>
+
+Options:
+      --space <SPACE>
+          The space in the path.
+
+      --branch <BRANCH>
+          The branch in the path.
+
+      --idempotency-key <IDEMPOTENCY_KEY>
+          The idempotency key: 8 to 255 characters. A retry with the same key and input gives the first answer. When it is missing, a new key is made.
+
+      --commands <VALUE>
+          One JSON value for each flag.
+
+      --dry-run [<BOOL>]
+          True: run the batch and roll it back.
+          
+          [possible values: true, false]
+
+      --json <JSON>
+          The full request body as JSON text. Flags go over it.
+
+      --file <PATH>
+          A file with the full request body (JSON). Flags go over it.
+
+  -o, --output <FORM>
+          The output form. Default: table on a terminal, else json.
+          
+          [possible values: table, json, yaml]
+
+      --url <URL>
+          The base URL of the server, for example https://bembel.example.org.
+          
+          [env: BEMBEL_URL]
+
+      --token <TOKEN>
+          A bmb_* token.
+          
+          [env: BEMBEL_TOKEN]
+
+  -h, --help
+          Print help (see a summary with '-h')
+
+Operation commands.submit: POST /v1/spaces/{space}/branches/{branch}/commands
+
+$ bembel events --help
+Call the events operations.
+
+Usage: bembel events <COMMAND>
+
+Commands:
+  list  List the events of a space after a cursor.
+  help  Print this message or the help of the given subcommand(s)
+
+Options:
+  -h, --help  Print help
+
+$ bembel events list --help
+List the events of a space after a cursor.
+
+Usage: bembel events list [OPTIONS] --space <SPACE>
+
+Options:
+      --space <SPACE>       The space in the path.
+      --after <NUMBER>      The `seq` of the last event that the client has. Default 0.
+      --branch <BRANCH>     `main`, or a branch id. Default: all branches.
+      --types <TYPES>       Event types, separated by commas. `record.*` names a group.
+      --page-size <NUMBER>  
+  -o, --output <FORM>       The output form. Default: table on a terminal, else json. [possible values: table, json, yaml]
+      --url <URL>           The base URL of the server, for example https://bembel.example.org. [env: BEMBEL_URL]
+      --token <TOKEN>       A bmb_* token. [env: BEMBEL_TOKEN]
+  -h, --help                Print help
+
+Operation events.list: GET /v1/spaces/{space}/events
+
+$ bembel operations --help
+Call the operations operations.
+
+Usage: bembel operations <COMMAND>
+
+Commands:
+  get   Read the state of a long-running operation.
+  help  Print this message or the help of the given subcommand(s)
+
+Options:
+  -h, --help  Print help
+
+$ bembel operations get --help
+Read the state of a long-running operation.
+
+A call that runs longer than its time limit answers `202` with `Location: /v1/operations/{op}`. Only the subject that started the operation can read it.
+
+Usage: bembel operations get [OPTIONS] --op <OP>
+
+Options:
+      --op <OP>
+          The op in the path.
+
+  -o, --output <FORM>
+          The output form. Default: table on a terminal, else json.
+          
+          [possible values: table, json, yaml]
+
+      --url <URL>
+          The base URL of the server, for example https://bembel.example.org.
+          
+          [env: BEMBEL_URL]
+
+      --token <TOKEN>
+          A bmb_* token.
+          
+          [env: BEMBEL_TOKEN]
+
+  -h, --help
+          Print help (see a summary with '-h')
+
+Operation operations.get: GET /v1/operations/{op}
+
+$ bembel openapi --help
+Call the openapi operations.
+
+Usage: bembel openapi <COMMAND>
+
+Commands:
+  get   Read the OpenAPI 3.1 document of the contract.
+  help  Print this message or the help of the given subcommand(s)
+
+Options:
+  -h, --help  Print help
+
+$ bembel openapi get --help
+Read the OpenAPI 3.1 document of the contract.
+
+The document comes from the operation registry of the server.
+
+Usage: bembel openapi get [OPTIONS]
+
+Options:
+  -o, --output <FORM>
+          The output form. Default: table on a terminal, else json.
+          
+          [possible values: table, json, yaml]
+
+      --url <URL>
+          The base URL of the server, for example https://bembel.example.org.
+          
+          [env: BEMBEL_URL]
+
+      --token <TOKEN>
+          A bmb_* token.
+          
+          [env: BEMBEL_TOKEN]
+
+  -h, --help
+          Print help (see a summary with '-h')
+
+Operation openapi.get: GET /v1/openapi.json

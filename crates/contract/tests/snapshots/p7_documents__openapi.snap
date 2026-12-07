@@ -1,0 +1,2118 @@
+---
+source: crates/contract/tests/p7_documents.rs
+expression: document
+---
+{
+  "openapi": "3.1.0",
+  "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
+  "info": {
+    "title": "Bembel",
+    "version": "0.1.0",
+    "summary": "The contract of Bembel: the source of truth for the records of an IT department.",
+    "license": {
+      "name": "Apache-2.0",
+      "identifier": "Apache-2.0"
+    }
+  },
+  "servers": [
+    {
+      "url": "/v1"
+    }
+  ],
+  "paths": {
+    "/spaces/{space}/branches/{branch}/commands": {
+      "post": {
+        "operationId": "commands.submit",
+        "tags": [
+          "commands"
+        ],
+        "summary": "Run a batch of commands on a branch.",
+        "description": "All commands commit, or none. The answer holds the events and the findings that the batch adds or clears.",
+        "parameters": [
+          {
+            "name": "space",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,15}$"
+            }
+          },
+          {
+            "name": "branch",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^(main|br_[0-9A-HJKMNP-TV-Z]{26})$"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CommandBatch"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandResult"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "x-bembel-access": {
+          "per_command": true
+        },
+        "x-bembel-agents": true,
+        "x-bembel-auth": [
+          "session",
+          "personal",
+          "service",
+          "agent",
+          "jwt"
+        ],
+        "x-bembel-idempotency": "optional",
+        "x-bembel-timeout": 30,
+        "x-bembel-clients": [
+          "rest",
+          "mcp",
+          "cli",
+          "ui"
+        ]
+      }
+    },
+    "/spaces/{space}/events": {
+      "get": {
+        "operationId": "events.list",
+        "tags": [
+          "events"
+        ],
+        "summary": "List the events of a space after a cursor.",
+        "parameters": [
+          {
+            "name": "space",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,15}$"
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "description": "The `seq` of the last event that the client has. Default 0.",
+              "default": 0
+            },
+            "description": "The `seq` of the last event that the client has. Default 0."
+          },
+          {
+            "name": "branch",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "pattern": "^(main|br_[0-9A-HJKMNP-TV-Z]{26})$",
+              "description": "`main`, or a branch id. Default: all branches."
+            },
+            "description": "`main`, or a branch id. Default: all branches."
+          },
+          {
+            "name": "types",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "Event types, separated by commas. `record.*` names a group."
+            },
+            "description": "Event types, separated by commas. `record.*` names a group."
+          },
+          {
+            "name": "page_size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "uint32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EventList"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "x-bembel-access": {
+          "permission": "space.read",
+          "space": "path"
+        },
+        "x-bembel-agents": true,
+        "x-bembel-auth": [
+          "session",
+          "personal",
+          "service",
+          "agent",
+          "jwt"
+        ],
+        "x-bembel-idempotency": "none",
+        "x-bembel-timeout": 30,
+        "x-bembel-clients": [
+          "rest",
+          "cli",
+          "ui"
+        ]
+      }
+    },
+    "/operations/{op}": {
+      "get": {
+        "operationId": "operations.get",
+        "tags": [
+          "operations"
+        ],
+        "summary": "Read the state of a long-running operation.",
+        "description": "A call that runs longer than its time limit answers `202` with `Location: /v1/operations/{op}`. Only the subject that started the operation can read it.",
+        "parameters": [
+          {
+            "name": "op",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^op_[0-9A-HJKMNP-TV-Z]{26}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperationStatus"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "x-bembel-access": {
+          "own": "operation"
+        },
+        "x-bembel-agents": true,
+        "x-bembel-auth": [
+          "session",
+          "personal",
+          "service",
+          "agent",
+          "jwt"
+        ],
+        "x-bembel-idempotency": "none",
+        "x-bembel-timeout": 30,
+        "x-bembel-clients": [
+          "rest",
+          "cli",
+          "ui"
+        ]
+      }
+    },
+    "/openapi.json": {
+      "get": {
+        "operationId": "openapi.get",
+        "tags": [
+          "openapi"
+        ],
+        "summary": "Read the OpenAPI 3.1 document of the contract.",
+        "description": "The document comes from the operation registry of the server.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "x-bembel-access": {
+          "own": "document"
+        },
+        "x-bembel-agents": true,
+        "x-bembel-auth": [
+          "session",
+          "personal",
+          "service",
+          "agent",
+          "jwt"
+        ],
+        "x-bembel-idempotency": "none",
+        "x-bembel-timeout": 30,
+        "x-bembel-clients": [
+          "rest",
+          "cli"
+        ]
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Bound": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "format": "int64"
+          },
+          {
+            "type": "string"
+          }
+        ],
+        "description": "A bound of a pool domain: a number, or an `integer` field of the pool\nthing."
+      },
+      "BranchPath": {
+        "type": "object",
+        "properties": {
+          "space": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{0,15}$"
+          },
+          "branch": {
+            "type": "string",
+            "pattern": "^(main|br_[0-9A-HJKMNP-TV-Z]{26})$"
+          }
+        },
+        "required": [
+          "space",
+          "branch"
+        ],
+        "description": "The path of an operation of one branch. `main` names the main branch."
+      },
+      "CloudEvent": {
+        "type": "object",
+        "properties": {
+          "specversion": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{0,15}/[a-z][a-z0-9-]{0,15}/[0-9]+$"
+          },
+          "source": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string",
+            "description": "`bembel.` plus the event type."
+          },
+          "subject": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The thing id or the word name of the event."
+          },
+          "time": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "datacontenttype": {
+            "type": "string"
+          },
+          "bembelspace": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{0,15}$"
+          },
+          "bembelbranch": {
+            "type": "string"
+          },
+          "bembelseq": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "bembelactor": {
+            "type": "string",
+            "pattern": "^(person|team|service|agent|system):[0-9A-HJKMNP-TV-Z]{26}$",
+            "description": "The subject kind and id, never a handle."
+          },
+          "bembelactsfor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^(person|team|service|agent|system):[0-9A-HJKMNP-TV-Z]{26}$"
+          },
+          "bembelorigin": {
+            "type": "string",
+            "pattern": "^(ui|cli|mcp|chat|system|adapter:[a-z][a-z0-9-]{0,47})$"
+          },
+          "bembelchangeset": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^cs_[0-9A-HJKMNP-TV-Z]{26}$"
+          },
+          "data": true
+        },
+        "required": [
+          "specversion",
+          "id",
+          "source",
+          "type",
+          "time",
+          "datacontenttype",
+          "bembelspace",
+          "bembelbranch",
+          "bembelseq",
+          "bembelactor",
+          "bembelorigin",
+          "data"
+        ],
+        "description": "An event in an answer and in the outbox: CloudEvents 1.0 in JSON."
+      },
+      "Code": {
+        "type": "string",
+        "enum": [
+          "request.invalid",
+          "auth.required",
+          "auth.invalid-token",
+          "permission.denied",
+          "auth.session-required",
+          "observe.source",
+          "join.approver-kind",
+          "join.self-approval",
+          "not-found",
+          "record.changed",
+          "branch.not-open",
+          "key.taken",
+          "pool.overlap",
+          "pool.exhausted",
+          "graph.end-full",
+          "hold.expired",
+          "gate.cycle",
+          "space.busy",
+          "join.conflicts",
+          "join.stop-findings",
+          "join.gate-closed",
+          "join.stale",
+          "join.rules-timeout",
+          "idempotency.in-progress",
+          "gone",
+          "precondition.failed",
+          "payload.too-large",
+          "validation.failed",
+          "ref.unknown",
+          "word.unknown",
+          "tree.cycle",
+          "lifecycle.transition",
+          "cel.invalid",
+          "query.too-costly",
+          "rule.stop",
+          "join.too-large",
+          "word.breaking",
+          "idempotency.mismatch",
+          "rate.limited",
+          "server.error",
+          "server.unavailable"
+        ],
+        "description": "The stable `code` member of a problem. Clients match on it."
+      },
+      "Command": {
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "op": {
+                "type": "string",
+                "const": "record.create"
+              },
+              "kind": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "pattern": "^([a-z][a-z0-9-]{0,15}:)?[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}(@[1-9][0-9]*)?$",
+                "description": "The kind of a new thing. The record becomes the home record."
+              },
+              "thing": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "pattern": "^(\\$[0-9]+|[a-z][a-z0-9-]{0,15}/[a-z][a-z0-9-]{0,15}:[a-z][a-z0-9-]{0,47}/[0-9A-HJKMNP-TV-Z]{26})$",
+                "description": "The thing of a new facet."
+              },
+              "set": {
+                "type": "object",
+                "additionalProperties": false,
+                "patternProperties": {
+                  "^[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}\\.[a-z][a-z0-9-]{0,47}$": true
+                }
+              },
+              "estimate": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}\\.[a-z][a-z0-9-]{0,47}$"
+                },
+                "description": "The paths whose values are estimates."
+              },
+              "sketch": {
+                "type": "boolean",
+                "description": "True: the record is a sketch and may miss required fields."
+              },
+              "template": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "pattern": "^([a-z][a-z0-9-]{0,15}:)?[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}(@[1-9][0-9]*)?$"
+              },
+              "state": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "The first life-cycle state. Default: the initial state of the kind."
+              }
+            },
+            "description": "`record.create`: a home record (`kind`) or a facet (`thing`).",
+            "required": [
+              "op"
+            ]
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "op": {
+                "type": "string",
+                "const": "record.update"
+              },
+              "thing": {
+                "type": "string",
+                "pattern": "^(\\$[0-9]+|[a-z][a-z0-9-]{0,15}/[a-z][a-z0-9-]{0,15}:[a-z][a-z0-9-]{0,47}/[0-9A-HJKMNP-TV-Z]{26})$"
+              },
+              "set": {
+                "type": "object",
+                "additionalProperties": false,
+                "patternProperties": {
+                  "^[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}\\.[a-z][a-z0-9-]{0,47}$": true
+                }
+              },
+              "unset": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}\\.[a-z][a-z0-9-]{0,47}$"
+                }
+              },
+              "estimate": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}\\.[a-z][a-z0-9-]{0,47}$"
+                }
+              },
+              "final": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}\\.[a-z][a-z0-9-]{0,47}$"
+                },
+                "description": "The paths whose estimate marks go."
+              },
+              "sketch": {
+                "type": [
+                  "boolean",
+                  "null"
+                ],
+                "description": "`false` ends a sketch."
+              },
+              "expect_seq": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int64",
+                "description": "Fail with `409 record.changed` when the record changed after it."
+              }
+            },
+            "required": [
+              "op",
+              "thing"
+            ],
+            "description": "`record.update`. See the patch rules."
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "op": {
+                "type": "string",
+                "const": "record.set-state"
+              },
+              "thing": {
+                "type": "string",
+                "pattern": "^(\\$[0-9]+|[a-z][a-z0-9-]{0,15}/[a-z][a-z0-9-]{0,15}:[a-z][a-z0-9-]{0,47}/[0-9A-HJKMNP-TV-Z]{26})$"
+              },
+              "state": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "op",
+              "thing",
+              "state"
+            ],
+            "description": "`record.set-state`: a life-cycle transition."
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "op": {
+                "type": "string",
+                "const": "record.adopt"
+              },
+              "thing": {
+                "type": "string",
+                "pattern": "^(\\$[0-9]+|[a-z][a-z0-9-]{0,15}/[a-z][a-z0-9-]{0,15}:[a-z][a-z0-9-]{0,47}/[0-9A-HJKMNP-TV-Z]{26})$"
+              },
+              "field": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}\\.[a-z][a-z0-9-]{0,47}$"
+              },
+              "source": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Take the value of this source. Default: the effective value."
+              }
+            },
+            "required": [
+              "op",
+              "thing",
+              "field"
+            ],
+            "description": "`record.adopt`: copies the effective observed value into the intended\nvalue."
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "op": {
+                "type": "string",
+                "const": "record.retire"
+              },
+              "thing": {
+                "type": "string",
+                "pattern": "^(\\$[0-9]+|[a-z][a-z0-9-]{0,15}/[a-z][a-z0-9-]{0,15}:[a-z][a-z0-9-]{0,47}/[0-9A-HJKMNP-TV-Z]{26})$"
+              }
+            },
+            "required": [
+              "op",
+              "thing"
+            ],
+            "description": "`record.retire` and `record.delete`."
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "op": {
+                "type": "string",
+                "const": "record.delete"
+              },
+              "thing": {
+                "type": "string",
+                "pattern": "^(\\$[0-9]+|[a-z][a-z0-9-]{0,15}/[a-z][a-z0-9-]{0,15}:[a-z][a-z0-9-]{0,47}/[0-9A-HJKMNP-TV-Z]{26})$"
+              }
+            },
+            "required": [
+              "op",
+              "thing"
+            ],
+            "description": "`record.retire` and `record.delete`."
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "op": {
+                "type": "string",
+                "const": "edge.connect"
+              },
+              "kind": {
+                "type": "string",
+                "pattern": "^([a-z][a-z0-9-]{0,15}:)?[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}(@[1-9][0-9]*)?$"
+              },
+              "a": {
+                "type": "string",
+                "pattern": "^(\\$[0-9]+|[a-z][a-z0-9-]{0,15}/[a-z][a-z0-9-]{0,15}:[a-z][a-z0-9-]{0,47}/[0-9A-HJKMNP-TV-Z]{26})$"
+              },
+              "b": {
+                "type": "string",
+                "pattern": "^(\\$[0-9]+|[a-z][a-z0-9-]{0,15}/[a-z][a-z0-9-]{0,15}:[a-z][a-z0-9-]{0,47}/[0-9A-HJKMNP-TV-Z]{26})$"
+              },
+              "set": {
+                "type": "object",
+                "additionalProperties": false,
+                "patternProperties": {
+                  "^[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}\\.[a-z][a-z0-9-]{0,47}$": true
+                }
+              }
+            },
+            "required": [
+              "op",
+              "kind",
+              "a",
+              "b"
+            ],
+            "description": "`edge.connect`: an edge is a thing of an edge kind."
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "op": {
+                "type": "string",
+                "const": "edge.disconnect"
+              },
+              "edge": {
+                "type": "string",
+                "pattern": "^(\\$[0-9]+|[a-z][a-z0-9-]{0,15}/[a-z][a-z0-9-]{0,15}:[a-z][a-z0-9-]{0,47}/[0-9A-HJKMNP-TV-Z]{26})$"
+              }
+            },
+            "required": [
+              "op",
+              "edge"
+            ],
+            "description": "`edge.disconnect`."
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "op": {
+                "type": "string",
+                "const": "pool.allocate"
+              },
+              "pool": {
+                "type": "string",
+                "pattern": "^[^#]+(#[a-z][a-z0-9-]{0,47})?$"
+              },
+              "holder": {
+                "type": "string",
+                "pattern": "^(\\$[0-9]+|[a-z][a-z0-9-]{0,15}/[a-z][a-z0-9-]{0,15}:[a-z][a-z0-9-]{0,47}/[0-9A-HJKMNP-TV-Z]{26})$"
+              },
+              "size": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/PoolSize"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "span": {
+                "description": "The named span of the strategy `exact`, in the form of the pool."
+              },
+              "strategy": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/Strategy"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "hold": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "pattern": "^hold_[0-9A-HJKMNP-TV-Z]{26}$",
+                "description": "Take the span inside this change set hold."
+              },
+              "expect_seq": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int64",
+                "description": "Fail with `409 record.changed` when the holder changed after it."
+              }
+            },
+            "required": [
+              "op",
+              "pool",
+              "holder"
+            ],
+            "description": "`pool.allocate`: the server chooses the span."
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "op": {
+                "type": "string",
+                "const": "pool.release"
+              },
+              "pool": {
+                "type": "string",
+                "pattern": "^[^#]+(#[a-z][a-z0-9-]{0,47})?$"
+              },
+              "holder": {
+                "type": "string",
+                "pattern": "^(\\$[0-9]+|[a-z][a-z0-9-]{0,15}/[a-z][a-z0-9-]{0,15}:[a-z][a-z0-9-]{0,47}/[0-9A-HJKMNP-TV-Z]{26})$"
+              },
+              "grace": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "ISO 8601 duration that the span stays reserved."
+              }
+            },
+            "required": [
+              "op",
+              "pool",
+              "holder"
+            ],
+            "description": "`pool.release`."
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "op": {
+                "type": "string",
+                "const": "word.put"
+              },
+              "declaration": {
+                "$ref": "#/components/schemas/Declaration"
+              }
+            },
+            "required": [
+              "op",
+              "declaration"
+            ],
+            "description": "`word.put`: create or change a word."
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "op": {
+                "type": "string",
+                "const": "word.deprecate"
+              },
+              "name": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}$"
+              }
+            },
+            "required": [
+              "op",
+              "name"
+            ],
+            "description": "`word.deprecate` and `word.retire`."
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "op": {
+                "type": "string",
+                "const": "word.retire"
+              },
+              "name": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}$"
+              }
+            },
+            "required": [
+              "op",
+              "name"
+            ],
+            "description": "`word.deprecate` and `word.retire`."
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "op": {
+                "type": "string",
+                "const": "word.publish"
+              },
+              "name": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}$"
+              },
+              "published": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "op",
+              "name",
+              "published"
+            ],
+            "description": "`word.publish`: adds the word to the front door, or removes it."
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "op": {
+                "type": "string",
+                "const": "conflict.resolve"
+              },
+              "thing": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "pattern": "^(\\$[0-9]+|[a-z][a-z0-9-]{0,15}/[a-z][a-z0-9-]{0,15}:[a-z][a-z0-9-]{0,47}/[0-9A-HJKMNP-TV-Z]{26})$"
+              },
+              "word": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "pattern": "^[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}$"
+              },
+              "path": {
+                "type": "string",
+                "description": "The field path of a record, or the JSON pointer into a word."
+              },
+              "take": {
+                "$ref": "#/components/schemas/Take"
+              },
+              "value": {
+                "description": "The value of `take: value`."
+              }
+            },
+            "required": [
+              "op",
+              "path",
+              "take"
+            ],
+            "description": "`conflict.resolve`: clears one conflict of the last forecast."
+          }
+        ],
+        "description": "One command. The member `op` names it."
+      },
+      "CommandBatch": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "commands": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Command"
+            }
+          },
+          "dry_run": {
+            "type": "boolean",
+            "description": "True: run the batch and roll it back.",
+            "default": false
+          }
+        },
+        "required": [
+          "commands"
+        ],
+        "description": "The body of `commands.submit`: an atomic batch for one branch."
+      },
+      "CommandResult": {
+        "type": "object",
+        "properties": {
+          "events": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CloudEvent"
+            }
+          },
+          "findings": {
+            "$ref": "#/components/schemas/FindingsDelta",
+            "description": "The findings that the batch adds or clears."
+          },
+          "head": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The new head `seq` of the branch."
+          }
+        },
+        "required": [
+          "events",
+          "findings",
+          "head"
+        ],
+        "description": "The answer of `commands.submit`."
+      },
+      "Declaration": {
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "word": {
+                "type": "string",
+                "const": "kind"
+              },
+              "name": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}$"
+              },
+              "description": {
+                "type": "string"
+              },
+              "release": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "uint32",
+                "minimum": 0
+              },
+              "published": {
+                "type": "boolean"
+              },
+              "keys": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Landscape key names. A field with `key` gives each value."
+              },
+              "fields": {
+                "type": "object",
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/FieldDef"
+                }
+              },
+              "life_cycle": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/LifeCycle"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "pools": {
+                "type": "object",
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/PoolDecl"
+                },
+                "description": "Named integer pools of each thing. The unnamed pool has the name `\"\"`."
+              },
+              "rules": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^([a-z][a-z0-9-]{0,15}:)?[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}(@[1-9][0-9]*)?$"
+                }
+              }
+            },
+            "required": [
+              "word",
+              "name",
+              "description"
+            ],
+            "description": "A type of thing."
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "word": {
+                "type": "string",
+                "const": "aspect"
+              },
+              "name": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}$"
+              },
+              "description": {
+                "type": "string"
+              },
+              "release": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "uint32",
+                "minimum": 0
+              },
+              "published": {
+                "type": "boolean"
+              },
+              "applies_to": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^([a-z][a-z0-9-]{0,15}:)?[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}(@[1-9][0-9]*)?$"
+                },
+                "description": "The kinds. A kind of another space is a pin of a published word."
+              },
+              "fields": {
+                "type": "object",
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/FieldDef"
+                }
+              },
+              "rules": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^([a-z][a-z0-9-]{0,15}:)?[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}(@[1-9][0-9]*)?$"
+                }
+              }
+            },
+            "required": [
+              "word",
+              "name",
+              "description",
+              "applies_to"
+            ],
+            "description": "A group of fields and rules for one or more kinds."
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "word": {
+                "type": "string",
+                "const": "list"
+              },
+              "name": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}$"
+              },
+              "description": {
+                "type": "string"
+              },
+              "release": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "uint32",
+                "minimum": 0
+              },
+              "published": {
+                "type": "boolean"
+              },
+              "values": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/ListValue"
+                }
+              }
+            },
+            "required": [
+              "word",
+              "name",
+              "description",
+              "values"
+            ],
+            "description": "Ordered allowed values for `enum` and `set` fields."
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "word": {
+                "type": "string",
+                "const": "rule"
+              },
+              "name": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}$"
+              },
+              "description": {
+                "type": "string"
+              },
+              "release": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "uint32",
+                "minimum": 0
+              },
+              "published": {
+                "type": "boolean"
+              },
+              "on": {
+                "type": "string",
+                "pattern": "^([a-z][a-z0-9-]{0,15}:)?[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}(@[1-9][0-9]*)?$",
+                "description": "The kind or aspect whose records the rule checks."
+              },
+              "uses": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string",
+                  "pattern": "^([a-z][a-z0-9-]{0,15}:)?[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}(@[1-9][0-9]*)?$"
+                },
+                "description": "Aliases for words, where the derived aliases clash."
+              },
+              "when": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Precondition. `false` skips the record."
+              },
+              "check": {
+                "type": "string",
+                "description": "Boolean CEL. `true` means the record passes."
+              },
+              "level": {
+                "$ref": "#/components/schemas/Level"
+              },
+              "message": {
+                "type": "string",
+                "description": "Text with `{path}` placeholders."
+              }
+            },
+            "required": [
+              "word",
+              "name",
+              "description",
+              "on",
+              "check",
+              "level",
+              "message"
+            ],
+            "description": "A CEL check with a level."
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "word": {
+                "type": "string",
+                "const": "profile"
+              },
+              "name": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}$"
+              },
+              "description": {
+                "type": "string"
+              },
+              "release": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "uint32",
+                "minimum": 0
+              },
+              "published": {
+                "type": "boolean"
+              },
+              "applies_to": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^([a-z][a-z0-9-]{0,15}:)?[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}(@[1-9][0-9]*)?$"
+                }
+              },
+              "when": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "A record whose `when` is false passes the profile."
+              },
+              "no_sketch": {
+                "type": "boolean"
+              },
+              "no_estimates": {
+                "type": "boolean"
+              },
+              "requires": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}\\.[a-z][a-z0-9-]{0,47}$"
+                }
+              },
+              "rules": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^([a-z][a-z0-9-]{0,15}:)?[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}(@[1-9][0-9]*)?$"
+                }
+              }
+            },
+            "required": [
+              "word",
+              "name",
+              "description",
+              "applies_to"
+            ],
+            "description": "A named set of rules and required fields."
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "word": {
+                "type": "string",
+                "const": "template"
+              },
+              "name": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}$"
+              },
+              "description": {
+                "type": "string"
+              },
+              "release": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "uint32",
+                "minimum": 0
+              },
+              "published": {
+                "type": "boolean"
+              },
+              "kind": {
+                "type": "string",
+                "pattern": "^([a-z][a-z0-9-]{0,15}:)?[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}(@[1-9][0-9]*)?$"
+              },
+              "values": {
+                "type": "object",
+                "additionalProperties": false,
+                "patternProperties": {
+                  "^[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}\\.[a-z][a-z0-9-]{0,47}$": true
+                }
+              },
+              "children": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/TemplateChild"
+                }
+              }
+            },
+            "required": [
+              "word",
+              "name",
+              "description",
+              "kind"
+            ],
+            "description": "Default values and child records for a new record."
+          }
+        ],
+        "description": "The declaration of one word. The member `word` names its type."
+      },
+      "Drift": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "level": {
+            "$ref": "#/components/schemas/Level",
+            "default": "warning"
+          },
+          "task": {
+            "type": "boolean",
+            "description": "True: drift also opens a task for the owner team of the field.",
+            "default": false
+          },
+          "after": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "ISO 8601 duration. Drift gives a finding after this time."
+          }
+        },
+        "description": "The drift rule of a field with mode `both`."
+      },
+      "End": {
+        "type": "string",
+        "enum": [
+          "a",
+          "b"
+        ],
+        "description": "The end of an edge kind that a `ref` field is."
+      },
+      "EventList": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CloudEvent"
+            }
+          },
+          "next_after": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The cursor for the next call."
+          }
+        },
+        "required": [
+          "items",
+          "next_after"
+        ],
+        "description": "The answer of `events.list`."
+      },
+      "EventsQuery": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "after": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The `seq` of the last event that the client has. Default 0.",
+            "default": 0
+          },
+          "branch": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^(main|br_[0-9A-HJKMNP-TV-Z]{26})$",
+            "description": "`main`, or a branch id. Default: all branches."
+          },
+          "types": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Event types, separated by commas. `record.*` names a group."
+          },
+          "page_size": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "uint32",
+            "minimum": 0
+          }
+        },
+        "description": "The query of `events.list`."
+      },
+      "FieldDef": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "type": {
+            "$ref": "#/components/schemas/FieldType"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LocalText"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "description": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LocalText"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "required": {
+            "type": "boolean",
+            "description": "True: a record that is not a sketch must have a value."
+          },
+          "list": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^([a-z][a-z0-9-]{0,15}:)?[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}(@[1-9][0-9]*)?$",
+            "description": "For `enum` and `set`: the list."
+          },
+          "target": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^([a-z][a-z0-9-]{0,15}:)?[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}(@[1-9][0-9]*)?$",
+            "description": "For `ref`: the kind."
+          },
+          "unit": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For `quantity`: a unit of the unit table."
+          },
+          "default": {
+            "description": "A value for new records."
+          },
+          "from": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A `ref` field of the record, with an optional `.field`. The value\ncomes from the referenced record unless the record sets it."
+          },
+          "compute": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A CEL expression. The field is read only."
+          },
+          "key": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A landscape key name. The value becomes a registry key."
+          },
+          "unique": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UniqueScope"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "mode": {
+            "$ref": "#/components/schemas/Mode"
+          },
+          "sources": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "For `observed` and `both`: allowed sources in priority order."
+          },
+          "max_age": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "ISO 8601 duration. Older observed values do not count. Default `P7D`."
+          },
+          "drift": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Drift"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sensitive": {
+            "type": "boolean",
+            "description": "True: never sent to an agent, a log or an export."
+          },
+          "pattern": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For `string`: a regular expression."
+          },
+          "min": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "For `integer`: the lowest value."
+          },
+          "max": {
+            "anyOf": [
+              {
+                "oneOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "const": "none"
+                  }
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For `integer`: the highest value. For an edge end: the limit of\nedges, default 1."
+          },
+          "schema": {
+            "description": "For `json`: a JSON Schema without external `$ref`."
+          },
+          "parent": {
+            "type": "boolean",
+            "description": "For `ref`: this field is the parent link of the kind (tree)."
+          },
+          "end": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/End"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For `ref`: this field is an end of the edge kind (graph)."
+          },
+          "pool": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For `integer`: the value is a span in a pool. Names the `ref` field\nthat points to the pool thing, with an optional `#name`."
+          },
+          "members": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^([a-z][a-z0-9-]{0,15}:)?[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}(@[1-9][0-9]*)?$",
+            "description": "For `text`: the value is the CEL filter of a computed group. Names\nthe kind of the members."
+          }
+        },
+        "required": [
+          "type"
+        ],
+        "description": "The definition of one field of a kind or an aspect."
+      },
+      "FieldType": {
+        "type": "string",
+        "enum": [
+          "string",
+          "text",
+          "integer",
+          "decimal",
+          "boolean",
+          "date",
+          "timestamp",
+          "duration",
+          "quantity",
+          "enum",
+          "set",
+          "ref",
+          "url",
+          "json",
+          "secret-ref",
+          "window",
+          "ip",
+          "cidr",
+          "mac",
+          "units"
+        ],
+        "description": "The type of a field. `ip`, `cidr` and `mac` come from the Network\npack; `units` comes from the Physical pack."
+      },
+      "Finding": {
+        "type": "object",
+        "properties": {
+          "thing": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{0,15}/[a-z][a-z0-9-]{0,15}:[a-z][a-z0-9-]{0,47}/[0-9A-HJKMNP-TV-Z]{26}$"
+          },
+          "rule": {
+            "type": "string",
+            "description": "`team/name@release`, or a name of [`finding_rule`] or of a pack."
+          },
+          "level": {
+            "$ref": "#/components/schemas/Level"
+          },
+          "message": {
+            "type": "string"
+          },
+          "first_seq": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The `seq` at which the finding appeared."
+          }
+        },
+        "required": [
+          "thing",
+          "rule",
+          "level",
+          "message",
+          "first_seq"
+        ],
+        "description": "A finding of a rule for one record."
+      },
+      "FindingKey": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "thing": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{0,15}/[a-z][a-z0-9-]{0,15}:[a-z][a-z0-9-]{0,47}/[0-9A-HJKMNP-TV-Z]{26}$"
+          },
+          "rule": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "thing",
+          "rule"
+        ],
+        "description": "What names a finding: the approver accepts a warning by this pair."
+      },
+      "FindingsDelta": {
+        "type": "object",
+        "properties": {
+          "added": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Finding"
+            }
+          },
+          "cleared": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FindingKey"
+            }
+          }
+        },
+        "required": [
+          "added",
+          "cleared"
+        ],
+        "description": "The findings that a command batch adds or clears."
+      },
+      "Level": {
+        "type": "string",
+        "enum": [
+          "info",
+          "warning",
+          "stop"
+        ],
+        "description": "The level of a rule and of a finding. The order is the severity."
+      },
+      "LifeCycle": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "states": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "initial": {
+            "type": "string"
+          },
+          "transitions": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "description": "From a state to the states that may follow it."
+          }
+        },
+        "required": [
+          "states",
+          "initial",
+          "transitions"
+        ],
+        "description": "The life cycle of a kind: states, the initial state, allowed transitions."
+      },
+      "ListValue": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "type": "string"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LocalText"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "value"
+        ],
+        "description": "One allowed value of a list. Records store only `value`."
+      },
+      "LocalText": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          }
+        ],
+        "description": "Text for forms and docs: one string, or a map of BCP 47 tags."
+      },
+      "Mode": {
+        "type": "string",
+        "enum": [
+          "intended",
+          "observed",
+          "both"
+        ],
+        "description": "Who writes the values of a field."
+      },
+      "OperationPath": {
+        "type": "object",
+        "properties": {
+          "op": {
+            "type": "string",
+            "pattern": "^op_[0-9A-HJKMNP-TV-Z]{26}$"
+          }
+        },
+        "required": [
+          "op"
+        ],
+        "description": "The path of `operations.get`."
+      },
+      "OperationState": {
+        "type": "string",
+        "enum": [
+          "pending",
+          "running",
+          "done",
+          "failed"
+        ],
+        "description": "The state of a long-running operation."
+      },
+      "OperationStatus": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^op_[0-9A-HJKMNP-TV-Z]{26}$"
+          },
+          "state": {
+            "$ref": "#/components/schemas/OperationState"
+          },
+          "progress": {
+            "description": "Free progress data of the operation, for example `{\"done\": 3, \"total\": 9}`."
+          },
+          "result": {
+            "description": "The result when the state is `done`."
+          },
+          "problem": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Problem"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The problem when the state is `failed`."
+          }
+        },
+        "required": [
+          "id",
+          "state",
+          "progress",
+          "result",
+          "problem"
+        ],
+        "description": "The answer of `operations.get`, and the body of a `202` answer."
+      },
+      "PoolDecl": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "min": {
+            "$ref": "#/components/schemas/Bound"
+          },
+          "max": {
+            "$ref": "#/components/schemas/Bound"
+          }
+        },
+        "required": [
+          "min",
+          "max"
+        ],
+        "description": "An integer pool that each thing of a kind has. A pack defines the pools\nof its own kinds in code."
+      },
+      "PoolSize": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0
+          },
+          {
+            "type": "string"
+          }
+        ],
+        "description": "The size of an allocation: a count, or a pack form such as `\"/26\"`."
+      },
+      "Problem": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "description": "`urn:bembel:problem:<code>`."
+          },
+          "code": {
+            "$ref": "#/components/schemas/Code"
+          },
+          "title": {
+            "type": "string"
+          },
+          "status": {
+            "type": "integer",
+            "format": "uint16",
+            "minimum": 0,
+            "maximum": 65535
+          },
+          "detail": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "instance": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The path of the call."
+          },
+          "call_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "type",
+          "code",
+          "title",
+          "status"
+        ],
+        "additionalProperties": true,
+        "description": "A problem document (`application/problem+json`)."
+      },
+      "SpacePath": {
+        "type": "object",
+        "properties": {
+          "space": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{0,15}$"
+          }
+        },
+        "required": [
+          "space"
+        ],
+        "description": "The path of an operation of one space."
+      },
+      "Strategy": {
+        "type": "string",
+        "enum": [
+          "first",
+          "last",
+          "best-fit",
+          "exact"
+        ],
+        "description": "How the server chooses a span."
+      },
+      "Take": {
+        "type": "string",
+        "enum": [
+          "ours",
+          "theirs",
+          "value"
+        ],
+        "description": "Which side a conflict resolution takes."
+      },
+      "TemplateChild": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "type": "string",
+            "pattern": "^([a-z][a-z0-9-]{0,15}:)?[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}(@[1-9][0-9]*)?$"
+          },
+          "count": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0,
+            "default": 1
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The name of each child. `{n}` is the index, from 0."
+          },
+          "link": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}\\.[a-z][a-z0-9-]{0,47}$",
+            "description": "The `ref` field of the child that points to the new record."
+          },
+          "values": {
+            "type": "object",
+            "additionalProperties": false,
+            "patternProperties": {
+              "^[a-z][a-z0-9-]{1,31}/[a-z][a-z0-9-]{0,47}\\.[a-z][a-z0-9-]{0,47}$": true
+            }
+          }
+        },
+        "required": [
+          "kind",
+          "link"
+        ],
+        "description": "Child records that a template adds to a new record."
+      },
+      "UniqueScope": {
+        "type": "string",
+        "enum": [
+          "space"
+        ],
+        "description": "The scope of a unique field."
+      }
+    },
+    "responses": {
+      "Problem": {
+        "description": "A problem document (RFC 9457) with a stable `code`.",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      }
+    },
+    "securitySchemes": {
+      "bearer": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "A `bmb_*` token or a JWT of a trusted issuer."
+      },
+      "session": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "bembel_session",
+        "description": "The browser session. Writes also send `X-Bembel-Csrf`."
+      },
+      "collector": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "x-data-collector-token",
+        "description": "The token of the Chef data collector."
+      }
+    }
+  }
+}
