@@ -19,7 +19,7 @@ A space holds records with its own words, rules, access, main and branches. The 
 | Services | `svc` | Services and their dependencies |
 | Projects | `prj` | Projects, work items, milestones |
 
-This table is an example. Each instance also has the system space `landscape`. It holds the words that all spaces share, for example `landscape/owner`.
+This table is an example. Each instance also has the system space `landscape`. It holds the words that all spaces share, for example `landscape/owner`. A new instance has no landscape words; the admin team adds them.
 
 ## Things, records and facets
 

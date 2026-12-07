@@ -48,7 +48,8 @@ You clear a conflict on the branch with `conflict.resolve`: take `ours`, `theirs
 | `owner` (default) | A person with `join.approve` in the space. The author may approve their own branch. |
 | `four-eyes` | A person with `join.approve` who did not change the branch. |
 
-- A new finding at level `stop` blocks the join. The approver accepts each new `warning`.
+- A new finding at level `stop` blocks the join. The approver accepts each new `warning`: `branches.approve` lists them in `accept`.
+- Under the policy `owner`, a `branches.join` without an approval approves and joins in one call. It accepts all new warnings of the forecast.
 - An approval binds to the hash of the forecast. When main changes the result, the join fails with `409 join.stale`. Run the forecast again and review again.
 - Agents and services never approve and never join.
 
@@ -71,11 +72,18 @@ An editor moves the device `gpu-017` to the rack `R08`.
    ]}
    ```
 
-3. Run `branches.forecast`. It shows one changed record, no conflict and one warning of the rule `facility/mixed-airflow`.
+3. Run `branches.forecast`. It shows one changed record, no conflict and one warning of the rule `facility/mixed-airflow@1`. A finding names the rule with its release.
 4. Ask for a review (`branches.request-review`).
 5. The owner of `phy` accepts the warning and joins (`branches.join` with the forecast hash). Under the policy `owner` this approves and joins in one call.
 
-If a colleague changed `position` on main in the meantime, the forecast lists `field.both-changed`. The editor resolves it and runs the forecast again.
+If a colleague changed `position` on main in the meantime, the forecast lists `field.both-changed` for `physical/device.position`. The editor resolves it and runs the forecast again:
+
+```json
+{"commands": [
+  {"op": "conflict.resolve", "thing": "dc1/phy:device/01JF3Z7T5K8M2Q9W4X6Y1B0C3D",
+   "path": "physical/device.position", "take": "ours"}
+]}
+```
 
 ## Go deeper
 

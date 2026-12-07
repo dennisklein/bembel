@@ -24,10 +24,10 @@ The server chooses the span with a strategy: `first`, `last`, `best-fit` or `exa
 
 | Hold | Made by | Ends |
 |---|---|---|
-| Branch hold | Each `pool.allocate` on a branch | The join turns it into an allocation. Closing the branch frees it. |
+| Branch hold | Each `pool.allocate` on a branch, from a pool on main | The join turns it into an allocation. Closing the branch frees it. |
 | Change set hold | `holds.create` | It expires after 14 days by default, at most after 90 days. `holds.release` frees it earlier. |
 
-A hold sits on main at once. Other branches and main skip it. A hold needs no review.
+A hold sits on main at once. Other branches and main skip it. A hold needs no review. A pool that is new on a branch gives spans without a hold, because no other branch sees that pool.
 
 ## Change sets
 
@@ -51,7 +51,7 @@ The infra team adds a GPU node. The change touches three spaces.
 | 1 | — | `change-sets.create` with the spaces `phy`, `net` and `cfg`. One branch opens in each. |
 | 2 | `net` | `holds.create` keeps four addresses in `192.0.2.0/24` for the set. |
 | 3 | `phy` | `record.create` of the device, then `pool.allocate` of 4 units in rack `R07`. |
-| 4 | `net` | `pool.allocate` with the hold: the address `192.0.2.17` for the new interface. |
+| 4 | `net` | `pool.allocate` with the hold and `size: 1`: the first address of the hold, for example `192.0.2.11`, for the new interface. |
 | 5 | `cfg` | `record.create` of the host `cn-017.example.org` with a reference to the device. |
 | 6 | all | Each owner reviews and joins. `phy` joins first, because the host refers to the device. |
 
