@@ -65,7 +65,7 @@ kubectl rollout status deployment/bembel --timeout=5m
 step "6/6 first team"
 if ! kubectl exec deployment/bembel -c bembel -- \
   bembel admin bootstrap --team infra --oidc-group bembel-admins; then
-  echo "dev-up: bootstrap failed; it also fails when the team infra exists" >&2
+  echo "dev-up: bootstrap failed; see the output of the command above" >&2
 fi
 
 cat <<EOF
