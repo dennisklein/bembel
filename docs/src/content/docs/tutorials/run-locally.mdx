@@ -1,0 +1,188 @@
+---
+title: Run Bembel on your laptop
+description: Build Bembel, start PostgreSQL and a dev Keycloak, bootstrap the first admin team, and log in with the UI and the CLI.
+sidebar:
+  order: 1
+---
+
+import { Steps } from '@astrojs/starlight/components';
+
+You build Bembel from source and run it in local mode: one server process, one PostgreSQL container and one Keycloak container. The first build takes most of the time.
+
+:::note[What you learn]
+- Install the tools with mise and start the database.
+- Start a dev Keycloak, because Bembel logs people in only through OIDC.
+- Bootstrap the first admin team and log in with the browser and with `bembel login`.
+:::
+
+## Before you start
+
+| You need | Check it with |
+|---|---|
+| git, curl, jq, openssl | `jq --version` |
+| Docker or Podman | `docker info` |
+| [mise](https://mise.jdx.dev/) | `mise --version` |
+| Free ports 5432, 8080, 8180 and 9090 | `ss -ltn` |
+
+## Steps
+
+<Steps>
+
+1. Get the code and install the pinned tools.
+
+   ```sh
+   git clone https://github.com/dennisklein/bembel.git
+   cd bembel
+   mise trust
+   mise install
+   ```
+
+   mise reads `mise.toml` and installs Rust, Node and Python at the pinned versions.
+
+2. Start PostgreSQL.
+
+   ```sh
+   mise run db:up
+   ```
+
+   ```text
+   the schema is up to date
+   db-up: PostgreSQL listens on localhost:5432 (database bembel, user bembel)
+   ```
+
+   The task starts the container `bembel-dev-db`, writes the credential files to `.dev/db/` and applies the migrations.
+
+3. Build the binary with the UI in it.
+
+   ```sh
+   mise run build
+   export PATH="$PWD/target/release:$PATH"
+   bembel --version
+   ```
+
+   ```text
+   bembel 0.1.0
+   ```
+
+4. Start Keycloak with the dev realm of the repository.
+
+   ```sh
+   docker run --detach --name bembel-dev-keycloak \
+     --publish 127.0.0.1:8180:8080 \
+     --env KC_BOOTSTRAP_ADMIN_USERNAME=admin --env KC_BOOTSTRAP_ADMIN_PASSWORD=admin \
+     --volume "$PWD/deploy/dev/realm.json:/opt/keycloak/data/import/realm.json:ro" \
+     quay.io/keycloak/keycloak:26.8.2 start-dev --import-realm
+   until curl -sf http://localhost:8180/realms/dev/.well-known/openid-configuration >/dev/null; do sleep 2; done
+   echo keycloak is ready
+   ```
+
+   The realm `dev` has the test persons `admin1` (group `bembel-admins`), `editor1` (`network`) and `viewer1` (`physical`). Each has the password `dev`.
+
+5. Write the secret files and an environment file for Bembel.
+
+   ```sh
+   mkdir -p .dev/oidc .dev/session
+   printf 'bembel-dev-client-secret\n' > .dev/oidc/client-secret
+   openssl rand -base64 32 > .dev/session/key
+   cat > .dev/env <<'EOF'
+   export BEMBEL_CONFIG=deploy/dev/bembel.local.yaml
+   export BEMBEL_AUTH__ISSUER=http://localhost:8180/realms/dev
+   export BEMBEL_AUTH__ALLOW_HTTP_ISSUER=true
+   export BEMBEL_AUTH__CLIENT_SECRET_FILE=.dev/oidc/client-secret
+   export BEMBEL_AUTH__SESSION_KEY_FILE=.dev/session/key
+   export BEMBEL_URL=http://localhost:8080
+   EOF
+   source .dev/env
+   ```
+
+   `deploy/dev/bembel.local.yaml` holds the database settings. A variable `BEMBEL_<SECTION>__<KEY>` goes over the key in the file; see [configuration](/bembel/reference/config/). The CLI reads `BEMBEL_URL`. Git ignores `.dev/`.
+
+6. Apply the migrations and check the configuration.
+
+   ```sh
+   bembel migrate up
+   bembel config check
+   ```
+
+   ```text
+   the schema is up to date
+   the configuration is valid
+   ```
+
+   `migrate up` does nothing when the schema is current. Run it after each `git pull`.
+
+7. Start the server.
+
+   ```sh
+   bembel server
+   ```
+
+   ```text
+   2026-12-07T09:00:00.000000Z  INFO bembel_server::serve: the server listens listen=:8080
+   ```
+
+   Keep this terminal open. Open a second terminal in the repository and run `source .dev/env` and `export PATH="$PWD/target/release:$PATH"` there. `curl http://localhost:8080/readyz` answers `ok`.
+
+8. Bootstrap the first admin team. The team `infra` maps to the OIDC group `bembel-admins`.
+
+   ```sh
+   bembel admin bootstrap --team infra --oidc-group bembel-admins
+   ```
+
+   ```text
+   the team infra (group bembel-admins) has the role admin and owns the space landscape
+   log in at http://localhost:8080
+   ```
+
+   The job writes to the database directly. A second run with the same team does nothing.
+
+9. Log in to the UI. Open `http://localhost:8080`. Bembel sends you to Keycloak. Log in as `admin1` with the password `dev`.
+
+    The desk shows the panel **Set up the landscape**, because the landscape has no space yet.
+
+    :::caution
+    Bembel sets its session cookie with `Secure`. Firefox and Chromium accept it on `http://localhost`. If your browser does not keep the session, use one of them.
+    :::
+
+10. Log in with the CLI.
+
+    ```sh
+    bembel login
+    ```
+
+    ```text
+    Open http://localhost:8180/realms/dev/device?user_code=WXYZ-ABCD
+    or open http://localhost:8180/realms/dev/device and enter the code WXYZ-ABCD
+    logged in as admin1 (person:01JF…); the session is in /home/you/.config/bembel/session.json
+    ```
+
+    Open the link, log in as `admin1` and confirm the code. The CLI waits until you do.
+
+11. Ask the server who you are.
+
+    ```sh
+    bembel me get -o json | jq '{handle: .subject.handle, teams: [.teams[].handle], roles: [.grants[].role]}'
+    ```
+
+    ```json
+    { "handle": "admin1", "teams": ["infra"], "roles": ["admin"] }
+    ```
+
+</Steps>
+
+:::tip
+Scripts and CI jobs use a token instead of a login: set `BEMBEL_TOKEN` to a `bmb_*` token. See [tokens](/bembel/design/access/#tokens).
+:::
+
+## Stop and clean up
+
+- Stop the server with <kbd>Ctrl</kbd>+<kbd>C</kbd>.
+- Remove Keycloak: `docker rm -f bembel-dev-keycloak`.
+- Remove the database and its data: `mise run db:down`.
+
+Keycloak runs in dev mode and keeps no data. After a restart, run step 4 again and log in again.
+
+:::note[Next]
+- [Your first change](/bembel/tutorials/first-change/): create a Network space and join a branch.
+- [Development setup](/bembel/design/operations/#development-setup): the same stack in a kind cluster with `mise run dev:up`.
+:::

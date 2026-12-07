@@ -1,0 +1,182 @@
+---
+title: Add a field
+description: Change the words of a space on a branch. Add a field and a CEL rule, see the rule finding, fix it and join.
+sidebar:
+  order: 3
+---
+
+import { Steps } from '@astrojs/starlight/components';
+
+Words say what a space can hold: kinds, aspects, fields, lists and rules. Words are data, so you change them on a branch as you change records. No code release is necessary.
+
+:::note[What you learn]
+- Add a field to a pack kind with your own aspect.
+- Check a CEL rule before you save it.
+- See the finding of the rule, clear it and join the words into main.
+:::
+
+## Before you start
+
+- Do [Your first change](/bembel/tutorials/first-change/). The space `net` has the subnet `192.0.2.0/24` on main.
+- Work in the repository root with `source .dev/env` done.
+
+You add the aspect `infra/ownership` with the field `contact` to `network/prefix`. The pack words stay as they are: your team owns the new words.
+
+## Steps
+
+<Steps>
+
+1. Open a branch.
+
+   ```sh
+   BRANCH=$(bembel branches create --space net --name prefix-contact -o json | jq -r .id)
+   ```
+
+2. Add the aspect with one optional field.
+
+   ```sh
+   cat > aspect.json <<'EOF'
+   {"commands": [{"op": "word.put", "declaration": {
+     "word": "aspect", "name": "infra/ownership",
+     "description": "The team that answers for a prefix.",
+     "applies_to": ["network/prefix"],
+     "fields": {"contact": {"type": "string", "pattern": "^[^@ ]+@[^@ ]+$",
+                            "description": "The mail address of the team."}}}}]}
+   EOF
+   bembel commands submit --space net --branch "$BRANCH" --file aspect.json \
+     -o json | jq '[.events[].type]'
+   ```
+
+   ```json
+   ["bembel.word.changed"]
+   ```
+
+   The field is in use on the branch at once. Main does not see it before the join.
+
+3. Write a rule: each subnet names a contact.
+
+   ```sh
+   cat > rule.json <<'EOF'
+   {"word": "rule", "name": "infra/prefix-has-contact",
+    "description": "Each subnet names a contact.",
+    "on": "network/prefix",
+    "when": "self.prefix.role == 'subnet'",
+    "check": "has(self.ownership.contact)",
+    "level": "warning",
+    "message": "The subnet {prefix.cidr} has no contact."}
+   EOF
+   ```
+
+   `prefix` and `ownership` are aliases: the last part of each word name. `has()` tests for an absent value. See the [CEL reference](/bembel/reference/cel/).
+
+4. Check the rule against the words of the branch.
+
+   ```sh
+   bembel declarations check --space net --context "branch:$BRANCH" \
+     --declaration "$(cat rule.json)" -o json | jq '{ok, errors}'
+   ```
+
+   ```json
+   { "ok": true, "errors": [] }
+   ```
+
+   The check does not write. A typo, for example `self.ownership.contakt`, gives an error with a JSON pointer, and a line and column in the CEL text.
+
+5. Save the rule on the branch.
+
+   ```sh
+   bembel commands submit --space net --branch "$BRANCH" \
+     --json "$(jq -c '{commands: [{op: "word.put", declaration: .}]}' rule.json)" \
+     -o json | jq '[.findings.added[] | {rule, level, message}]'
+   ```
+
+   ```json
+   [ { "rule": "infra/prefix-has-contact@1", "level": "warning",
+       "message": "The subnet 192.0.2.0/24 has no contact." } ]
+   ```
+
+   The rule runs at once for the subnets on the branch. The subnet has no contact, so you get a finding.
+
+6. Forecast the join.
+
+   ```sh
+   bembel branches forecast --space net --branch "$BRANCH" \
+     -o json | jq '{words: [.result.words[] | {name, change}], new: [.result.findings.new[].rule]}'
+   ```
+
+   ```json
+   {
+     "words": [ { "name": "infra/ownership", "change": "created" },
+                { "name": "infra/prefix-has-contact", "change": "created" } ],
+     "new": ["infra/prefix-has-contact@1"]
+   }
+   ```
+
+7. Clear the finding: give the subnet a contact.
+
+   ```sh
+   PREFIX=$(bembel records query --space net --of network/prefix -o json | jq -r '.items[0].id')
+   bembel commands submit --space net --branch "$BRANCH" --json "$(jq -nc --arg t "$PREFIX" \
+     '{commands: [{op: "record.update", thing: $t,
+                   set: {"infra/ownership.contact": "network@example.org"}}]}')" \
+     -o json | jq '[.findings.cleared[].rule]'
+   ```
+
+   ```json
+   ["infra/prefix-has-contact@1"]
+   ```
+
+8. Forecast again and keep the hash.
+
+   ```sh
+   HASH=$(bembel branches forecast --space net --branch "$BRANCH" -o json \
+     | tee forecast.json | jq -r .hash)
+   jq '{counts, new: (.result.findings.new | length)}' forecast.json
+   ```
+
+   ```json
+   { "counts": { "created": 0, "changed": 1, "retired": 0, "deleted": 0 }, "new": 0 }
+   ```
+
+9. Join. The space has the join policy `owner`, and you are a valid approver, so one call approves and joins.
+
+   ```sh
+   bembel branches join --space net --branch "$BRANCH" --forecast-hash "$HASH" \
+     -o json | jq '{words_version}'
+   ```
+
+   ```json
+   { "words_version": 2 }
+   ```
+
+   The join moves `words_version` of the space, because words changed.
+
+10. Read the new word on main.
+
+    ```sh
+    bembel words get --space net --team infra --name ownership \
+      -o json | jq '{name, release, revision, state}'
+    ```
+
+    ```json
+    { "name": "infra/ownership", "release": 1, "revision": 1, "state": "active" }
+    ```
+
+</Steps>
+
+In the UI, the page `http://localhost:8080/spaces/net/words` lists the words of the space with their use counts. Each new subnet without a contact now gets the warning on its branch.
+
+## Levels
+
+| Level | On a branch | At the join |
+|---|---|---|
+| `info` | Shown | Listed |
+| `warning` | Shown | The approver accepts it |
+| `stop` | Shown | Blocks the join |
+
+A new rule acts at `stop` only after its own join, because nobody reviewed it before. An additive change, for example a new optional field, gives a new revision. A breaking change, for example a required field, gives `422 word.breaking`.
+
+:::note[Next]
+- [Feed Ansible](/bembel/tutorials/feed-ansible/): read hosts from Bembel and send facts back.
+- Depth: [words](/bembel/design/words/), [rules](/bembel/design/rules/), [breaking changes](/bembel/design/words/#breaking-changes).
+:::

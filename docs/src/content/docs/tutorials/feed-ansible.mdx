@@ -1,0 +1,200 @@
+---
+title: Feed Ansible
+description: Install the bembel.core collection, read hosts with the inventory plugin, run a playbook, send facts back and see drift.
+sidebar:
+  order: 4
+---
+
+import { Steps } from '@astrojs/starlight/components';
+
+Bembel holds the intended facts of a host. Ansible reads them through the inventory plugin and sends the observed facts back through a callback plugin. When the two differ, Bembel shows drift.
+
+:::note[What you learn]
+- Add a host kind and one host to a config space.
+- Pin a team query and make a service token for Ansible.
+- Run a playbook with `bembel.core.inventory` and `bembel.core.facts`, then read the drift.
+:::
+
+## Before you start
+
+- Do [Run Bembel on your laptop](/bembel/tutorials/run-locally/). Work in the repository root with `source .dev/env` done.
+- Install ansible-core 2.16 or later: `python3 -m pip install ansible-core`.
+
+The host `web-01.example.org` does not exist. The inventory sets `ansible_connection: local`, so the play runs on your laptop and reports the facts of your laptop.
+
+## Steps
+
+<Steps>
+
+1. Create the team `config` and its space `cfg`.
+
+   ```sh
+   bembel teams create --handle config --oidc-group config --title Config
+   bembel spaces create --name cfg --title Config --owner-team config -o json | jq -r .name
+   ```
+
+2. Add the host words and one host on a branch. `os-image` has the mode `both`: an intended value from Bembel and observed values from Ansible.
+
+   ```sh
+   BRANCH=$(bembel branches create --space cfg --name hosts -o json | jq -r .id)
+   cat > words.json <<'EOF'
+   {"commands": [
+     {"op": "word.put", "declaration": {"word": "kind", "name": "config/host",
+       "description": "A named logical system.", "keys": ["fqdn"], "fields": {
+         "fqdn": {"type": "string", "key": "fqdn", "required": true},
+         "role": {"type": "string"},
+         "os-image": {"type": "string", "mode": "both", "sources": ["ansible"],
+                      "drift": {"level": "warning", "task": true}},
+         "kernel": {"type": "string", "mode": "observed", "sources": ["ansible"]},
+         "vcpus": {"type": "integer", "mode": "observed", "sources": ["ansible"]},
+         "memory": {"type": "integer", "mode": "observed", "sources": ["ansible"]}}}},
+     {"op": "word.put", "declaration": {"word": "aspect", "name": "config/run",
+       "description": "The last configuration run.", "applies_to": ["config/host"], "fields": {
+         "status": {"type": "string", "mode": "observed", "sources": ["ansible"]},
+         "counts": {"type": "json", "mode": "observed", "sources": ["ansible"]},
+         "playbook": {"type": "string", "mode": "observed", "sources": ["ansible"]}}}}]}
+   EOF
+   cat > host.json <<'EOF'
+   {"commands": [{"op": "record.create", "kind": "config/host", "set": {
+     "config/host.fqdn": "web-01.example.org", "config/host.role": "web",
+     "config/host.os-image": "rocky-9.5"}}]}
+   EOF
+   bembel commands submit --space cfg --branch "$BRANCH" --file words.json -o json >/dev/null
+   bembel commands submit --space cfg --branch "$BRANCH" --file host.json -o json >/dev/null
+   HASH=$(bembel branches forecast --space cfg --branch "$BRANCH" -o json | jq -r .hash)
+   bembel branches join --space cfg --branch "$BRANCH" --forecast-hash "$HASH" -o json >/dev/null
+   ```
+
+   The join brings the words and the host into main. [Add a field](/bembel/tutorials/add-a-field/) shows each step with its output.
+
+3. Pin a team query. It selects the hosts of the inventory. Without `vars`, the server sends the default `bembel_*` variables.
+
+   ```sh
+   cat > query.json <<'EOF'
+   {"query": "ansible-hosts", "reach": "team", "team": "config", "space": "cfg", "of": "config/host"}
+   EOF
+   bembel queries put --name ansible-hosts --file query.json -o json | jq .revision
+   ```
+
+   The command prints the revision `1`. The plugin needs the pin `ansible-hosts@1`. A new revision never changes what a pinned run reads.
+
+4. Make a service for Ansible, grant it the role `observer` in `cfg`, and make its token.
+
+   ```sh
+   SVC=$(bembel services create --name ansible --space cfg --sources ansible -o json | jq -r .id)
+   bembel grants create --subject "$SVC" --role observer --space cfg -o json | jq -r .role
+   export BEMBEL_TOKEN=$(bembel tokens create --subject "$SVC" --kind service \
+     --scopes read,observe --spaces cfg --name ansible-lab -o json | jq -r .token)
+   ```
+
+   The grant prints `observer`. The token starts with `bmb_svc_`, and the server shows it one time. `observer` reads the space and posts observations.
+
+5. Install the collection from the repository.
+
+   ```sh
+   ansible-galaxy collection install ./integrations/ansible
+   ```
+
+   The command builds the collection `bembel.core` from its directory and installs it.
+
+6. Make a project with an inventory file and `ansible.cfg`.
+
+   ```sh
+   mkdir -p lab/inventory && cd lab
+   cat > inventory/bembel.yml <<'EOF'
+   plugin: bembel.core.inventory
+   url: http://localhost:8080
+   space: cfg
+   query: ansible-hosts@1
+   compose:
+     ansible_connection: "'local'"
+     ansible_python_interpreter: "'auto_silent'"
+   EOF
+   cat > ansible.cfg <<'EOF'
+   [defaults]
+   inventory = inventory/bembel.yml
+   callbacks_enabled = bembel.core.facts
+
+   [callback_bembel]
+   url = http://localhost:8080
+   space = cfg
+   EOF
+   ```
+
+   Both plugins read the token from `BEMBEL_TOKEN`. The file name of the inventory must end with `bembel.yml`. Never set a `bembel_*` variable in the project; `bembel lint ansible .` finds such clashes.
+
+7. Read the inventory.
+
+   ```sh
+   ansible-inventory --graph
+   ansible-inventory --host web-01.example.org | jq '{bembel_role, bembel_image, bembel_from}'
+   ```
+
+   ```text
+   @all:
+     |--@ungrouped:
+     |--@bembel_role_web:
+     |  |--web-01.example.org
+   ```
+
+   ```json
+   { "bembel_role": "web", "bembel_image": "rocky-9.5", "bembel_from": "live" }
+   ```
+
+8. Write a playbook and run it.
+
+   ```sh
+   cat > site.yml <<'EOF'
+   - name: Show what Bembel knows
+     hosts: bembel_role_web
+     tasks:
+       - name: Print the intended image
+         ansible.builtin.debug:
+           msg: "{{ inventory_hostname }} should run {{ bembel_image }}"
+   EOF
+   ansible-playbook site.yml
+   ```
+
+   ```text
+   TASK [Print the intended image] ************************************************
+   ok: [web-01.example.org] => {
+       "msg": "web-01.example.org should run rocky-9.5"
+   }
+   …
+   [WARNING]: bembel.core.facts: Bembel rejected 3 of 10 items
+   ```
+
+   Fact gathering gives the facts. At the end of the play, the callback posts them and the run status with the source `ansible`. Bembel rejects facts of fields that the space does not have, for example `config/interface.mac`. Your counts depend on your laptop.
+
+9. Read the drift.
+
+   ```sh
+   bembel drift list --space cfg -o json \
+     | jq '.items[] | {field, intended, observed: .observed.value, source: .observed.source}'
+   ```
+
+   ```json
+   { "field": "config/host.os-image", "intended": "rocky-9.5",
+     "observed": "ubuntu-24.04", "source": "ansible" }
+   ```
+
+   Your laptop does not run `rocky-9.5`, so the observed image differs. The drift also gives the finding `drift` and, with `task: true`, a task for the team `config`: `bembel tasks list --space cfg`.
+
+</Steps>
+
+## Clean up
+
+Revoke the token with your own session, then remove the project.
+
+```sh
+unset BEMBEL_TOKEN
+TOKEN_ID=$(bembel tokens list --subject "$SVC" -o json \
+  | jq -r '.items[] | select(.name == "ansible-lab") | .id')
+bembel tokens revoke --token "$TOKEN_ID" -o json | jq .revoked_at
+cd .. && rm -rf lab
+```
+
+:::note[Next]
+- Depth: [Ansible integration](/bembel/design/integrations/#ansible), [intended and observed values](/bembel/design/data-model/#intended-and-observed-values).
+- Run the same stack in Kubernetes: [development setup](/bembel/design/operations/#development-setup).
+:::

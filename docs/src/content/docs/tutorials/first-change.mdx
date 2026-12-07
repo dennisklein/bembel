@@ -1,0 +1,200 @@
+---
+title: Your first change
+description: Create a space with the Network pack, add a subnet and allocate an address on a branch, then forecast, review, approve and join.
+sidebar:
+  order: 2
+---
+
+import { Steps } from '@astrojs/starlight/components';
+
+Every change to records goes to a branch first. The space owner checks the forecast and joins the branch into main. In this tutorial you are the owner, so you do all parts.
+
+:::note[What you learn]
+- Create a space with the words of a pack.
+- Send a batch of commands to a branch and let the server choose an address.
+- Read the forecast, accept a warning, approve and join.
+:::
+
+## Before you start
+
+- Do [Run Bembel on your laptop](/bembel/tutorials/run-locally/). The server runs, and `bembel login` worked as `admin1`.
+- Work in the repository root with `source .dev/env` done.
+
+## Steps
+
+<Steps>
+
+1. Create the space `net` with the Network pack. The team `infra` owns it.
+
+   ```sh
+   bembel spaces create --name net --title Network --owner-team infra --packs network \
+     -o json | jq '{name, owner_team, packs}'
+   ```
+
+   ```json
+   { "name": "net", "owner_team": "infra", "packs": ["network"] }
+   ```
+
+   In the UI: **Admin** > **Spaces** > **Create a space**. Select the pack `network`.
+
+2. List the kinds that the pack gave the space.
+
+   ```sh
+   bembel words list --space net --type kind -o json | jq -r '.items[].name'
+   ```
+
+   ```text
+   network/address
+   network/dhcp-scope
+   …
+   network/zone
+   ```
+
+3. Open a branch and keep its id.
+
+   ```sh
+   BRANCH=$(bembel branches create --space net --name add-web-subnet -o json | jq -r .id)
+   ```
+
+   A branch id looks like `br_01JF…`.
+
+4. Write a batch: a VRF, the subnet `192.0.2.0/24`, a range that keeps `.1` to `.9` for routers, and an address. `$0` names the thing that command 0 creates.
+
+   ```sh
+   cat > subnet.json <<'EOF'
+   {"commands": [
+     {"op": "record.create", "kind": "network/vrf", "set": {"network/vrf.name": "default"}},
+     {"op": "record.create", "kind": "network/prefix", "set": {
+       "network/prefix.vrf": "$0", "network/prefix.cidr": "192.0.2.0/24",
+       "network/prefix.role": "subnet", "network/prefix.gateway": "192.0.2.1"}},
+     {"op": "record.create", "kind": "network/range", "set": {
+       "network/range.subnet": "$1", "network/range.first": "192.0.2.1",
+       "network/range.last": "192.0.2.9", "network/range.purpose": "infrastructure"}},
+     {"op": "record.create", "kind": "network/address", "set": {"network/address.vrf": "$0"}},
+     {"op": "pool.allocate", "pool": "$1", "holder": "$3", "size": 1, "strategy": "first"}
+   ]}
+   EOF
+   ```
+
+5. Send the batch to the branch.
+
+   ```sh
+   bembel commands submit --space net --branch "$BRANCH" --file subnet.json \
+     -o json | jq '{events: [.events[].type], findings: [.findings.added[].rule]}'
+   ```
+
+   ```json
+   { "events": ["bembel.record.created", "bembel.record.created", "bembel.record.created",
+                "bembel.record.created", "bembel.pool.allocated"],
+     "findings": ["dns.no-reverse-zone"] }
+   ```
+
+   The batch is atomic: all five commands apply, or none. The pool skips the network address and the range, so the first free address is `192.0.2.10`. The allocation is a hold on main at once, so no other branch takes the same address.
+
+6. Read the address on the branch, then on main.
+
+   ```sh
+   bembel records query --space net --of network/address --context "branch:$BRANCH" \
+     -o json | jq -r '.items[].values["network/address.ip"]'
+   bembel records query --space net --of network/address -o json | jq '.items | length'
+   ```
+
+   ```text
+   192.0.2.10
+   0
+   ```
+
+   Main does not have the address yet. Only the branch has it.
+
+7. Forecast the join. Keep the answer in a file.
+
+   ```sh
+   bembel branches forecast --space net --branch "$BRANCH" -o json > forecast.json
+   jq '{hash, counts, conflicts: (.result.conflicts | length),
+        warnings: [.result.findings.new[] | {rule, message}]}' forecast.json
+   ```
+
+   ```json
+   {
+     "hash": "9f2c…",
+     "counts": { "created": 4, "changed": 0, "retired": 0, "deleted": 0 },
+     "conflicts": 0,
+     "warnings": [
+       { "rule": "dns.no-reverse-zone",
+         "message": "No reverse zone holds the subnet 192.0.2.0/24 in the view default." }
+     ]
+   }
+   ```
+
+   The forecast runs the join without a change: words, data, rules and gates. A warning does not block the join, but the approver must accept it.
+
+8. Ask for a review.
+
+   ```sh
+   bembel branches request-review --space net --branch "$BRANCH" \
+     --note "Subnet for the web hosts" -o json | jq -r .state
+   ```
+
+   ```text
+   review
+   ```
+
+9. Approve the forecast and accept the warning.
+
+   ```sh
+   bembel branches approve --space net --branch "$BRANCH" \
+     --forecast-hash "$(jq -r .hash forecast.json)" \
+     --accept "$(jq -c '.result.findings.new[0] | {thing, rule}' forecast.json)" \
+     -o json | jq '{accepted: [.accepted[].rule]}'
+   ```
+
+   ```json
+   { "accepted": ["dns.no-reverse-zone"] }
+   ```
+
+   The approval binds to the forecast hash. A new command on the branch makes the approval void.
+
+10. Join the branch into main.
+
+    ```sh
+    bembel branches join --space net --branch "$BRANCH" \
+      --forecast-hash "$(jq -r .hash forecast.json)" -o json | jq '{first_seq, last_seq}'
+    ```
+
+    ```json
+    { "first_seq": 32, "last_seq": 36 }
+    ```
+
+    The join writes the events of the branch to main in one transaction. Your `seq` numbers can differ.
+
+11. Read the address on main.
+
+    ```sh
+    bembel records query --space net --of network/address \
+      -o json | jq -r '.items[].values["network/address.ip"]'
+    ```
+
+    ```text
+    192.0.2.10
+    ```
+
+</Steps>
+
+## Do the review in the UI
+
+1. Open `http://localhost:8080/spaces/net`. The space page lists the open branches.
+2. Open the branch `add-web-subnet`. The tab **Changes** shows each record with its new values.
+3. On the tab **Review**, select **Ask for a review**.
+4. The section **Forecast** shows the counts. Under **New findings**, accept each new warning.
+5. Select **Approve**, then **Join**.
+
+To start a change in the UI, open a kind, for example `network/prefix`, and select **New prefix**, or edit a cell on main. The UI asks you to open a branch first.
+
+:::caution
+A join fails with `409 join.stale` when the branch or main changed after the forecast. Run the forecast again and approve the new hash.
+:::
+
+:::note[Next]
+- [Add a field](/bembel/tutorials/add-a-field/): change the words of `net` on a branch.
+- Depth: [branch and join](/bembel/design/branch-and-join/), [Network pack](/bembel/design/primitives/#network-pack).
+:::
