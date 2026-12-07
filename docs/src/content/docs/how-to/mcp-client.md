@@ -22,7 +22,7 @@ Note the `id`, for example `agent:01JF5D7R2N8M2Q9W4X6Y1B0C3D`. Then create the t
 
 ```sh
 bembel tokens create --kind agent --subject agent:01JF5D7R2N8M2Q9W4X6Y1B0C3D \
-  --scopes read,write --spaces cfg,net --name laptop -o json
+  --scopes read,write --spaces cfg --spaces net --name laptop -o json
 ```
 
 The answer shows `bmb_agt_…` one time. An agent token lives at most 30 days.

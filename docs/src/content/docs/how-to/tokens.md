@@ -71,7 +71,7 @@ An agent acts for you, with your permissions cut to its scopes. It never joins a
 
 ```sh
 bembel agents create --name assistant --description "MCP client on my laptop" -o json
-bembel tokens create --kind agent --subject agent:01JF5D7R… --scopes read,write --spaces cfg,net \
+bembel tokens create --kind agent --subject agent:01JF5D7R… --scopes read,write --spaces cfg --spaces net \
   --name laptop -o json
 ```
 
