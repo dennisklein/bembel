@@ -1,0 +1,98 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.97"
+license = "Apache-2.0"
+repository = "https://github.com/dennisklein/bembel"
+publish = false
+
+[workspace.dependencies]
+# Workspace crates
+bembel-adapters = { path = "crates/adapters" }
+bembel-contract = { path = "crates/contract" }
+bembel-core = { path = "crates/core" }
+bembel-engine = { path = "crates/engine" }
+bembel-packs = { path = "crates/packs" }
+bembel-puller = { path = "crates/puller" }
+bembel-rules = { path = "crates/rules" }
+bembel-server = { path = "crates/server" }
+bembel-store = { path = "crates/store" }
+bembel-testkit = { path = "crates/testkit" }
+
+# External crates, in alphabetical order
+aes-gcm = "0.11.1"
+anyhow = "1.0.105"
+async-trait = "0.1.92"
+axum = { version = "0.8.9", features = ["macros", "multipart"] }
+base64 = "0.23.1"
+bytes = "1.12.2"
+cel = "=0.16.1"
+chrono = { version = "0.4.45", default-features = false, features = ["clock", "serde", "std"] }
+chrono-tz = "0.10.4"
+clap = { version = "4.6.10", features = ["derive", "env"] }
+csv = "1.4.0"
+data-encoding = "2.11.1"
+ed25519-dalek = { version = "3.0.0", features = ["pem", "pkcs8"] }
+futures = "0.3.34"
+hex = "0.4.3"
+http = "1.6.0"
+http-body-util = "0.1.5"
+humantime = "2.4.0"
+insta = { version = "1.49.0", features = ["json", "yaml"] }
+ipnet = { version = "2.12.3", features = ["serde"] }
+jsonschema = { version = "0.64.1", default-features = false }
+jsonwebtoken = { version = "12.0.0", default-features = false, features = ["rust_crypto"] }
+mime_guess = "2.0.5"
+prometheus = { version = "0.14.0", default-features = false }
+proptest = "1.12.0"
+rand = "0.10.4"
+regex = "1.13.2"
+reqwest = { version = "0.13.5", default-features = false, features = ["json", "rustls"] }
+rmcp = { version = "3.12.1", default-features = false, features = ["server", "transport-streamable-http-server"] }
+rrule = "0.14.0"
+rust-embed = { version = "8.14.0", features = ["mime-guess"] }
+schemars = { version = "1.2.3", features = ["chrono04", "uuid1"] }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = { version = "1.0.156", features = ["preserve_order"] }
+serde_json_canonicalizer = "0.4.1"
+serde_urlencoded = "0.7.1"
+serde_yaml_ng = "0.10.0"
+sha2 = "0.11.3"
+sqlx = { version = "0.9.1", default-features = false, features = ["chrono", "derive", "ipnet", "json", "macros", "migrate", "postgres", "runtime-tokio", "tls-rustls-ring-webpki", "uuid"] }
+tar = { version = "0.4.46", default-features = false }
+tempfile = "3.27.0"
+thiserror = "2.0.21"
+tokio = { version = "1.54.1", features = ["full"] }
+tokio-util = "0.7.20"
+tower = { version = "0.5.3", features = ["util"] }
+tower-http = { version = "0.7.1", features = ["limit", "request-id", "set-header", "timeout", "trace"] }
+tracing = "0.1.44"
+tracing-subscriber = { version = "0.3.23", features = ["env-filter", "json"] }
+ulid = { version = "3.0.0", features = ["serde", "uuid"] }
+url = "2.5.9"
+uuid = { version = "1.29.3", features = ["serde", "v4"] }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+dbg_macro = "warn"
+todo = "warn"
+# `Problem` is the error type of the contract. It stays a plain struct.
+large_enum_variant = "allow"
+result_large_err = "allow"
+
+# Small debug info keeps the target directories small.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
+[profile.release]
+lto = "thin"
+strip = true

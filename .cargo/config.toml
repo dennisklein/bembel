@@ -1,0 +1,3 @@
+# Database tests need a PostgreSQL 16 or later. `mise run db:up` starts one.
+[env]
+DATABASE_URL = { value = "postgres://bembel:bembel@localhost:5432/bembel", force = false }
