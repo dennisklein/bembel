@@ -156,3 +156,80 @@ async fn the_pack_pools_give_spans_to_their_holders(pool: PgPool) {
     assert_eq!(set["physical/device.position"]["to"], 2, "{event}");
     assert_eq!(set["physical/device.rack"], json!(rack), "{event}");
 }
+
+/// A pool that is new on a branch gives spans on that branch without a
+/// hold on main: main has no such pool, and no other branch sees it.
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_pool_new_on_the_branch_gives_spans_without_a_hold(pool: PgPool) {
+    let mut conn = pool.acquire().await.unwrap();
+    db::team(&mut conn, "infra").await;
+    let actor = db::session(db::subject(&mut conn, SubjectKind::Person, "ada", None).await);
+    let engine = Engine::new(pool.clone(), Config::default(), bembel_packs::registry())
+        .with_access(Arc::new(AllowAll))
+        .with_rules(Arc::new(NoRules))
+        .with_clock(Arc::new(FakeClock::default()))
+        .with_ids(Arc::new(SeededIds::new(7)));
+    for (name, pack) in [("phy", "physical"), ("net", "network")] {
+        engine
+            .space_create(&actor, &create(name, pack))
+            .await
+            .unwrap();
+    }
+    let on_branch = async |space: &str, commands: Value| -> Value {
+        let name = space.parse().unwrap();
+        let new = BranchCreate {
+            name: "work".into(),
+            visibility: None,
+            change_set: None,
+        };
+        let branch = engine.branch_create(&actor, &name, new).await.unwrap();
+        let batch = serde_json::from_value(json!({"commands": commands})).unwrap();
+        let result = engine
+            .submit(&actor, &name, &BranchSel::Id(branch.id), batch)
+            .await;
+        let result = result.unwrap_or_else(|problem| panic!("{space}: {problem:?}"));
+        serde_json::to_value(result.events.last().unwrap()).unwrap()
+    };
+
+    let event = on_branch(
+        "net",
+        json!([
+            {"op": "record.create", "kind": "network/vrf", "set": {"network/vrf.name": "default"}},
+            {"op": "record.create", "kind": "network/prefix", "set": {
+                "network/prefix.vrf": "$0", "network/prefix.cidr": "192.0.2.0/24",
+                "network/prefix.role": "subnet", "network/prefix.gateway": "192.0.2.1"}},
+            {"op": "record.create", "kind": "network/range", "set": {
+                "network/range.subnet": "$1", "network/range.first": "192.0.2.1",
+                "network/range.last": "192.0.2.9", "network/range.purpose": "infrastructure"}},
+            {"op": "record.create", "kind": "network/address", "set": {"network/address.vrf": "$0"}},
+            {"op": "pool.allocate", "pool": "$1", "holder": "$3", "size": 1, "strategy": "first"}
+        ]),
+    )
+    .await;
+    assert_eq!(event["type"], "bembel.pool.allocated", "{event}");
+    assert_eq!(event["data"]["span"], "192.0.2.10", "{event}");
+    assert_eq!(event["data"]["hold"], Value::Null, "{event}");
+
+    let event = on_branch(
+        "phy",
+        json!([
+            {"op": "record.create", "kind": "physical/rack", "set": {
+                "physical/rack.name": "R07", "physical/rack.height": 42}},
+            {"op": "record.create", "kind": "physical/device", "set": {
+                "physical/device.name": "cn-017"}},
+            {"op": "pool.allocate", "pool": "$0#front", "holder": "$1", "size": 4}
+        ]),
+    )
+    .await;
+    assert_eq!(event["type"], "bembel.pool.allocated", "{event}");
+    assert_eq!(
+        event["data"]["span"],
+        json!({"from": 1, "to": 4, "face": "front"})
+    );
+    assert_eq!(event["data"]["hold"], Value::Null, "{event}");
+    let (holds,): (i64,) = sqlx::query_as("SELECT count(*) FROM hold")
+        .fetch_one(&mut *conn)
+        .await
+        .unwrap();
+    assert_eq!(holds, 0);
+}

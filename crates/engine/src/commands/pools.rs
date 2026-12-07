@@ -14,6 +14,7 @@ use bembel_core::id::{FieldPath, HoldId, WordName};
 use bembel_core::problem::{Code, Problem};
 use bembel_core::time::parse_iso_duration;
 use bembel_core::{Result, Values};
+use bembel_store::{DbResultExt, state};
 use serde_json::{Value, json};
 
 use super::{Batch, Current, check_refs, load, store};
@@ -168,6 +169,16 @@ async fn named_hold(
     Ok(row)
 }
 
+/// True when main has the pool thing. A pool that is new on the branch
+/// gets no branch hold: no other branch sees it, and main has no pool to
+/// hold a span of.
+async fn on_main(cx: &mut WriteCx<'_>, pool: &PoolTarget) -> Result<bool> {
+    let row = state::record(cx.conn, cx.space.id, cx.main, pool.id.uuid())
+        .await
+        .db()?;
+    Ok(row.is_some_and(|r| !r.deleted))
+}
+
 /// `pool.allocate`: the server chooses the span.
 pub(super) async fn allocate(
     cx: &mut WriteCx<'_>,
@@ -207,7 +218,7 @@ pub(super) async fn allocate(
     };
     let chosen = holds::choose_span(cx, &pool, &choice).await?;
     let mut hold_id = hold.as_ref().map(|h| HoldId::from_uuid(h.id));
-    if !cx.on_main() && hold.is_none() {
+    if !cx.on_main() && hold.is_none() && on_main(cx, &pool).await? {
         let new = NewHold {
             pool: &pool.id,
             pool_kind: &pool.kind,
