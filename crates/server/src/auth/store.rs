@@ -18,6 +18,9 @@ pub struct TokenAuth {
     pub record: Option<String>,
     /// The state of the thing of `record`. `None`: no such thing.
     pub record_state: Option<String>,
+    /// The life-cycle state of the record of `record` on main. `None`: no
+    /// record, or a record without a state.
+    pub record_lc_state: Option<String>,
     pub expires_at: Timestamp,
     pub revoked_at: Option<Timestamp>,
     pub last_used_at: Option<Timestamp>,
@@ -30,6 +33,33 @@ pub struct TokenAuth {
     pub person_last_login: Option<Timestamp>,
 }
 
+/// True for a life-cycle state in which a record keeps its record-bound
+/// tokens. See `design/access#node-tokens`.
+pub fn node_token_state(state: Option<&str>) -> bool {
+    state.is_some_and(|s| bembel_core::access::NODE_TOKEN_STATES.contains(&s))
+}
+
+/// The life-cycle state of the record on main of a live thing, read with
+/// a share lock on the thing and the record. A command or a join that
+/// changes the state of the record, or ends the thing, then waits for the
+/// transaction of a new token, and its revoke sees the token. `None`: the
+/// thing is not live or has no record on main.
+pub async fn lock_node_record(
+    conn: &mut Conn,
+    thing: Uuid,
+) -> Result<Option<Option<String>>, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT r.lc_state FROM thing t \
+         JOIN branch b ON b.space = t.home_space AND b.is_main \
+         JOIN record r ON r.space = t.home_space AND r.branch = b.id AND r.thing = t.ulid \
+         WHERE t.ulid = $1 AND t.state = 'active' AND NOT r.deleted \
+         FOR SHARE OF t, r",
+    )
+    .bind(thing)
+    .fetch_optional(conn)
+    .await
+}
+
 /// The token with this hash.
 pub async fn token_by_hash(conn: &mut Conn, hash: &[u8]) -> Result<Option<TokenAuth>, sqlx::Error> {
     sqlx::query_as(
@@ -38,6 +68,10 @@ pub async fn token_by_hash(conn: &mut Conn, hash: &[u8]) -> Result<Option<TokenA
              (SELECT array_agg(sp.name ORDER BY sp.name) FROM space sp WHERE sp.id = ANY (t.spaces)), \
              '{}') END AS spaces, \
            t.record, (SELECT th.state FROM thing th WHERE th.id_text = t.record) AS record_state, \
+           (SELECT r.lc_state FROM thing th \
+              JOIN branch b ON b.space = th.home_space AND b.is_main \
+              JOIN record r ON r.space = th.home_space AND r.branch = b.id AND r.thing = th.ulid \
+              WHERE th.id_text = t.record AND NOT r.deleted) AS record_lc_state, \
            t.expires_at, t.revoked_at, t.last_used_at, \
            s.kind AS subject_kind, s.handle AS subject_handle, s.disabled AS subject_disabled, \
            s.acts_for, p.disabled AS person_disabled, p.last_login AS person_last_login \

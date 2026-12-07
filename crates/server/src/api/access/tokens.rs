@@ -20,6 +20,7 @@ use uuid::Uuid;
 use super::{SubjectRow, can, space_id, space_names, subject_row};
 use crate::auth::secret;
 use crate::auth::standard::COLLECTOR_HEADER;
+use crate::auth::store::{lock_node_record, node_token_state};
 use crate::call::{Answer, Call};
 use crate::state::AppState;
 
@@ -291,25 +292,36 @@ pub async fn create(call: Call) -> Result<Answer> {
     Answer::created(&new)
 }
 
+/// The reason of a record that is in no state of node tokens.
+const NOT_NODE_STATE: &str = "the host is not provisioning, active or in maintenance";
+
 /// The record of a record-bound token: a live thing whose home is the
-/// space of the service. The answer is the stored id of the thing.
+/// space of the service, and whose record on main is in a state of node
+/// tokens. The answer is the stored id of the thing.
 async fn own_record(conn: &mut Conn, asked: &ThingId, home: &SpaceName) -> Result<ThingId> {
     let found: Option<(String, String)> = sqlx::query_as(
         "SELECT t.id_text, s.name FROM thing t JOIN space s ON s.id = t.home_space \
          WHERE t.ulid = $1 AND t.state = 'active'",
     )
     .bind(asked.uuid())
-    .fetch_optional(conn)
+    .fetch_optional(&mut *conn)
     .await
     .db()?;
-    match found {
-        Some((id, space)) if space == home.as_str() => id.parse().map_err(Problem::internal),
-        Some(_) => Err(Problem::validation(
-            "/record",
-            format!("the record is not in {home}, the space of the service"),
-        )),
-        None => Err(Problem::validation("/record", "no such live thing")),
+    let id = match found {
+        Some((id, space)) if space == home.as_str() => id,
+        Some(_) => {
+            return Err(Problem::validation(
+                "/record",
+                format!("the record is not in {home}, the space of the service"),
+            ));
+        }
+        None => return Err(Problem::validation("/record", "no such live thing")),
+    };
+    let state = lock_node_record(conn, asked.uuid()).await.db()?;
+    if !node_token_state(state.flatten().as_deref()) {
+        return Err(Problem::validation("/record", NOT_NODE_STATE));
     }
+    id.parse().map_err(Problem::internal)
 }
 
 pub async fn enroll(call: Call) -> Result<Answer> {
@@ -380,17 +392,25 @@ pub async fn enroll(call: Call) -> Result<Answer> {
             });
             continue;
         };
-        if !lc_state
-            .as_deref()
-            .is_some_and(|s| ENROLL_STATES.contains(&s))
-        {
+        let record: ThingId = id_text.parse().map_err(Problem::internal)?;
+        // The state again, under a share lock: a command or a join that
+        // changes it waits for this transaction. Its revoke then sees the
+        // new token.
+        let locked = if node_token_state(lc_state.as_deref()) {
+            lock_node_record(&mut tx, record.uuid())
+                .await
+                .db()?
+                .flatten()
+        } else {
+            None
+        };
+        if !node_token_state(locked.as_deref()) {
             skipped.push(EnrollSkip {
                 record: id_text,
-                reason: "the host is not provisioning, active or in maintenance".into(),
+                reason: NOT_NODE_STATE.into(),
             });
             continue;
         }
-        let record: ThingId = id_text.parse().map_err(Problem::internal)?;
         let new = insert(
             state,
             &mut tx,
@@ -430,13 +450,42 @@ pub async fn rotate(call: Call) -> Result<Answer> {
         .ok_or_else(|| Problem::new(Code::AuthSessionRequired).detail("only a token rotates"))?;
     let now = state.engine.clock.now();
     let mut tx = state.pool().begin().await.db()?;
+    let hash = secret::hash(token);
+    let invalid = |detail: &str| Problem::new(Code::AuthInvalidToken).detail(detail);
+    let record: Option<String> =
+        sqlx::query_scalar("SELECT record FROM token WHERE hash = $1 AND subject = $2")
+            .bind(&hash)
+            .bind(call.actor.subject.uuid())
+            .fetch_optional(&mut *tx)
+            .await
+            .db()?
+            .ok_or_else(|| Problem::new(Code::AuthInvalidToken))?;
+    // The record before the token, in the order of a command that
+    // changes the record and then revokes its tokens.
+    if let Some(record) = &record {
+        let thing: ThingId = record.parse().map_err(Problem::internal)?;
+        let locked = lock_node_record(&mut tx, thing.uuid()).await.db()?;
+        if !node_token_state(locked.flatten().as_deref()) {
+            return Err(invalid(
+                "the record of the token is not provisioning, active or in maintenance",
+            ));
+        }
+    }
     let row: TokenRow = sqlx::query_as(select_tokens!("WHERE t.hash = $1 FOR UPDATE OF t"))
-        .bind(secret::hash(token))
+        .bind(&hash)
         .fetch_optional(&mut *tx)
         .await
         .db()?
         .filter(|row: &TokenRow| row.subject == call.actor.subject.uuid())
         .ok_or_else(|| Problem::new(Code::AuthInvalidToken))?;
+    // A revoke or an end can come between the authentication of the call
+    // and the lock of the row.
+    if row.revoked_at.is_some() {
+        return Err(invalid("the token is revoked"));
+    }
+    if row.expires_at <= now {
+        return Err(invalid("the token expired"));
+    }
     let kind: TokenKind = row.kind.parse().map_err(Problem::internal)?;
     let life = (row.expires_at - row.created_at).min(days(kind.max_life_days()));
     let scopes: Vec<Scope> = row.scopes.iter().filter_map(|s| s.parse().ok()).collect();

@@ -69,7 +69,9 @@ Every client passes one access check in the engine: the web UI, the CLI, MCP, th
 - The server builds the node JSON with the read grants of the service of the token. That service needs `viewer` in `cfg`, `net` and `phy`.
 - `tokens.rotate` gives a new token. The old token stays valid for 7 days. The Ohai plugin rotates when less than 30 days remain.
 - A record-bound token works while its record on main is in state `provisioning`, `active` or `maintenance`. A host in maintenance still runs Ansible or Cinc and reports facts, so it keeps its token.
+- The authenticator reads the state of the record on main for each call. `tokens.create` with a `record` and `tokens.enroll` refuse a record in another state.
 - A command on main or a join that moves the record to another state revokes its tokens in the same transaction. The end of the thing (`retired`, `discarded`, `merged`) revokes them too.
+- `tokens.create`, `tokens.enroll` and `tokens.rotate` read the thing and its record on main with a share lock. A write that changes the state waits for them and then revokes the new token. `tokens.rotate` refuses a token that a revoke ended while the call waited.
 - Rate limits count for each record-bound token.
 - Each service has a `sources` list. `observations.post` refuses other sources with `403 observe.source`.
 

@@ -366,7 +366,29 @@ async fn service_tokens_rotate_and_enroll(pool: PgPool) {
     assert!(left <= 7.0 * 86_400.0 + 5.0, "{left}");
 }
 
-/// Adds a live thing `config/host` in a space and returns its id.
+/// Puts the record of a host on main with a life-cycle state, in the
+/// transaction or on the connection `c`. It revokes no token.
+async fn set_life(c: &mut bembel_store::Conn, space: i16, id: &str, life: &str) {
+    let main = bembel_store::state::main_branch(c, space).await.unwrap().id;
+    let row = bembel_store::state::RecordRow {
+        space,
+        branch: main,
+        thing: id.parse::<bembel_core::ThingId>().unwrap().uuid(),
+        is_home: true,
+        vals: json!({}),
+        estimates: Vec::new(),
+        sketch: false,
+        lc_state: Some(life.into()),
+        deleted: false,
+        base: None,
+        base_seq: None,
+        seq: 1,
+    };
+    bembel_store::state::put_record(c, &row).await.unwrap();
+}
+
+/// Adds a live thing `config/host` in a space, with an `active` record on
+/// main, and returns its id.
 async fn host(s: &bembel_server::AppState, space: (&str, i16), ulid: u128) -> String {
     let ulid = bembel_core::id::Ulid::from_parts(9, ulid);
     let id = s
@@ -390,6 +412,7 @@ async fn host(s: &bembel_server::AppState, space: (&str, i16), ulid: u128) -> St
     bembel_store::state::insert_thing(&mut c, &row)
         .await
         .unwrap();
+    set_life(&mut c, space.1, &id.to_string(), "active").await;
     id.to_string()
 }
 
@@ -466,6 +489,157 @@ async fn record_bound_tokens_follow_their_record(pool: PgPool) {
         get(s, "/v1/me", &node2).await.status,
         StatusCode::UNAUTHORIZED
     );
+}
+
+/// A record-bound token works only while its record on main is in state
+/// `provisioning`, `active` or `maintenance`. `tokens.create` checks the
+/// state too.
+#[sqlx::test(migrator = "bembel_store::MIGRATOR")]
+async fn node_tokens_follow_the_state_of_the_record_on_main(pool: PgPool) {
+    let w = world(pool).await;
+    let s = &w.state;
+    let mut c = conn(s).await;
+    let chef = service(&mut c, "chef", w.cfg).await;
+    db::grant(&mut c, chef, "viewer", Some(w.cfg)).await;
+    let alice = session(s, w.alice, Kind::Cli).await;
+    let create = |record: &str| {
+        json!({"kind": "service", "subject": chef.to_string(), "name": "node",
+               "scopes": ["read"], "spaces": ["cfg"], "record": record})
+    };
+    let web1 = host(s, ("cfg", w.cfg), 1).await;
+    let planned = host(s, ("cfg", w.cfg), 2).await;
+    set_life(&mut c, w.cfg, &planned, "planned").await;
+
+    let reply = post(s, "/v1/tokens", &alice, create(&planned)).await;
+    assert_eq!(reply.code(), "validation.failed", "{:?}", reply.body);
+    assert_eq!(reply.body["errors"][0]["pointer"], "/record");
+    let reply = post(s, "/v1/tokens", &alice, create(&web1)).await;
+    assert_eq!(reply.status, StatusCode::CREATED, "{:?}", reply.body);
+    let node = Cred::Bearer(reply.body["token"].as_str().unwrap().to_owned());
+    // The token authenticates; it calls only its node operations.
+    assert_eq!(get(s, "/v1/me", &node).await.status, StatusCode::FORBIDDEN);
+    // A state that a write set without a revoke, for example a retire
+    // from before, stops the token at once.
+    set_life(&mut c, w.cfg, &web1, "retired").await;
+    assert_eq!(
+        get(s, "/v1/me", &node).await.status,
+        StatusCode::UNAUTHORIZED
+    );
+    set_life(&mut c, w.cfg, &web1, "maintenance").await;
+    assert_eq!(get(s, "/v1/me", &node).await.status, StatusCode::FORBIDDEN);
+}
+
+/// `tokens.enroll` and `tokens.rotate` do not race a write that retires
+/// the host or revokes the token: they wait for it and then refuse.
+#[sqlx::test(migrator = "bembel_store::MIGRATOR")]
+async fn enroll_and_rotate_wait_for_a_retire_or_a_revoke(pool: PgPool) {
+    use std::time::Duration;
+
+    let w = world(pool.clone()).await;
+    let s = &w.state;
+    let mut c = conn(s).await;
+    let chef = service(&mut c, "chef", w.cfg).await;
+    db::grant(&mut c, chef, "enroller", Some(w.cfg)).await;
+    db::grant(&mut c, chef, "viewer", Some(w.cfg)).await;
+    let alice = session(s, w.alice, Kind::Cli).await;
+    let reply = post(
+        s,
+        "/v1/tokens",
+        &alice,
+        json!({"kind": "service", "subject": chef.to_string(), "name": "enroller",
+               "scopes": ["enroll"]}),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::CREATED, "{:?}", reply.body);
+    let enroller = Cred::Bearer(reply.body["token"].as_str().unwrap().to_owned());
+    let web1 = host(s, ("cfg", w.cfg), 1).await;
+    let web2 = host(s, ("cfg", w.cfg), 2).await;
+    let ulid = |id: &str| id.parse::<bembel_core::ThingId>().unwrap().uuid();
+    // Runs a call while another transaction holds its rows, then commits
+    // that transaction.
+    let behind = |path: &'static str, cred: &Cred, body: Value| {
+        let (state, cred) = (s.clone(), cred.clone());
+        tokio::spawn(async move { post(&state, path, &cred, body).await })
+    };
+    let wait = || tokio::time::sleep(Duration::from_millis(300));
+
+    // A retire of web1 holds its record while the host enrols.
+    let mut retire = pool.begin().await.unwrap();
+    set_life(&mut retire, w.cfg, &web1, "retired").await;
+    bembel_store::state::revoke_record_tokens(&mut retire, ulid(&web1))
+        .await
+        .unwrap();
+    let enroll = behind(
+        "/v1/spaces/cfg/tokens/enroll",
+        &enroller,
+        json!({"records": [web1]}),
+    );
+    wait().await;
+    retire.commit().await.unwrap();
+    let reply = enroll.await.unwrap();
+    assert_eq!(reply.status, StatusCode::CREATED, "{:?}", reply.body);
+    assert_eq!(reply.body["items"], json!([]), "{:?}", reply.body);
+    assert_eq!(reply.body["skipped"][0]["record"], json!(web1));
+
+    // A retire of web2 holds its record and its token while the node
+    // rotates.
+    let reply = post(
+        s,
+        "/v1/spaces/cfg/tokens/enroll",
+        &enroller,
+        json!({"records": [web2]}),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::CREATED, "{:?}", reply.body);
+    let node = Cred::Bearer(reply.body["items"][0]["token"].as_str().unwrap().to_owned());
+    let mut retire = pool.begin().await.unwrap();
+    set_life(&mut retire, w.cfg, &web2, "retired").await;
+    bembel_store::state::revoke_record_tokens(&mut retire, ulid(&web2))
+        .await
+        .unwrap();
+    let rotate = behind("/v1/tokens/self/rotate", &node, json!({}));
+    wait().await;
+    retire.commit().await.unwrap();
+    let reply = rotate.await.unwrap();
+    assert_eq!(reply.status, StatusCode::UNAUTHORIZED, "{:?}", reply.body);
+    let live: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM token WHERE record IS NOT NULL AND revoked_at IS NULL",
+    )
+    .fetch_one(&mut *c)
+    .await
+    .unwrap();
+    assert_eq!(live, 0);
+
+    // A revoke holds a personal token while it rotates.
+    let reply = post(
+        s,
+        "/v1/tokens",
+        &alice,
+        json!({"kind": "personal", "name": "cli", "scopes": ["read"]}),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::CREATED, "{:?}", reply.body);
+    let personal = Cred::Bearer(reply.body["token"].as_str().unwrap().to_owned());
+    let mut revoke = pool.begin().await.unwrap();
+    sqlx::query("UPDATE token SET revoked_at = now() WHERE subject = $1 AND kind = 'personal'")
+        .bind(w.alice.uuid())
+        .execute(&mut *revoke)
+        .await
+        .unwrap();
+    let rotate = behind("/v1/tokens/self/rotate", &personal, json!({}));
+    wait().await;
+    revoke.commit().await.unwrap();
+    let reply = rotate.await.unwrap();
+    assert_eq!(reply.status, StatusCode::UNAUTHORIZED, "{:?}", reply.body);
+    let live: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM token WHERE subject = $1 AND kind = 'personal' \
+         AND revoked_at IS NULL",
+    )
+    .bind(w.alice.uuid())
+    .fetch_one(&mut *c)
+    .await
+    .unwrap();
+    assert_eq!(live, 0);
 }
 
 #[sqlx::test(migrator = "bembel_store::MIGRATOR")]

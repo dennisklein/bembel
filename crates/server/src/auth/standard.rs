@@ -302,9 +302,17 @@ impl Standard {
         if row.subject_disabled {
             return Err(invalid("the subject is disabled"));
         }
-        // A record-bound token works only while its thing is live.
-        if row.record.is_some() && row.record_state.as_deref() != Some("active") {
-            return Err(invalid("the record of the token is not live"));
+        // A record-bound token works only while its thing is live and its
+        // record on main is in a state of node tokens.
+        if row.record.is_some() {
+            if row.record_state.as_deref() != Some("active") {
+                return Err(invalid("the record of the token is not live"));
+            }
+            if !store::node_token_state(row.record_lc_state.as_deref()) {
+                return Err(invalid(
+                    "the record of the token is not provisioning, active or in maintenance",
+                ));
+            }
         }
         if matches!(kind, TokenKind::Personal | TokenKind::Agent) {
             if row.person_disabled != Some(false) {
