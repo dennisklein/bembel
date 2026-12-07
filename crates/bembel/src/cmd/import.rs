@@ -26,10 +26,10 @@ pub struct ImportArgs {
 /// The server and the token of the uploads.
 #[derive(Debug, Clone, clap::Args)]
 pub struct RemoteArgs {
-    /// The base URL of the server.
+    /// The base URL of the server, for example https://bembel.example.org.
     #[arg(long, env = "BEMBEL_URL")]
     pub url: Option<String>,
-    /// A token with `branch.write` in the spaces of the import.
+    /// A `bmb_*` token with `branch.write` in the spaces of the import.
     #[arg(long, env = "BEMBEL_TOKEN", hide_env_values = true)]
     pub token: Option<String>,
 }
@@ -48,8 +48,11 @@ pub enum ImportCommand {
         /// The URL of the database with a read-only account.
         #[arg(long)]
         dsn: Option<String>,
+        /// The space of the hosts.
         #[arg(long, default_value = "cfg")]
         cfg_space: SpaceName,
+        /// The space of the network records: VRFs, VLANs, prefixes and DNS
+        /// zones.
         #[arg(long, default_value = "net")]
         net_space: SpaceName,
         /// The name of the import branches. Default: `import/ona-<date>`.
@@ -63,8 +66,11 @@ pub enum ImportCommand {
     },
     /// Import DCIM data from CSV files: one file for each kind.
     Csv {
+        /// The map file: one entry for each CSV file, with the kind and the
+        /// columns.
         #[arg(long)]
         map: PathBuf,
+        /// The space of the records.
         #[arg(long, default_value = "phy")]
         space: SpaceName,
         /// The name of the import branch. Default: `import/csv-<date>`.

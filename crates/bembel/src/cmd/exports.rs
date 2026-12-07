@@ -27,15 +27,17 @@ pub enum ExportsCommand {
     /// Write the files of a git export target into a work tree and print
     /// the commit trailers.
     Sync {
-        /// The export target.
+        /// The name of the export target. Its kind must be `git`.
         target: TargetName,
+        /// The space of the export target.
         #[arg(long)]
         space: SpaceName,
         /// The work tree. The files go below the root of the target.
         #[arg(long)]
         into: PathBuf,
-        /// A trusted key `<key id>=<public key>`: base64 of the 32 bytes,
-        /// or a PEM file. At most two during a key rotation.
+        /// A trusted key `<key id>=<public key>`. The key is base64 of the
+        /// 32 bytes, a PEM text or the path of a PEM file. Repeat the flag or
+        /// separate the keys with commas: at most two, for a key rotation.
         #[arg(
             long = "trusted-key",
             env = "BEMBEL_EXPORT_KEYS",
@@ -48,8 +50,29 @@ pub enum ExportsCommand {
         #[arg(long)]
         state: Option<PathBuf>,
         #[command(flatten)]
-        remote: RemoteArgs,
+        remote: PullArgs,
     },
+}
+
+/// The server and the token of a sync.
+#[derive(Debug, Clone, clap::Args)]
+pub struct PullArgs {
+    /// The base URL of the server, for example https://bembel.example.org.
+    #[arg(long, env = "BEMBEL_URL")]
+    pub url: Option<String>,
+    /// A `bmb_*` token with `export.pull` on the target, for example a
+    /// service token with the role `puller`.
+    #[arg(long, env = "BEMBEL_TOKEN", hide_env_values = true)]
+    pub token: Option<String>,
+}
+
+impl From<PullArgs> for RemoteArgs {
+    fn from(args: PullArgs) -> Self {
+        Self {
+            url: args.url,
+            token: args.token,
+        }
+    }
 }
 
 /// The last synced build: the `ETag` of its bundle and its generation.
@@ -209,10 +232,10 @@ async fn sync(
     into: PathBuf,
     trusted_keys: Vec<String>,
     state_path: Option<PathBuf>,
-    remote: RemoteArgs,
+    remote: PullArgs,
 ) -> Result<(), Failure> {
     let keys = trusted(&trusted_keys)?;
-    let remote = Remote::new(&remote)?;
+    let remote = Remote::new(&remote.into())?;
     let state_path =
         state_path.unwrap_or_else(|| into.join(format!(".bembel-export-{target}.json")));
     let state: SyncState = match std::fs::read(&state_path) {

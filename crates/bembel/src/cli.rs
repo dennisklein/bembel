@@ -33,7 +33,7 @@ pub enum Builtin {
     Lint(cmd::lint::LintArgs),
     /// Import data of another tool as commands on a branch.
     Import(cmd::import::ImportArgs),
-    /// Work with export targets from the command line.
+    /// Manage export targets and sync a git export into a work tree.
     Exports(cmd::exports::ExportsArgs),
 }
 
@@ -89,6 +89,52 @@ mod tests {
     #[test]
     fn the_command_tree_is_sound() {
         command(&Registry::standard()).debug_assert();
+    }
+
+    /// The gaps of one command and its subcommands: a command without a
+    /// purpose line, and a flag or an argument without help text.
+    fn help_gaps(command: &Command, path: &str, gaps: &mut Vec<String>) {
+        let about = command
+            .get_about()
+            .map(|a| a.to_string())
+            .unwrap_or_default();
+        if about.trim().is_empty() {
+            gaps.push(format!("{path}: no purpose line"));
+        }
+        for arg in command.get_arguments() {
+            let id = arg.get_id().as_str();
+            if arg.is_hide_set() || matches!(id, "help" | "version") {
+                continue;
+            }
+            let mut help = arg.get_help().map(|h| h.to_string()).unwrap_or_default();
+            // The CLI adds these hints to the text of a field. Alone they
+            // say nothing about the value.
+            for hint in [
+                "A JSON value.",
+                "One JSON value for each flag.",
+                "Separate values with commas.",
+                "Repeat the flag for each value.",
+            ] {
+                help = help.replace(hint, "");
+            }
+            if help.trim().is_empty() {
+                gaps.push(format!("{path} {id}: no help text"));
+            }
+        }
+        for sub in command.get_subcommands() {
+            if sub.get_name() != "help" && !sub.is_hide_set() {
+                help_gaps(sub, &format!("{path} {}", sub.get_name()), gaps);
+            }
+        }
+    }
+
+    #[test]
+    fn each_command_and_flag_has_help() {
+        let mut command = command(&Registry::standard());
+        command.build();
+        let mut gaps = Vec::new();
+        help_gaps(&command, "bembel", &mut gaps);
+        assert!(gaps.is_empty(), "{} gaps:\n{}", gaps.len(), gaps.join("\n"));
     }
 
     #[test]

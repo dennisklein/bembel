@@ -107,10 +107,6 @@ The binary `bembel` holds the server, the migrations, the helpers of the operato
 
 "#;
 
-/// The text of the page flags. See `bembel_core::page`.
-const PAGE_SIZE: &str = "The items on one page: 100 by default, at most 1000.";
-const PAGE_TOKEN: &str = "The `next_page_token` of the page before.";
-
 /// The global flags that each API verb has. They are listed one time.
 const COMMON: &[&str] = &["json", "file", "output", "url", "token"];
 
@@ -178,14 +174,7 @@ fn arg_meaning(arg: &Arg) -> String {
         .or(arg.get_help())
         .map(ToString::to_string)
         .unwrap_or_default();
-    let help = match (help.trim(), arg.get_id().as_str()) {
-        // The page fields of each list call have no own text.
-        ("", "page_size") => PAGE_SIZE.to_owned(),
-        ("", "page_token") => PAGE_TOKEN.to_owned(),
-        ("(JSON)", _) => "A JSON value.".to_owned(),
-        (text, _) => text.to_owned(),
-    };
-    if !help.is_empty() {
+    if !help.trim().is_empty() {
         parts.push(sentence(&help));
     }
     if arg.is_required_set() {
