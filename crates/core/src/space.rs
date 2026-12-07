@@ -59,11 +59,18 @@ pub struct SpaceSettings {
     /// BCP 47 tags in the order of fallback.
     #[serde(default = "default_languages")]
     pub languages: Vec<String>,
+    /// `false` turns the chat off for the space.
+    #[serde(default = "SpaceSettings::default_chat")]
+    pub chat: bool,
 }
 
 impl SpaceSettings {
     fn default_policy() -> JoinPolicy {
         JoinPolicy::Owner
+    }
+
+    fn default_chat() -> bool {
+        true
     }
 }
 
@@ -74,6 +81,7 @@ impl Default for SpaceSettings {
             direct_main: Vec::new(),
             profile_gates: Vec::new(),
             languages: default_languages(),
+            chat: true,
         }
     }
 }
@@ -112,6 +120,9 @@ mod tests {
         let settings: SpaceSettings = serde_json::from_str("{}").unwrap();
         assert_eq!(settings, SpaceSettings::default());
         assert_eq!(settings.join_policy, JoinPolicy::Owner);
+        assert!(settings.chat);
+        let quiet: SpaceSettings = serde_json::from_str(r#"{"chat": false}"#).unwrap();
+        assert!(!quiet.chat);
         let strict: SpaceSettings = serde_json::from_str(
             r#"{"join_policy": "four-eyes", "profile_gates": [
                 {"profile": "config/ready-to-provision", "kinds": ["config/host"]}]}"#,
