@@ -256,7 +256,7 @@ An error is `application/problem+json` with a stable `code`. See [errors](/bembe
 | `graph.end-full` | 409 | An edge end is full |
 | `hold.expired` | 409 | Allocation in an expired hold |
 | `gate.cycle` | 409 | An order gate closes a cycle (Later) |
-| `space.busy` | 409 | The sequence lock of the space stays taken for 5 s, or the third run of a transaction meets a serialisation failure or a deadlock. `Retry-After`. |
+| `space.busy` | 409 | The sequence lock of the space stays taken for 5 s, a lock wait reaches `lock_timeout` (SQLSTATE `55P03`), or the third run of a transaction meets a serialisation failure or a deadlock. `Retry-After`. |
 | `join.conflicts` | 409 | The forecast has open conflicts |
 | `join.stop-findings` | 409 | The forecast has new `stop` findings |
 | `join.gate-closed` | 409 | A gate does not pass |
@@ -277,4 +277,4 @@ An error is `application/problem+json` with a stable `code`. See [errors](/bembe
 | `idempotency.mismatch` | 422 | Same key, other body |
 | `rate.limited` | 429 | Too many calls |
 | `server.error` | 500 | A fault. The log holds the call id. |
-| `server.unavailable` | 503 | Database not ready. `Retry-After`. |
+| `server.unavailable` | 503 | Database not ready, the call reached its time limit, or an SQL statement reached `db.statement_timeout` or `join.timeout` (SQLSTATE `57014`). `Retry-After`. |

@@ -59,8 +59,19 @@ pub fn problem_from_db(error: sqlx::Error) -> Problem {
                     return Problem::new(code).with("constraint", db.constraint());
                 }
             }
-            // lock_not_available: the sequence lock stays taken
-            "55P03" => return Problem::new(Code::SpaceBusy).with("retry_after", 1),
+            // lock_not_available: a lock, for example the sequence lock,
+            // stays taken past `lock_timeout`.
+            "55P03" => {
+                return Problem::new(Code::SpaceBusy)
+                    .detail("a lock stayed taken past its time limit")
+                    .with("retry_after", 1);
+            }
+            // query_canceled: a statement reached `statement_timeout`.
+            "57014" => {
+                return Problem::new(Code::ServerUnavailable)
+                    .detail("a database statement reached its time limit")
+                    .with("retry_after", 1);
+            }
             // serialization_failure, deadlock_detected: the transaction
             // runs again; after the last attempt the caller tries later.
             "40001" | "40P01" => {

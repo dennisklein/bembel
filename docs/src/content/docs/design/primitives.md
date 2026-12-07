@@ -251,3 +251,5 @@ CREATE UNIQUE INDEX record_unique_value ON record_unique (space, field, value);
 `thing_key` and `record_unique` hold main values only; joins and direct-main commands write them. On a branch the engine checks overlay values against them (`key.taken`). `find()` reads them.
 
 The engine maps database errors `23505` and `23P01` to `409` with the problem code of the table. It runs a transaction again after a serialisation failure or a deadlock (`40001`, `40P01`), at most 3 times in all. After the third failure the caller gets `409 space.busy`.
+
+A lock timeout (`55P03`) gives `409 space.busy` and a statement timeout (`57014`) gives `503 server.unavailable`, both with `Retry-After`.

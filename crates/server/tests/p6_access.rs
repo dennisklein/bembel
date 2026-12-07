@@ -772,6 +772,68 @@ async fn reads_hide_a_private_branch_of_another_author(pool: PgPool) {
     assert_eq!(reply.status, StatusCode::OK, "{:?}", reply.body);
 }
 
+/// A statement timeout gives `503 server.unavailable` and a lock timeout
+/// gives `409 space.busy`, both with `Retry-After`, never a `500`.
+#[sqlx::test(migrator = "bembel_store::MIGRATOR")]
+async fn database_timeouts_give_problems_with_retry_after(pool: PgPool) {
+    let w = world(pool.clone()).await;
+    let alice = session(&w.state, w.alice, Kind::Cli).await;
+    // Another transaction holds the row of the space, and with it the
+    // sequence lock.
+    let mut holder = pool.begin().await.unwrap();
+    sqlx::query("UPDATE space SET last_at = last_at WHERE id = $1")
+        .bind(w.net)
+        .execute(&mut *holder)
+        .await
+        .unwrap();
+    let busy = |state: bembel_server::AppState, name: &'static str| {
+        let alice = alice.clone();
+        async move {
+            let reply = post(
+                &state,
+                "/v1/spaces/net/branches",
+                &alice,
+                json!({"name": name}),
+            )
+            .await;
+            let retry = reply.headers.get(http::header::RETRY_AFTER).cloned();
+            (reply, retry)
+        }
+    };
+
+    // The statement timeout ends the wait for the lock first.
+    let options = (*pool.connect_options())
+        .clone()
+        .options([("statement_timeout", "200ms")]);
+    let short = PgPool::connect_with(options).await.unwrap();
+    let (reply, retry) = busy(state(short.clone(), config(None)), "slow").await;
+    assert_eq!(
+        (reply.status, reply.code()),
+        (StatusCode::SERVICE_UNAVAILABLE, "server.unavailable"),
+        "{:?}",
+        reply.body
+    );
+    assert!(retry.is_some(), "{:?}", reply.headers);
+
+    // A short lock wait ends with a lock timeout.
+    let mut quick = config(None);
+    quick.limits.lock_wait = std::time::Duration::from_millis(100);
+    let (reply, retry) = busy(state(pool.clone(), quick), "quick").await;
+    assert_eq!(
+        (reply.status, reply.code()),
+        (StatusCode::CONFLICT, "space.busy"),
+        "{:?}",
+        reply.body
+    );
+    assert!(retry.is_some(), "{:?}", reply.headers);
+
+    // After the other transaction ends, the write goes through.
+    holder.rollback().await.unwrap();
+    let (reply, _) = busy(w.state.clone(), "after").await;
+    assert_eq!(reply.status, StatusCode::CREATED, "{:?}", reply.body);
+    short.close().await;
+}
+
 #[sqlx::test(migrator = "bembel_store::MIGRATOR")]
 async fn audit_rows_for_allowed_and_refused_calls(pool: PgPool) {
     let w = world(pool).await;
