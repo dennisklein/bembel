@@ -236,20 +236,28 @@ pub fn record_of_row(view: &SpaceView, row: &ReadRow) -> Result<Record> {
     })
 }
 
-/// Replaces `sensitive` and `secret-ref` values with `"[redacted]"`. Every
-/// answer to an agent passes it.
-pub fn redact(words: &WordSet, record: &mut Record) {
+/// True when the path names a `sensitive` or `secret-ref` field.
+pub(crate) fn is_redacted(words: &WordSet, path: &FieldPath) -> bool {
     use bembel_rules::WordLookup;
-    let redacted = |path: &FieldPath| {
-        WordLookup::field(words, path).is_some_and(|def| def.is_redacted_for_agents())
-    };
-    for (path, value) in record.values.iter_mut() {
-        if redacted(path) {
+    WordLookup::field(words, path).is_some_and(|def| def.is_redacted_for_agents())
+}
+
+/// Replaces the `sensitive` and `secret-ref` values of a value map with
+/// `"[redacted]"`.
+pub(crate) fn redact_values(words: &WordSet, values: &mut Values) {
+    for (path, value) in values.iter_mut() {
+        if is_redacted(words, path) {
             *value = Value::String(bembel_core::value::REDACTED.into());
         }
     }
+}
+
+/// Replaces `sensitive` and `secret-ref` values with `"[redacted]"`. Every
+/// answer to an agent passes it.
+pub fn redact(words: &WordSet, record: &mut Record) {
+    redact_values(words, &mut record.values);
     for (path, observed) in record.observed.iter_mut() {
-        if redacted(path) {
+        if is_redacted(words, path) {
             for item in observed {
                 item.value = Value::String(bembel_core::value::REDACTED.into());
             }

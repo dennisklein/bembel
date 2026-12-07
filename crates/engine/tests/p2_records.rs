@@ -1027,3 +1027,97 @@ async fn agents_get_redacted_values(pool: PgPool) {
     let values = w.values(&w.lab, &branch, &things(&result)[0]).await;
     assert_eq!(values["lab/device.token"], "vault://kv/a");
 }
+
+#[sqlx::test(migrator = "bembel_store::MIGRATOR")]
+async fn agents_get_redacted_diffs_and_forecasts(pool: PgPool) {
+    let w = world(pool).await;
+    let service = w.service("importer", &["lab/device"]).await;
+    let made = w
+        .submit(
+            &service,
+            &lab(),
+            &BranchSel::Main,
+            json!([{"op": "record.create", "kind": "lab/device",
+                    "set": {"lab/device.name": "a", "lab/device.token": "vault://kv/a"}}]),
+        )
+        .await
+        .unwrap();
+    let device = things(&made)[0].to_string();
+    let agent = w.agent(&w.person).await;
+    let branch = w.branch(&w.lab, &agent).await;
+    // The branch and main both change the token: a conflict.
+    w.submit(
+        &agent,
+        &lab(),
+        &branch,
+        json!([
+            {"op": "record.update", "thing": device, "set": {"lab/device.token": "vault://kv/b"}},
+            {"op": "record.create", "kind": "lab/device",
+             "set": {"lab/device.name": "n", "lab/device.token": "vault://kv/n"}}
+        ]),
+    )
+    .await
+    .unwrap();
+    w.submit(
+        &service,
+        &lab(),
+        &BranchSel::Main,
+        json!([{"op": "record.update", "thing": device, "set": {"lab/device.token": "vault://kv/c"}}]),
+    )
+    .await
+    .unwrap();
+
+    let token = "lab/device.token";
+    let space = lab();
+    let diff = |actor| {
+        w.engine
+            .branch_diff(actor, &space, &branch, Default::default())
+    };
+    let shown = serde_json::to_value(diff(&agent).await.unwrap().items).unwrap();
+    let real = serde_json::to_value(diff(&w.person).await.unwrap().items).unwrap();
+    let changed = |items: &serde_json::Value| {
+        items
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|i| i["thing"] == device)
+            .cloned()
+            .unwrap()
+    };
+    for side in ["base", "ours", "theirs"] {
+        assert_eq!(changed(&shown)[side][token], "[redacted]", "{side}");
+        assert_eq!(changed(&shown)[side]["lab/device.name"], "a", "{side}");
+    }
+    assert_eq!(changed(&real)["base"][token], "vault://kv/a");
+    assert_eq!(changed(&real)["ours"][token], "vault://kv/b");
+    assert_eq!(changed(&real)["theirs"][token], "vault://kv/c");
+    assert!(!shown.to_string().contains("vault://"), "{shown}");
+
+    let shown = w.engine.forecast(&agent, &lab(), &branch).await.unwrap();
+    let conflict = shown
+        .result
+        .conflicts
+        .iter()
+        .find(|c| c.path.as_deref() == Some(token))
+        .expect("a conflict on the token");
+    for side in [&conflict.base, &conflict.ours, &conflict.theirs] {
+        assert_eq!(side.as_ref().unwrap(), "[redacted]");
+    }
+    let text = serde_json::to_string(&shown.result).unwrap();
+    assert!(!text.contains("vault://"), "{text}");
+    assert!(
+        shown
+            .result
+            .records
+            .iter()
+            .any(|r| r.values.get(&token.parse().unwrap()) == Some(&json!("[redacted]")))
+    );
+    // A person gets the real values; the hash is the same for both.
+    let real = w.engine.forecast(&w.person, &lab(), &branch).await.unwrap();
+    assert!(
+        serde_json::to_string(&real.result)
+            .unwrap()
+            .contains("vault://kv/b")
+    );
+    assert_eq!(real.hash, shown.hash);
+}

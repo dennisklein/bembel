@@ -34,7 +34,8 @@ use uuid::Uuid;
 use crate::engine::Engine;
 use crate::merge::{word_path_get, word_path_set};
 use crate::pack::{RecordChange, RecordState};
-use crate::wordset::word_of_row;
+use crate::read::redact_values;
+use crate::wordset::{WordSet, word_of_row};
 use crate::write::WriteCx;
 use crate::{findings, holds, primitives, project};
 
@@ -570,7 +571,8 @@ impl Engine {
     }
 
     /// `branches.diff`: the changed records, then the changed words, each
-    /// with `base`, `ours` and `theirs`.
+    /// with `base`, `ours` and `theirs`. An agent gets `[redacted]` for
+    /// `sensitive` and `secret-ref` values.
     pub async fn branch_diff(
         &self,
         actor: &Actor,
@@ -688,6 +690,20 @@ impl Engine {
                     theirs: theirs.map(|t| t.declaration),
                 }));
                 last = Some(format!("w:{}", row.name));
+            }
+        }
+        if actor.is_agent() {
+            let sets = [
+                WordSet::load(&mut conn, space, space_row.id, full.row.id, main.id).await?,
+                WordSet::load(&mut conn, space, space_row.id, main.id, main.id).await?,
+            ];
+            for item in &mut items {
+                if let DiffItem::Record(diff) = item {
+                    let sides = [&mut diff.base, &mut diff.ours, &mut diff.theirs];
+                    for values in sides.into_iter().flatten() {
+                        sets.iter().for_each(|w| redact_values(w, values));
+                    }
+                }
             }
         }
         let next_page_token = (items.len() == size).then_some(last).flatten();

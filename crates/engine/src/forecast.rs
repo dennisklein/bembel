@@ -17,6 +17,7 @@ use bembel_core::id::{
     BranchId, FieldPath, SpaceName, ThingId, Ulid, WordName, from_uuid, to_uuid,
 };
 use bembel_core::record::{FindingsDelta, ThingState};
+use bembel_core::value::REDACTED;
 use bembel_core::word::{Declaration, KindDecl, Word, WordState, WordType};
 use bembel_core::{Actor, BranchSel, Code, Permission, Problem, Result, Timestamp};
 use bembel_store::state::{self, BranchRow, RecordRow, WordRow};
@@ -30,8 +31,9 @@ use crate::branches::{self, not_main, state_of, wrong_state};
 use crate::engine::Engine;
 use crate::merge::{self, Lookups, Merged, RecordInput, RecordMerge, WordMerge, WordSides};
 use crate::pack::{RecordChange, RecordState};
+use crate::read::{is_redacted, redact_values};
 use crate::rules_run::{self, Impact};
-use crate::wordset::word_of_row;
+use crate::wordset::{WordSet, word_of_row};
 use crate::write::WriteCx;
 use crate::{gates, holds, project, word_commands};
 
@@ -718,6 +720,30 @@ async fn apply_record(cx: &mut WriteCx<'_>, branch: &BranchRow, pair: &Merged<'_
     Ok(())
 }
 
+/// Replaces the `sensitive` and `secret-ref` values of a forecast result
+/// with `"[redacted]"`: in the merged records and in the record conflicts.
+/// A field counts when one of the word sets marks it.
+fn redact_result(result: &mut ForecastResult, sets: &[&WordSet]) {
+    for record in &mut result.records {
+        sets.iter()
+            .for_each(|words| redact_values(words, &mut record.values));
+    }
+    for conflict in &mut result.conflicts {
+        let hidden = conflict.thing.is_some()
+            && conflict
+                .path
+                .as_deref()
+                .and_then(|p| p.parse::<FieldPath>().ok())
+                .is_some_and(|path| sets.iter().any(|words| is_redacted(words, &path)));
+        if hidden {
+            let sides = [&mut conflict.base, &mut conflict.ours, &mut conflict.theirs];
+            for value in sides.into_iter().flatten() {
+                *value = Value::String(REDACTED.into());
+            }
+        }
+    }
+}
+
 /// A stored forecast.
 #[derive(Debug, Clone, FromRow)]
 pub(crate) struct ForecastRow {
@@ -801,7 +827,9 @@ impl Engine {
         self.forecast_with(actor, space, branch, &RuleRun).await
     }
 
-    /// `branches.forecast` with a given rules step.
+    /// `branches.forecast` with a given rules step. An agent gets
+    /// `[redacted]` for `sensitive` and `secret-ref` values; the hash and
+    /// the stored forecast keep the real values.
     pub async fn forecast_with(
         &self,
         actor: &Actor,
@@ -811,7 +839,7 @@ impl Engine {
     ) -> Result<Forecast> {
         self.require(actor, Some(space), Permission::JoinRequest)
             .await?;
-        let (id, steps, at) = self
+        let (id, steps, shown, at) = self
             .write(actor, space, &BranchSel::Main, true, |cx| {
                 Box::pin(async {
                     let row = branches::branch_in(cx, branch).await?;
@@ -820,7 +848,16 @@ impl Engine {
                         return Err(wrong_state(&row, "it has no forecast"));
                     }
                     let steps = run_steps(cx, &row, rules).await?;
-                    Ok((row.id, steps, cx.now()))
+                    let mut shown = steps.result.clone();
+                    if cx.actor.is_agent() {
+                        // The merged words, and the words of the branch for
+                        // a word step with a conflict.
+                        let ours =
+                            WordSet::load(cx.conn, &cx.space_name, cx.space.id, row.id, cx.main)
+                                .await?;
+                        redact_result(&mut shown, &[&*cx.words, &ours]);
+                    }
+                    Ok((row.id, steps, shown, cx.now()))
                 })
             })
             .await?;
@@ -828,7 +865,7 @@ impl Engine {
         Ok(Forecast {
             branch: BranchId::from_uuid(id),
             hash: steps.hash,
-            result: steps.result,
+            result: shown,
             counts: steps.counts,
             four_eyes: steps.four_eyes,
             read_set: steps.read_set,
