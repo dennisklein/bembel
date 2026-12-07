@@ -147,8 +147,8 @@ impl Config {
     }
 
     pub fn parse(text: &str) -> Result<Self, String> {
-        let config: Self =
-            bembel_core::yaml::from_str(text).map_err(|e| format!("the configuration: {e}"))?;
+        let config: Self = bembel_core::yaml::config_from_str(text)
+            .map_err(|e| format!("the configuration: {e}"))?;
         config.check()?;
         Ok(config)
     }

@@ -374,7 +374,7 @@ impl Config {
         let mut tree: Value = if text.trim().is_empty() {
             Value::Object(Default::default())
         } else {
-            crate::yaml::from_str(text).map_err(|e| ConfigError::Parse(e.to_string()))?
+            crate::yaml::config_from_str(text).map_err(|e| ConfigError::Parse(e.to_string()))?
         };
         if !tree.is_object() {
             return Err(ConfigError::Parse("the file must hold a map".into()));
@@ -391,7 +391,7 @@ impl Config {
                 continue;
             }
             let parsed: Value =
-                crate::yaml::from_str(&value).unwrap_or(Value::String(value.clone()));
+                crate::yaml::config_from_str(&value).unwrap_or(Value::String(value.clone()));
             let mut node = &mut tree;
             for key in &path[..path.len() - 1] {
                 node = &mut node[key.as_str()];
@@ -612,6 +612,31 @@ mod tests {
             env(&[("BEMBEL_AUTH__ISSUER", "http://localhost:8180/realms/bembel")]),
         );
         assert!(refused.is_err());
+    }
+
+    /// Text that looks like a number stays text, a repeated key keeps its
+    /// last value, and durations take their parts in any order.
+    #[test]
+    fn yaml_and_durations_of_a_file() {
+        let yaml = "exports: {key_id: 0001}\n\
+                    limits: {lock_wait: 2s}\n\
+                    join: {timeout: 30s 1m}\n\
+                    limits: {lock_wait: '0'}\n";
+        let config = Config::from_yaml(yaml, env(&[])).unwrap();
+        assert_eq!(config.exports.key_id, "0001");
+        assert_eq!(config.limits.lock_wait, Duration::ZERO);
+        assert_eq!(config.limits.calls_per_second, 50);
+        assert_eq!(config.join.timeout, secs(90));
+        let config = Config::from_yaml(
+            "",
+            env(&[
+                ("BEMBEL_EXPORTS__KEY_ID", "0001"),
+                ("BEMBEL_DB__MAX_CONNS", "7"),
+            ]),
+        )
+        .unwrap();
+        assert_eq!(config.exports.key_id, "0001");
+        assert_eq!(config.db.max_conns, 7);
     }
 
     #[test]

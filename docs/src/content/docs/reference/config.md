@@ -18,6 +18,12 @@ The last source in this list wins:
 
 A key that the file does not know is an error. To check a file, run `bembel config check`; see the [CLI](/bembel/reference/cli/#bembel-config-check).
 
+The file and the values of the variables are YAML:
+
+- `yes`, `no`, `on` and `off` are text. Only `true` and `false` are booleans.
+- A number with a leading zero (`0001`), an underscore (`1_000`) or an upper case prefix (`0XFF`) is text. Thus `exports.key_id: 0001` keeps its digits.
+- A key that is twice in one map keeps its last value. The other map is not merged into it.
+
 ## Defaults
 
 <!-- generated: defaults -->
