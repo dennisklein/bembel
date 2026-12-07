@@ -1,12 +1,12 @@
 //! Server-side sessions of the browser and the CLI. See `design/access#login`.
 
 use bembel_core::id::from_uuid;
+use bembel_core::time::SignedDuration;
 use bembel_core::{
     Actor, AuthKind, Code, Origin, Problem, Result, Scope, SubjectId, SubjectKind, Timestamp,
 };
 use bembel_engine::Engine;
 use bembel_store::{Conn, DbResultExt};
-use chrono::TimeDelta;
 use http::request::Parts;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -17,13 +17,13 @@ use super::standard::Standard;
 use super::store;
 
 /// A session ends after this idle time.
-pub const IDLE: TimeDelta = TimeDelta::hours(8);
+pub const IDLE: SignedDuration = SignedDuration::from_hours(8);
 /// A session ends after this time in total.
-pub const TOTAL: TimeDelta = TimeDelta::hours(24);
+pub const TOTAL: SignedDuration = SignedDuration::from_hours(24);
 /// A session reads the groups claim again after this time.
-pub const GROUPS_REFRESH: TimeDelta = TimeDelta::minutes(5);
+pub const GROUPS_REFRESH: SignedDuration = SignedDuration::from_mins(5);
 /// The shortest time between two writes of `last_seen_at`.
-const TOUCH: TimeDelta = TimeDelta::seconds(60);
+const TOUCH: SignedDuration = SignedDuration::from_secs(60);
 
 /// The purpose of the sealed OIDC tokens of a session.
 pub const SEALED_TOKENS: &str = "session-tokens";

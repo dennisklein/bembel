@@ -3,7 +3,6 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use chrono::{DateTime, NaiveDate, NaiveTime, SecondsFormat, Utc};
 use regex::Regex;
 use serde_json::{Map, Value, json};
 
@@ -11,7 +10,7 @@ use crate::field::{FieldDef, FieldType, Max};
 use crate::id::{FieldPath, ThingId, WordRef};
 use crate::limits;
 use crate::problem::{FieldError, Problem};
-use crate::time::parse_iso_duration;
+use crate::time::{SignedDuration, Timestamp, parse_clock_time, parse_iso_duration};
 use crate::units;
 
 /// The values of one record, keyed by field path.
@@ -205,18 +204,16 @@ pub fn check_value(def: &FieldDef, value: &Value, cx: &dyn ValueContext) -> Resu
             .ok_or("expected a boolean".into()),
         FieldType::Date => {
             let text = string(value, "a date")?;
-            NaiveDate::parse_from_str(text, "%Y-%m-%d")
+            text.parse::<jiff::civil::Date>()
                 .map_err(|_| format!("{text:?} is not an RFC 3339 full date"))?;
             Ok(value.clone())
         }
         FieldType::Timestamp => {
             let text = string(value, "a timestamp")?;
-            let time = DateTime::parse_from_rfc3339(text)
+            let time: Timestamp = text
+                .parse()
                 .map_err(|_| format!("{text:?} is not an RFC 3339 time"))?;
-            Ok(json!(
-                time.with_timezone(&Utc)
-                    .to_rfc3339_opts(SecondsFormat::AutoSi, true)
-            ))
+            Ok(json!(time.to_string()))
         }
         FieldType::Duration => {
             let text = string(value, "a duration")?;
@@ -297,12 +294,11 @@ pub fn check_value(def: &FieldDef, value: &Value, cx: &dyn ValueContext) -> Resu
             let object = check_object(value, "a window", &["rrule", "start", "duration"], &["tz"])?;
             string(&object["rrule"], "the rrule")?;
             let start = string(&object["start"], "the start")?;
-            NaiveTime::parse_from_str(start, "%H:%M")
-                .map_err(|_| format!("{start:?} is not a time HH:MM"))?;
+            parse_clock_time(start).ok_or(format!("{start:?} is not a time HH:MM"))?;
             let duration = string(&object["duration"], "the duration")?;
             let length = parse_iso_duration(duration)
                 .ok_or(format!("{duration:?} is not an ISO 8601 duration"))?;
-            if length <= chrono::TimeDelta::zero() || length > limits::window_max() {
+            if length <= SignedDuration::ZERO || length > limits::window_max() {
                 return Err(format!(
                     "the duration {duration:?} of a window is not between 0 and {} days",
                     limits::WINDOW_DAYS

@@ -10,6 +10,7 @@ use std::time::Duration;
 
 use bembel_adapters::command_file::{CommandFile, PART, RowProblem};
 use bembel_adapters::{csv_import, ona};
+use bembel_core::Timestamp;
 use bembel_core::id::ChangeSetId;
 use bembel_core::{Problem, SpaceName};
 use serde_json::{Value, json};
@@ -90,12 +91,7 @@ fn read_text(path: &Path) -> Result<String, Failure> {
 }
 
 fn branch_name(given: Option<String>, source: &str) -> String {
-    given.unwrap_or_else(|| {
-        format!(
-            "import/{source}-{}",
-            chrono::Utc::now().format("%Y%m%d-%H%M")
-        )
-    })
+    given.unwrap_or_else(|| format!("import/{source}-{}", Timestamp::now().format("%Y%m%d-%H%M")))
 }
 
 fn print_problems(problems: &[RowProblem]) {

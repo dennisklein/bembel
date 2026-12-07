@@ -17,7 +17,7 @@ pub struct MigrateArgs {
         global = true,
         value_name = "DURATION",
         default_value = "60s",
-        value_parser = humantime::parse_duration
+        value_parser = bembel_core::time::parse_duration
     )]
     pub wait_db: Duration,
     #[command(subcommand)]

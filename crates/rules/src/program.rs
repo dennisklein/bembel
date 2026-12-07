@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, HashMap};
 use bembel_core::field::{FieldDef, FieldType};
 use bembel_core::id::{FieldPath, WordName};
 use bembel_core::time::parse_iso_duration;
-use chrono::TimeDelta;
+use bembel_core::time::{SignedDuration, days};
 
 use crate::snapshot::Snapshot;
 
@@ -25,7 +25,7 @@ pub(crate) struct FieldInfo {
     /// The sources of observed values, in priority order.
     pub sources: Vec<String>,
     /// Older observed values do not count.
-    pub max_age: TimeDelta,
+    pub max_age: SignedDuration,
 }
 
 impl FieldInfo {
@@ -38,7 +38,7 @@ impl FieldInfo {
                 .max_age
                 .as_deref()
                 .and_then(parse_iso_duration)
-                .unwrap_or(TimeDelta::days(DEFAULT_MAX_AGE_DAYS)),
+                .unwrap_or(days(DEFAULT_MAX_AGE_DAYS)),
         }
     }
 }

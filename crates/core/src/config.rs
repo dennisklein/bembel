@@ -33,13 +33,15 @@ mod duration {
 
     use serde::{Deserialize, Deserializer, Serializer};
 
+    use crate::time::{format_duration, parse_duration};
+
     pub fn serialize<S: Serializer>(d: &Duration, s: S) -> Result<S::Ok, S::Error> {
-        s.collect_str(&humantime::format_duration(*d))
+        s.collect_str(&format_duration(*d))
     }
 
     pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Duration, D::Error> {
         let text = String::deserialize(d)?;
-        humantime::parse_duration(&text).map_err(serde::de::Error::custom)
+        parse_duration(&text).map_err(serde::de::Error::custom)
     }
 }
 

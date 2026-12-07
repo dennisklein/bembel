@@ -6,6 +6,7 @@ use bembel_core::branch::{BranchState, ChangeSetState, HoldState};
 use bembel_core::dto::branches::{
     BranchCreate, ChangeSetAddSpace, ChangeSetCreate, ChangeSetsQuery, Reason,
 };
+use bembel_core::time::SignedDuration;
 use bembel_core::{Actor, AuthKind, BranchSel, Scope, TokenKind};
 use bembel_store::MIGRATOR;
 use p1_support::Fx;
@@ -553,7 +554,7 @@ async fn page_tokens_bind_to_their_list_and_age(pool: PgPool) {
     bad(engine.change_set_list(ada, stopped).await.map(|_| ()));
 
     // A token ends after 24 hours.
-    clock.advance(chrono::TimeDelta::hours(25));
+    clock.advance(SignedDuration::from_hours(25));
     let old = BranchesQuery {
         page_token: Some(token),
         ..open

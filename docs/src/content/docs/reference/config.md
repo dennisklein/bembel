@@ -25,8 +25,8 @@ A key that the file does not know is an error. To check a file, run `bembel conf
 # bembel.yaml with all defaults
 instance: dc1
 public_url: https://bembel.example.org
-listen: :8080
-metrics_listen: :9090
+listen: ":8080"
+metrics_listen: ":9090"
 db:
   host: bembel-db-rw
   port: 5432
@@ -38,8 +38,8 @@ db:
   max_conns: 20
   statement_timeout: 15s
 auth:
-  issuer: ''
-  discovery_url: ''
+  issuer: ""
+  discovery_url: ""
   allow_http_issuer: false
   client_id: bembel
   client_secret_file: /run/secrets/oidc/client-secret
@@ -92,18 +92,18 @@ adapters:
 atlas:
   enabled: false
 ui:
-  help_url: ''
-  accessibility_statement_url: ''
-  feedback_url: ''
+  help_url: ""
+  accessibility_statement_url: ""
+  feedback_url: ""
 slot:
-  origin: ''
+  origin: ""
 chat:
   enabled: false
-  endpoint: ''
-  model: ''
+  endpoint: ""
+  model: ""
   context_tokens: 0
-  api_key_file: ''
-  ca_file: ''
+  api_key_file: ""
+  ca_file: ""
   timeout: 2m
   limits:
     messages_per_minute: 6
@@ -117,7 +117,7 @@ log:
   level: info
   format: json
 tracing:
-  otlp_endpoint: ''
+  otlp_endpoint: ""
 ```
 <!-- end: defaults -->
 

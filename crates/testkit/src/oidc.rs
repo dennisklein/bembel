@@ -107,7 +107,7 @@ impl Shared {
         self.now
             .lock()
             .expect("now")
-            .unwrap_or_else(|| chrono::Utc::now().timestamp())
+            .unwrap_or_else(|| bembel_core::Timestamp::now().as_second())
     }
 
     fn sign(&self, claims: &Value) -> String {

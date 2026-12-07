@@ -6,12 +6,12 @@ mod p6_common;
 use bembel_contract::{Auth, Body, Method as M};
 use bembel_core::access::TokenKind;
 use bembel_core::config::{SubjectMap, TrustedIssuer};
-use bembel_core::{SubjectId, SubjectKind};
+use bembel_core::time::{SignedDuration, days};
+use bembel_core::{SubjectId, SubjectKind, Timestamp};
 use bembel_server::auth::session::Kind;
 use bembel_store::sqlx::{self, PgPool};
 use bembel_testkit::db;
 use bembel_testkit::oidc::FakeIssuer;
-use chrono::TimeDelta;
 use http::{Method, StatusCode};
 use p6_common::*;
 use serde_json::{Value, json};
@@ -81,7 +81,7 @@ async fn tokens_kind_life_revocation_and_spaces(pool: PgPool) {
     let alice = session(s, w.alice, Kind::Cli).await;
 
     // Life: at most 90 days for a personal token.
-    let too_long = (chrono::Utc::now() + TimeDelta::days(91)).to_rfc3339();
+    let too_long = (Timestamp::now() + days(91)).to_string();
     let reply = post(
         s,
         "/v1/tokens",
@@ -127,9 +127,9 @@ async fn tokens_kind_life_revocation_and_spaces(pool: PgPool) {
     assert!(token.starts_with("bmb_pat_"));
     assert_eq!(reply.body["scopes"], json!(["read"]));
     let end = reply.body["expires_at"].as_str().unwrap();
-    let end = chrono::DateTime::parse_from_rfc3339(end).unwrap();
-    let days = (end.with_timezone(&chrono::Utc) - chrono::Utc::now()).num_days();
-    assert!((89..=90).contains(&days), "{days}");
+    let end: Timestamp = end.parse().unwrap();
+    let left = (end - Timestamp::now()).as_hours() / 24;
+    assert!((89..=90).contains(&left), "{left}");
 
     // The token: its scopes and its space list.
     let bearer = Cred::Bearer(token.clone());
@@ -176,20 +176,12 @@ async fn tokens_kind_life_revocation_and_spaces(pool: PgPool) {
         TokenKind::Personal,
         &["read"],
         None,
-        TimeDelta::seconds(-1),
+        SignedDuration::from_secs(-1),
     )
     .await;
     let reply = get(s, "/v1/me", &Cred::Bearer(old)).await;
     assert_eq!(reply.status, StatusCode::UNAUTHORIZED);
-    let (fresh, _) = mint(
-        &mut c,
-        w.bob,
-        TokenKind::Personal,
-        &["read"],
-        None,
-        TimeDelta::days(1),
-    )
-    .await;
+    let (fresh, _) = mint(&mut c, w.bob, TokenKind::Personal, &["read"], None, days(1)).await;
     assert_eq!(
         get(s, "/v1/me", &Cred::Bearer(fresh.clone())).await.status,
         StatusCode::OK
@@ -210,7 +202,7 @@ async fn tokens_kind_life_revocation_and_spaces(pool: PgPool) {
         TokenKind::Service,
         &["read"],
         None,
-        TimeDelta::days(1),
+        days(1),
     )
     .await;
     assert_eq!(
@@ -276,10 +268,9 @@ async fn service_tokens_rotate_and_enroll(pool: PgPool) {
     assert_eq!(reply.status, StatusCode::CREATED, "{:?}", reply.body);
     let token = reply.body["token"].as_str().unwrap().to_owned();
     assert!(token.starts_with("bmb_svc_"));
-    let end =
-        chrono::DateTime::parse_from_rfc3339(reply.body["expires_at"].as_str().unwrap()).unwrap();
-    let days = (end.with_timezone(&chrono::Utc) - chrono::Utc::now()).num_days();
-    assert!((364..=365).contains(&days), "{days}");
+    let end: Timestamp = reply.body["expires_at"].as_str().unwrap().parse().unwrap();
+    let left = (end - Timestamp::now()).as_hours() / 24;
+    assert!((364..=365).contains(&left), "{left}");
     let bearer = Cred::Bearer(token);
     let me = get(s, "/v1/me", &bearer).await;
     assert_eq!(me.body["subject"]["kind"], "service", "{:?}", me.body);
@@ -446,7 +437,7 @@ async fn agents_get_403_on_each_dagger_entry(pool: PgPool) {
         TokenKind::Agent,
         &["read", "write"],
         None,
-        TimeDelta::days(1),
+        days(1),
     )
     .await;
     let bearer = Cred::Bearer(token);
@@ -483,25 +474,9 @@ async fn session_only_entries_refuse_tokens(pool: PgPool) {
     let s = &w.state;
     let mut c = conn(s).await;
     let all = ["read", "write", "observe", "enroll", "pull"];
-    let (personal, _) = mint(
-        &mut c,
-        w.alice,
-        TokenKind::Personal,
-        &all,
-        None,
-        TimeDelta::days(1),
-    )
-    .await;
+    let (personal, _) = mint(&mut c, w.alice, TokenKind::Personal, &all, None, days(1)).await;
     let svc = service(&mut c, "ci", w.cfg).await;
-    let (service, _) = mint(
-        &mut c,
-        svc,
-        TokenKind::Service,
-        &["read"],
-        None,
-        TimeDelta::days(1),
-    )
-    .await;
+    let (service, _) = mint(&mut c, svc, TokenKind::Service, &["read"], None, days(1)).await;
     let only: Vec<_> = s
         .registry
         .iter()
@@ -973,9 +948,8 @@ async fn agents_of_a_person(pool: PgPool) {
     assert_eq!(reply.status, StatusCode::CREATED, "{:?}", reply.body);
     let token = reply.body["token"].as_str().unwrap().to_owned();
     assert!(token.starts_with("bmb_agt_"));
-    let end =
-        chrono::DateTime::parse_from_rfc3339(reply.body["expires_at"].as_str().unwrap()).unwrap();
-    assert!((end.with_timezone(&chrono::Utc) - chrono::Utc::now()).num_days() <= 30);
+    let end: Timestamp = reply.body["expires_at"].as_str().unwrap().parse().unwrap();
+    assert!((end - Timestamp::now()).as_hours() / 24 <= 30);
     // bob may not mint a token for the agent of alice.
     let reply = post(
         s,
@@ -1014,15 +988,7 @@ async fn forget_a_person(pool: PgPool) {
     let alice = session(s, w.alice, Kind::Cli).await;
     let bob = session(s, w.bob, Kind::Cli).await;
     let mut c = conn(s).await;
-    let (token, _) = mint(
-        &mut c,
-        w.bob,
-        TokenKind::Personal,
-        &["read"],
-        None,
-        TimeDelta::days(1),
-    )
-    .await;
+    let (token, _) = mint(&mut c, w.bob, TokenKind::Personal, &["read"], None, days(1)).await;
     let path = format!("/v1/subjects/{}/forget", w.bob);
     let reply = post(s, &path, &bob, json!({"reason": "x"})).await;
     assert_eq!(reply.status, StatusCode::FORBIDDEN, "{:?}", reply.body);
@@ -1157,7 +1123,7 @@ async fn trusted_issuer_jwt(pool: PgPool) {
         let reply = get(&s, "/v1/me", &Cred::Bearer(jwt)).await;
         assert_eq!(reply.status, StatusCode::UNAUTHORIZED, "{:?}", reply.body);
     }
-    issuer.set_now(chrono::Utc::now().timestamp() - 3600);
+    issuer.set_now(Timestamp::now().as_second() - 3600);
     let old = issuer.workload_jwt("system:serviceaccount:ci:runner", "bembel");
     assert_eq!(
         get(&s, "/v1/me", &Cred::Bearer(old)).await.status,
@@ -1183,7 +1149,7 @@ async fn sweep_removes_ended_rows(pool: PgPool) {
         TokenKind::Personal,
         &["read"],
         None,
-        TimeDelta::days(1),
+        days(1),
     )
     .await;
     mint(
@@ -1192,7 +1158,7 @@ async fn sweep_removes_ended_rows(pool: PgPool) {
         TokenKind::Personal,
         &["read"],
         None,
-        TimeDelta::days(-1),
+        days(-1),
     )
     .await;
     let (_, revoked) = mint(
@@ -1201,7 +1167,7 @@ async fn sweep_removes_ended_rows(pool: PgPool) {
         TokenKind::Personal,
         &["read"],
         None,
-        TimeDelta::days(1),
+        days(1),
     )
     .await;
     sqlx::query("UPDATE token SET revoked_at = now() - interval '8 days' WHERE id = $1")

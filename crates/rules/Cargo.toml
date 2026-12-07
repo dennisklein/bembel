@@ -15,8 +15,7 @@ workspace = true
 bembel-core.workspace = true
 # Only this crate imports `cel`. See design/rules#cel-engine.
 cel.workspace = true
-chrono.workspace = true
-chrono-tz.workspace = true
+jiff.workspace = true
 regex.workspace = true
 rrule.workspace = true
 serde_json.workspace = true

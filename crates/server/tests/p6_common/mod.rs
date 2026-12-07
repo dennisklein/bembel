@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use axum::body::Body;
 use bembel_core::access::TokenKind;
+use bembel_core::time::SignedDuration;
 use bembel_core::{Config, SubjectId, SubjectKind};
 use bembel_engine::{Engine, PackRegistry};
 use bembel_server::auth::secret::{self, Sealer};
@@ -16,7 +17,6 @@ use bembel_server::{AppState, NoUi, router};
 use bembel_store::Conn;
 use bembel_store::sqlx::{self, PgPool};
 use bembel_testkit::db;
-use chrono::TimeDelta;
 use http::{HeaderMap, Method, Request, StatusCode, header};
 use http_body_util::BodyExt;
 use serde_json::Value;
@@ -215,13 +215,13 @@ pub async fn mint(
     kind: TokenKind,
     scopes: &[&str],
     spaces: Option<&[i16]>,
-    life: TimeDelta,
+    life: SignedDuration,
 ) -> (String, Uuid) {
     let token = secret::new_token(kind);
     let id = Uuid::new_v4();
     sqlx::query(
         "INSERT INTO token (id, subject, kind, hash, scopes, spaces, expires_at) \
-         VALUES ($1, $2, $3, $4, $5, $6, now() + $7)",
+         VALUES ($1, $2, $3, $4, $5, $6, now() + make_interval(secs => $7))",
     )
     .bind(id)
     .bind(subject.uuid())
@@ -229,7 +229,7 @@ pub async fn mint(
     .bind(secret::hash(&token))
     .bind(scopes)
     .bind(spaces)
-    .bind(life)
+    .bind(life.as_secs_f64())
     .execute(conn)
     .await
     .expect("token");

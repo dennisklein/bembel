@@ -7,9 +7,12 @@
 
 use std::collections::BTreeMap;
 
-use bembel_core::time::{Timestamp, parse_iso_duration};
-use chrono::{Datelike, Months, NaiveDate, NaiveDateTime, NaiveTime, TimeDelta, TimeZone, Utc};
-use rrule::{RRule, RRuleSet, Unvalidated};
+use bembel_core::time::{
+    SignedDuration, Timestamp, days, parse_clock_time, parse_iso_duration, weeks,
+};
+use jiff::civil::{Date, DateTime, Time, date};
+use jiff::tz::TimeZone;
+use rrule::RRuleSet;
 
 /// The most occurrences that one call reads.
 const MAX_STEPS: usize = 10_000;
@@ -26,9 +29,10 @@ pub(crate) struct Window {
     rule: String,
     freq: Freq,
     interval: u32,
-    start: NaiveTime,
-    duration: TimeDelta,
-    tz: chrono_tz::Tz,
+    start: Time,
+    duration: SignedDuration,
+    tz: TimeZone,
+    tz_name: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -42,8 +46,8 @@ enum Freq {
     Secondly,
 }
 
-fn epoch() -> NaiveDate {
-    NaiveDate::from_ymd_opt(2000, 1, 3).unwrap_or_default()
+fn epoch() -> Date {
+    date(2000, 1, 3)
 }
 
 impl Window {
@@ -55,20 +59,19 @@ impl Window {
                 .ok_or_else(|| format!("a window has no member {name}"))
         };
         let rule = get("rrule")?.trim().trim_start_matches("RRULE:").to_owned();
-        let start = NaiveTime::parse_from_str(get("start")?, "%H:%M")
-            .map_err(|_| "the start of a window is a time HH:MM".to_owned())?;
+        if rule.contains(|c: char| c.is_control() || c == ':') {
+            return Err("a window rrule holds one RRULE line".to_owned());
+        }
+        let start = parse_clock_time(get("start")?)
+            .ok_or("the start of a window is a time HH:MM".to_owned())?;
         let duration = parse_iso_duration(get("duration")?)
-            .filter(|d| *d > TimeDelta::zero())
+            .filter(|d| *d > SignedDuration::ZERO)
             .ok_or("the duration of a window is a positive ISO 8601 duration")?;
-        if duration > TimeDelta::days(MAX_DAYS) {
+        if duration > days(MAX_DAYS) {
             return Err(format!("a window is at most {MAX_DAYS} days long"));
         }
-        let tz = match members.get("tz") {
-            Some(name) => name
-                .parse::<chrono_tz::Tz>()
-                .map_err(|_| format!("unknown time zone {name:?}"))?,
-            None => chrono_tz::UTC,
-        };
+        let tz_name = members.get("tz").map_or("UTC", String::as_str).to_owned();
+        let tz = TimeZone::get(&tz_name).map_err(|_| format!("unknown time zone {tz_name:?}"))?;
         let (mut freq, mut interval) = (None, 1u32);
         let (mut hours, mut minutes) = (1usize, 1usize);
         for part in rule.split(';') {
@@ -114,50 +117,62 @@ impl Window {
             start,
             duration,
             tz,
+            tz_name,
         })
     }
 
     /// The local start of the rule: the epoch moved forward by whole periods
     /// to at most `before`.
-    fn anchor(&self, before: Timestamp) -> NaiveDateTime {
-        let epoch = epoch().and_time(self.start);
-        let target = before.with_timezone(&self.tz).naive_local();
+    fn anchor(&self, before: Timestamp) -> DateTime {
+        let epoch = epoch().to_datetime(self.start);
+        let target = self.tz.to_datetime(before.to_jiff());
         if target <= epoch {
             return epoch;
         }
         let n = i64::from(self.interval);
-        let step = |unit: TimeDelta| -> NaiveDateTime {
-            let periods = (target - epoch).num_seconds() / unit.num_seconds() / n;
-            epoch + unit * i32::try_from(periods * n).unwrap_or(0)
+        let step = |unit: SignedDuration| -> DateTime {
+            let utc = TimeZone::UTC;
+            let from = utc.to_timestamp(epoch);
+            let to = utc.to_timestamp(target);
+            let (Ok(from), Ok(to)) = (from, to) else {
+                return epoch;
+            };
+            let periods = (to - from).as_secs() / unit.as_secs() / n;
+            let add = i32::try_from(periods * n).unwrap_or(0);
+            unit.checked_mul(add)
+                .and_then(|by| epoch.checked_add(by).ok())
+                .unwrap_or(epoch)
         };
-        let months = |unit: u32| -> NaiveDateTime {
-            let between = (target.year() - 2000) * 12 + target.month0() as i32;
-            let periods = i64::from(between) / (i64::from(unit) * n);
-            let add = u32::try_from(periods * n * i64::from(unit)).unwrap_or(0);
-            epoch.checked_add_months(Months::new(add)).unwrap_or(epoch)
+        let months = |unit: i64| -> DateTime {
+            let between = i64::from(target.year() - 2000) * 12 + i64::from(target.month() - 1);
+            let periods = between / (unit * n);
+            let add = i32::try_from(periods * n * unit).unwrap_or(0);
+            epoch
+                .checked_add(jiff::Span::new().months(add))
+                .unwrap_or(epoch)
         };
         match self.freq {
             Freq::Yearly => months(12),
             Freq::Monthly => months(1),
-            Freq::Weekly => step(TimeDelta::weeks(1)),
-            Freq::Daily => step(TimeDelta::days(1)),
-            Freq::Hourly => step(TimeDelta::hours(1)),
-            Freq::Minutely => step(TimeDelta::minutes(1)),
-            Freq::Secondly => step(TimeDelta::seconds(1)),
+            Freq::Weekly => step(weeks(1)),
+            Freq::Daily => step(SignedDuration::from_hours(24)),
+            Freq::Hourly => step(SignedDuration::from_hours(1)),
+            Freq::Minutely => step(SignedDuration::from_mins(1)),
+            Freq::Secondly => step(SignedDuration::from_secs(1)),
         }
     }
 
     /// The longest period of the rule, to move the anchor back by. `None`:
-    /// the period is longer than a time can be.
-    fn period(&self) -> Option<TimeDelta> {
+    /// the period is longer than a duration can be.
+    fn period(&self) -> Option<SignedDuration> {
         let unit = match self.freq {
-            Freq::Yearly => TimeDelta::days(366),
-            Freq::Monthly => TimeDelta::days(31),
-            Freq::Weekly => TimeDelta::weeks(1),
-            Freq::Daily => TimeDelta::days(1),
-            Freq::Hourly => TimeDelta::hours(1),
-            Freq::Minutely => TimeDelta::minutes(1),
-            Freq::Secondly => TimeDelta::seconds(1),
+            Freq::Yearly => SignedDuration::from_hours(366 * 24),
+            Freq::Monthly => SignedDuration::from_hours(31 * 24),
+            Freq::Weekly => weeks(1),
+            Freq::Daily => SignedDuration::from_hours(24),
+            Freq::Hourly => SignedDuration::from_hours(1),
+            Freq::Minutely => SignedDuration::from_mins(1),
+            Freq::Secondly => SignedDuration::from_secs(1),
         };
         unit.checked_mul(i32::try_from(self.interval).ok()?)
     }
@@ -168,30 +183,34 @@ impl Window {
         let back = self
             .period()
             .and_then(|period| period.checked_mul(2))
-            .and_then(|twice| self.duration.checked_add(&twice))
+            .and_then(|twice| self.duration.checked_add(twice))
             .ok_or_else(too_long)?;
-        let anchor = self.anchor(from.checked_sub_signed(back).ok_or_else(too_long)?);
-        let local = self
-            .tz
-            .from_local_datetime(&anchor)
-            .earliest()
-            .or_else(|| {
-                let later = anchor.checked_add_signed(TimeDelta::hours(1))?;
-                self.tz.from_local_datetime(&later).earliest()
-            })
-            .ok_or("the start of the window does not exist in its time zone")?;
-        let rule: RRule<Unvalidated> = self
-            .rule
-            .parse()
-            .map_err(|e| format!("bad window rrule: {e}"))?;
+        let anchor = self.anchor(from.checked_add(-back).ok_or_else(too_long)?);
+        // A local time that a time zone skips moves one hour on.
+        let local = match self.tz.to_ambiguous_timestamp(anchor).unambiguous() {
+            Ok(_) => anchor,
+            Err(_) => anchor
+                .checked_add(SignedDuration::from_hours(1))
+                .map_err(|_| "the start of the window does not exist in its time zone")?,
+        };
+        let text = format!(
+            "DTSTART;TZID={}:{}\nRRULE:{}",
+            self.tz_name,
+            local.strftime("%Y%m%dT%H%M%S"),
+            self.rule,
+        );
         // `limit` bounds the iterations of the rule crate between two
         // occurrences, also for a rule that never matches.
-        let set: RRuleSet = rule
-            .build(local.with_timezone(&rrule::Tz::Tz(self.tz)))
+        let set: RRuleSet = text
+            .parse::<RRuleSet>()
             .map_err(|e| format!("bad window rrule: {e}"))?
             .limit();
         let occurrences = (&set).into_iter();
-        Ok(occurrences.take(MAX_STEPS).map(|t| t.with_timezone(&Utc)))
+        // The times of `rrule` give their instant without naming its crate.
+        Ok(occurrences.take(MAX_STEPS).filter_map(|t| {
+            let nanos = SignedDuration::from_nanos(i64::from(t.timestamp_subsec_nanos()));
+            Timestamp::from_second(t.timestamp()).map(|time| time + nanos)
+        }))
     }
 
     /// True when `t` is inside an occurrence of the window.
@@ -200,10 +219,7 @@ impl Window {
             if start > t {
                 return Ok(false);
             }
-            if start
-                .checked_add_signed(self.duration)
-                .is_none_or(|end| t < end)
-            {
+            if start.checked_add(self.duration).is_none_or(|end| t < end) {
                 return Ok(true);
             }
         }
@@ -219,12 +235,9 @@ impl Window {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::DateTime;
 
     fn utc(text: &str) -> Timestamp {
-        DateTime::parse_from_rfc3339(text)
-            .map(|t| t.with_timezone(&Utc))
-            .unwrap()
+        text.parse().unwrap()
     }
 
     fn window(rule: &str, start: &str, duration: &str, tz: Option<&str>) -> Window {
@@ -263,6 +276,10 @@ mod tests {
         assert!(w.contains(utc("2026-12-07T22:30:00Z")).unwrap());
         assert!(w.contains(utc("2026-12-07T23:59:00Z")).unwrap());
         assert!(!w.contains(utc("2026-12-08T00:00:00Z")).unwrap());
+        // The local time holds across the end of summer time.
+        let w = window("FREQ=DAILY", "02:30", "PT1H", Some("Europe/Berlin"));
+        assert!(w.contains(utc("2027-07-01T00:30:00Z")).unwrap());
+        assert!(w.contains(utc("2027-01-01T01:30:00Z")).unwrap());
     }
 
     #[test]
@@ -291,5 +308,6 @@ mod tests {
         assert!(parse("FREQ=DAILY;COUNT=3", "02:00", "PT1H").is_err());
         assert!(parse("FREQ=DAILY", "25:00", "PT1H").is_err());
         assert!(parse("FREQ=DAILY", "02:00", "soon").is_err());
+        assert!(parse("FREQ=DAILY\nEXDATE:20260101T000000Z", "02:00", "PT1H").is_err());
     }
 }

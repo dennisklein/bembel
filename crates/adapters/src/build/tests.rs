@@ -8,7 +8,7 @@ use bembel_core::id::ThingId;
 use bembel_engine::export::{
     DhcpModel, DhcpReservation, DhcpSubnet, DnsData, DnsModel, DnsRecord, DnsZone, Skipped,
 };
-use chrono::NaiveDate;
+use jiff::civil::Date;
 use serde_json::json;
 
 use super::*;
@@ -119,8 +119,8 @@ fn declaration(kind: &str) -> TargetDeclaration {
     serde_json::from_value(json!({"kind": kind})).unwrap()
 }
 
-fn today() -> NaiveDate {
-    NaiveDate::from_ymd_opt(2026, 12, 7).unwrap()
+fn today() -> Date {
+    jiff::civil::date(2026, 12, 7)
 }
 
 struct State {
@@ -136,12 +136,7 @@ impl State {
         }
     }
 
-    fn render(
-        &self,
-        declaration: &TargetDeclaration,
-        content: &Content,
-        day: NaiveDate,
-    ) -> Rendered {
+    fn render(&self, declaration: &TargetDeclaration, content: &Content, day: Date) -> Rendered {
         let target = target_of(declaration.kind);
         let paths = BTreeMap::new();
         let cx = Context {
@@ -156,12 +151,7 @@ impl State {
     }
 
     /// Renders and keeps the result as the build before.
-    fn build(
-        &mut self,
-        declaration: &TargetDeclaration,
-        content: &Content,
-        day: NaiveDate,
-    ) -> Rendered {
+    fn build(&mut self, declaration: &TargetDeclaration, content: &Content, day: Date) -> Rendered {
         let rendered = self.render(declaration, content, day);
         self.previous = rendered.files.clone();
         for (key, state) in &rendered.serials {
@@ -277,7 +267,7 @@ fn the_serial_rule() {
     assert_eq!(first.serials[key].serial, 2026120700);
 
     // The same body keeps its serial, also on a later day.
-    let tomorrow = today().succ_opt().unwrap();
+    let tomorrow = today().tomorrow().unwrap();
     let same = state.build(&bind, &Content::Dns(dns_model()), tomorrow);
     assert_eq!(same.serials[key].serial, 2026120700);
     assert_eq!(same.files, first.files);

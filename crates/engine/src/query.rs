@@ -66,7 +66,7 @@ impl PageToken {
         let token = PageToken {
             k: key,
             h: Self::hash(filter),
-            t: engine.clock.now().timestamp(),
+            t: engine.clock.now().as_second(),
         };
         hex::encode(serde_json::to_vec(&token).unwrap_or_default())
     }
@@ -89,7 +89,7 @@ impl PageToken {
                 "page_token belongs to another filter",
             ));
         }
-        let age = engine.clock.now().timestamp() - token.t;
+        let age = engine.clock.now().as_second() - token.t;
         if !(0..=TOKEN_HOURS * 3600).contains(&age) {
             return Err(Problem::invalid_request("page_token is too old"));
         }

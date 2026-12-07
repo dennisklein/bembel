@@ -5,9 +5,9 @@ mod p8_seed;
 use bembel_core::access::{Actor, SubjectKind};
 use bembel_core::dto::read::{DriftQuery, ObservationsQuery};
 use bembel_core::record::ObservationBatch;
+use bembel_core::time::SignedDuration;
 use bembel_core::{Code, Timestamp};
 use bembel_testkit::fixtures::ROLE;
-use chrono::TimeDelta;
 use p8_seed::{Seed, name, seed};
 use serde_json::{Value, json};
 use sqlx::PgPool;
@@ -89,7 +89,7 @@ fn batch(source: &str, items: Value) -> ObservationBatch {
 
 fn hours_ago(s: &Seed, hours: i64) -> Timestamp {
     use bembel_core::Clock;
-    s.clock.now() - TimeDelta::hours(hours)
+    s.clock.now() - SignedDuration::from_hours(hours)
 }
 
 async fn count(s: &Seed, sql: &'static str) -> i64 {
@@ -277,11 +277,11 @@ async fn drift_gives_a_finding_after_its_time(pool: PgPool) {
     assert!(!item.reported);
     assert_eq!(count(&s, findings).await, 0);
 
-    s.clock.advance(TimeDelta::minutes(30));
+    s.clock.advance(SignedDuration::from_mins(30));
     assert_eq!(s.engine.drift_sweep(&s.actor, &cfg).await.unwrap(), 0);
     assert_eq!(count(&s, findings).await, 0);
 
-    s.clock.advance(TimeDelta::minutes(31));
+    s.clock.advance(SignedDuration::from_mins(31));
     assert_eq!(s.engine.drift_sweep(&s.actor, &cfg).await.unwrap(), 1);
     assert_eq!(count(&s, findings).await, 1);
     assert_eq!(events("drift.detected").await, 1);
@@ -334,7 +334,7 @@ async fn the_full_rule_run_reports_drift_and_repairs_its_finding(pool: PgPool) {
         .observations_post(&s.actor, &cfg, &post)
         .await
         .unwrap();
-    s.clock.advance(TimeDelta::minutes(61));
+    s.clock.advance(SignedDuration::from_mins(61));
     let system = Actor::system(bembel_core::id::Ulid::nil(), "rules.full_run");
     // The full run reports the due drift without a sweep.
     let delta = s.engine.rules_full_run(&system, &cfg).await.unwrap();
@@ -454,7 +454,7 @@ async fn the_collector_turns_runs_into_observations(pool: PgPool) {
         .iter()
         .find(|e| e.field.to_string() == "config/run.status")
         .unwrap();
-    assert_eq!(status.as_of.to_rfc3339(), "2029-12-31T23:30:00+00:00");
+    assert_eq!(status.as_of.to_string(), "2029-12-31T23:30:00Z");
     let mac = s
         .engine
         .observations_list(&s.actor, &cfg, nic.ulid, &ObservationsQuery::default())

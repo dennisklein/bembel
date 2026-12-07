@@ -12,7 +12,7 @@ use bembel_core::dto::exports::{
     TargetName,
 };
 use bembel_engine::export::{DhcpModel, DnsModel, Skipped};
-use chrono::{Datelike, NaiveDate};
+use jiff::civil::Date;
 
 use crate::bind::{self, RenderedZone};
 use crate::bundle::{Files, sha256_hex};
@@ -33,13 +33,15 @@ pub struct SerialState {
 }
 
 /// The first serial of a day: `YYYYMMDD00`.
-pub fn day_serial(today: NaiveDate) -> u32 {
-    today.year().unsigned_abs() * 1_000_000 + today.month() * 10_000 + today.day() * 100
+pub fn day_serial(today: Date) -> u32 {
+    u32::from(today.year().unsigned_abs()) * 1_000_000
+        + u32::from(today.month().unsigned_abs()) * 10_000
+        + u32::from(today.day().unsigned_abs()) * 100
 }
 
 /// The serial rule: `max(last serial + 1, YYYYMMDD00)` when the body
 /// changed; the last serial when it did not.
-pub fn next_serial(last: Option<&SerialState>, body_hash: &str, today: NaiveDate) -> u32 {
+pub fn next_serial(last: Option<&SerialState>, body_hash: &str, today: Date) -> u32 {
     match last {
         Some(last) if last.body_hash.as_deref() == Some(body_hash) => last.serial,
         Some(last) => last.serial.saturating_add(1).max(day_serial(today)),
@@ -52,7 +54,7 @@ pub fn next_serial(last: Option<&SerialState>, body_hash: &str, today: NaiveDate
 pub struct Context<'a> {
     pub target: &'a TargetName,
     pub declaration: &'a TargetDeclaration,
-    pub today: NaiveDate,
+    pub today: Date,
     /// The files of the build that the target serves now.
     pub previous: &'a Files,
     /// `git`: the thing of each file of that build, by path.
@@ -260,7 +262,7 @@ pub fn render(cx: &Context<'_>, content: &Content) -> Result<Rendered, BuildErro
 pub fn repin(
     files: &Files,
     serials: &BTreeMap<String, SerialState>,
-    today: NaiveDate,
+    today: Date,
 ) -> Result<Rendered, BuildError> {
     let fail = |message: String| BuildError {
         code: "export.pin".into(),

@@ -9,10 +9,10 @@ use std::sync::Arc;
 use bembel_core::access::SubjectKind;
 use bembel_core::dto::read::{CountMode, HistoryQuery, RecordGetQuery, RecordQuery};
 use bembel_core::id::{ChangeSetId, ThingId, Ulid};
+use bembel_core::time::SignedDuration;
 use bembel_core::{BranchSel, Code, Config, Context, PageParams};
 use bembel_rules::NoRules;
 use bembel_testkit::fixtures::{GROUP, HOST, PATCHING, ROLE};
-use chrono::TimeDelta;
 use p8_seed::{FakeRules, HideSpaces, Seed, name, seed, seed_with};
 use serde_json::{Value, json};
 use sqlx::PgPool;
@@ -400,7 +400,7 @@ async fn pages_stay_stable_under_writes(pool: PgPool) {
         .await
         .unwrap_err();
     assert!(problem.is(Code::RequestInvalid));
-    s.clock.advance(TimeDelta::hours(25));
+    s.clock.advance(SignedDuration::from_hours(25));
     let mut old = query_of("config/host");
     old.page_size = Some(1);
     old.page_token = page.next_page_token;

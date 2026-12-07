@@ -6,6 +6,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use bembel_core::id::{FieldPath, Ulid, WordName};
 use bembel_core::record::Finding;
+use bembel_core::time::days;
 use bembel_core::word::Declaration;
 use bembel_core::{Code, FieldType, Problem, Result};
 use bembel_engine::export::ExportSource;
@@ -131,7 +132,7 @@ impl Pack for Network {
         let status: FieldPath = "network/address.status".parse().ok()?;
         Some(GraceKeep {
             set: [(status, Value::from("deprecated"))].into_iter().collect(),
-            default: chrono::TimeDelta::days(7),
+            default: days(7),
         })
     }
 

@@ -1,14 +1,240 @@
 //! Time and id sources. All code reads time through [`Clock`] and makes
 //! ULIDs through [`IdSource`]. See `design/testing#shared-rules`.
 
+use std::fmt;
+use std::str::FromStr;
 use std::sync::Mutex;
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
-use chrono::{DateTime, TimeDelta, Utc};
+use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use ulid::Ulid;
 
-/// A point in time, in UTC.
-pub type Timestamp = DateTime<Utc>;
+pub use jiff::SignedDuration;
+
+/// A point in time, in UTC. The text form and the wire form are RFC 3339,
+/// for example `2026-12-07T08:30:00Z`.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Timestamp(jiff::Timestamp);
+
+impl Timestamp {
+    /// The time now, from the system clock. Code of the server reads the
+    /// time through a [`Clock`].
+    pub fn now() -> Self {
+        Self(jiff::Timestamp::now())
+    }
+
+    /// The time `seconds` after the Unix epoch.
+    pub fn from_second(seconds: i64) -> Option<Self> {
+        jiff::Timestamp::from_second(seconds).ok().map(Self)
+    }
+
+    /// The whole seconds since the Unix epoch.
+    pub fn as_second(self) -> i64 {
+        self.0.as_second()
+    }
+
+    /// The part of the second, in nanoseconds.
+    pub fn subsec_nanosecond(self) -> i32 {
+        self.0.subsec_nanosecond()
+    }
+
+    /// The time `duration` later, or `None` beyond the range of the type.
+    pub fn checked_add(self, duration: SignedDuration) -> Option<Self> {
+        self.0.checked_add(duration).ok().map(Self)
+    }
+
+    /// The point in time as `jiff`, for calendar work and time zones.
+    pub fn to_jiff(self) -> jiff::Timestamp {
+        self.0
+    }
+
+    /// Writes the time with a `strftime` format, in UTC.
+    pub fn format(self, format: &str) -> String {
+        self.0.strftime(format).to_string()
+    }
+}
+
+impl From<jiff::Timestamp> for Timestamp {
+    fn from(time: jiff::Timestamp) -> Self {
+        Self(time)
+    }
+}
+
+impl From<Timestamp> for jiff::Timestamp {
+    fn from(time: Timestamp) -> Self {
+        time.0
+    }
+}
+
+impl fmt::Display for Timestamp {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+impl FromStr for Timestamp {
+    type Err = jiff::Error;
+
+    fn from_str(text: &str) -> Result<Self, Self::Err> {
+        text.parse().map(Self)
+    }
+}
+
+impl std::ops::Add<SignedDuration> for Timestamp {
+    type Output = Self;
+
+    fn add(self, duration: SignedDuration) -> Self {
+        Self(self.0 + duration)
+    }
+}
+
+impl std::ops::AddAssign<SignedDuration> for Timestamp {
+    fn add_assign(&mut self, duration: SignedDuration) {
+        self.0 += duration;
+    }
+}
+
+impl std::ops::Sub<SignedDuration> for Timestamp {
+    type Output = Self;
+
+    fn sub(self, duration: SignedDuration) -> Self {
+        Self(self.0 - duration)
+    }
+}
+
+impl std::ops::Sub<Timestamp> for Timestamp {
+    type Output = SignedDuration;
+
+    fn sub(self, other: Self) -> SignedDuration {
+        self.0 - other.0
+    }
+}
+
+impl Serialize for Timestamp {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        self.0.serialize(s)
+    }
+}
+
+impl<'de> Deserialize<'de> for Timestamp {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        jiff::Timestamp::deserialize(d).map(Self)
+    }
+}
+
+impl JsonSchema for Timestamp {
+    /// The schema of a time goes into each place that holds one, as the
+    /// schema of a string does.
+    fn inline_schema() -> bool {
+        true
+    }
+
+    fn schema_name() -> std::borrow::Cow<'static, str> {
+        "Timestamp".into()
+    }
+
+    fn json_schema(_: &mut SchemaGenerator) -> Schema {
+        json_schema!({"type": "string", "format": "date-time"})
+    }
+}
+
+#[cfg(feature = "sqlx")]
+mod db {
+    use jiff_sqlx::{Timestamp as SqlxTimestamp, ToSqlx};
+    use sqlx::encode::IsNull;
+    use sqlx::error::BoxDynError;
+    use sqlx::postgres::{PgArgumentBuffer, PgHasArrayType, PgTypeInfo, PgValueRef, Postgres};
+    use sqlx::{Decode, Encode, Type};
+
+    use super::Timestamp;
+
+    impl Type<Postgres> for Timestamp {
+        fn type_info() -> PgTypeInfo {
+            <SqlxTimestamp as Type<Postgres>>::type_info()
+        }
+
+        fn compatible(ty: &PgTypeInfo) -> bool {
+            <SqlxTimestamp as Type<Postgres>>::compatible(ty)
+        }
+    }
+
+    impl PgHasArrayType for Timestamp {
+        fn array_type_info() -> PgTypeInfo {
+            <SqlxTimestamp as PgHasArrayType>::array_type_info()
+        }
+    }
+
+    impl Encode<'_, Postgres> for Timestamp {
+        fn encode_by_ref(&self, buf: &mut PgArgumentBuffer) -> Result<IsNull, BoxDynError> {
+            self.0.to_sqlx().encode_by_ref(buf)
+        }
+    }
+
+    impl<'r> Decode<'r, Postgres> for Timestamp {
+        fn decode(value: PgValueRef<'r>) -> Result<Self, BoxDynError> {
+            let time = <SqlxTimestamp as Decode<Postgres>>::decode(value)?;
+            Ok(Self(time.to_jiff()))
+        }
+    }
+}
+
+/// A duration of whole days. A day is 24 hours; the windows of
+/// `bembel_rules` do the calendar work of a time zone.
+pub const fn days(count: i64) -> SignedDuration {
+    SignedDuration::from_hours(count * 24)
+}
+
+/// A duration of whole weeks.
+pub const fn weeks(count: i64) -> SignedDuration {
+    days(count * 7)
+}
+
+/// Parses a plain duration, for example `15s`, `50ms`, `30d` or
+/// `1h 30m`. The units are `ms`, `s`, `m`, `h`, `d` and `w`; a day is 24
+/// hours. The configuration file and the command line use this form.
+pub fn parse_duration(text: &str) -> Result<Duration, String> {
+    let span: jiff::Span = text
+        .trim()
+        .parse()
+        .map_err(|_| format!("{text:?} is not a duration like 30s or 1h 30m"))?;
+    let signed = span
+        .to_duration(jiff::SpanRelativeTo::days_are_24_hours())
+        .map_err(|_| format!("{text:?} is not a duration of fixed length"))?;
+    Duration::try_from(signed).map_err(|_| format!("{text:?} is a negative duration"))
+}
+
+/// Writes a duration in the form of [`parse_duration`], for example
+/// `30d` or `1m 30s`.
+pub fn format_duration(duration: Duration) -> String {
+    let mut rest = duration.as_millis();
+    let mut parts = Vec::new();
+    for (unit, length) in [
+        ("d", 86_400_000),
+        ("h", 3_600_000),
+        ("m", 60_000),
+        ("s", 1_000),
+    ] {
+        let count = rest / length;
+        if count > 0 {
+            parts.push(format!("{count}{unit}"));
+            rest %= length;
+        }
+    }
+    if rest > 0 || parts.is_empty() {
+        parts.push(format!("{rest}ms"));
+    }
+    parts.join(" ")
+}
+
+/// Parses a time of day in the form `HH:MM`, as the start of a window.
+pub fn parse_clock_time(text: &str) -> Option<jiff::civil::Time> {
+    let (hours, minutes) = text.split_once(':')?;
+    if hours.len() != 2 || minutes.len() != 2 {
+        return None;
+    }
+    jiff::civil::Time::new(hours.parse().ok()?, minutes.parse().ok()?, 0, 0).ok()
+}
 
 /// The source of the current time.
 pub trait Clock: Send + Sync + 'static {
@@ -21,7 +247,7 @@ pub struct SystemClock;
 
 impl Clock for SystemClock {
     fn now(&self) -> Timestamp {
-        Utc::now()
+        Timestamp::now()
     }
 }
 
@@ -53,7 +279,7 @@ impl IdSource for SystemIdSource {
 /// Parses an ISO 8601 duration with weeks, days, hours, minutes and seconds,
 /// for example `P14D` or `PT2H30M`. Years and months have no fixed length
 /// and are refused.
-pub fn parse_iso_duration(text: &str) -> Option<TimeDelta> {
+pub fn parse_iso_duration(text: &str) -> Option<SignedDuration> {
     let rest = text.strip_prefix('P')?;
     if rest.is_empty() {
         return None;
@@ -85,12 +311,12 @@ pub fn parse_iso_duration(text: &str) -> Option<TimeDelta> {
             return None;
         }
     }
-    TimeDelta::try_seconds(seconds)
+    Some(SignedDuration::from_secs(seconds))
 }
 
 /// Writes a duration in ISO 8601 form with days, hours, minutes and seconds.
-pub fn format_iso_duration(duration: TimeDelta) -> String {
-    let mut seconds = duration.num_seconds().max(0);
+pub fn format_iso_duration(duration: SignedDuration) -> String {
+    let mut seconds = duration.as_secs().max(0);
     let days = seconds / 86_400;
     seconds %= 86_400;
     let (hours, minutes, secs) = (seconds / 3_600, seconds % 3_600 / 60, seconds % 60);
@@ -126,16 +352,56 @@ mod tests {
     }
 
     #[test]
+    fn plain_durations() {
+        for (text, secs) in [
+            ("15s", 15.0),
+            ("30d", 2_592_000.0),
+            ("1h 30m", 5_400.0),
+            ("0.5s", 0.5),
+        ] {
+            assert_eq!(parse_duration(text).unwrap().as_secs_f64(), secs, "{text}");
+        }
+        for bad in ["", "soon", "1y", "-5s", "15"] {
+            assert!(parse_duration(bad).is_err(), "{bad}");
+        }
+        assert_eq!(format_duration(Duration::from_secs(2_592_000)), "30d");
+        assert_eq!(format_duration(Duration::from_millis(50)), "50ms");
+        assert_eq!(format_duration(Duration::from_secs(90)), "1m 30s");
+        assert_eq!(format_duration(Duration::ZERO), "0ms");
+        let text = format_duration(Duration::from_millis(90_061_500));
+        assert_eq!(
+            parse_duration(&text).unwrap(),
+            Duration::from_millis(90_061_500)
+        );
+    }
+
+    #[test]
     fn iso_durations() {
-        assert_eq!(parse_iso_duration("P14D"), TimeDelta::try_days(14));
-        assert_eq!(parse_iso_duration("PT10M"), TimeDelta::try_minutes(10));
-        assert_eq!(parse_iso_duration("P1DT2H"), TimeDelta::try_hours(26));
-        assert_eq!(parse_iso_duration("P1W"), TimeDelta::try_days(7));
+        assert_eq!(parse_iso_duration("P14D"), Some(days(14)));
+        assert_eq!(
+            parse_iso_duration("PT10M"),
+            Some(SignedDuration::from_mins(10))
+        );
+        assert_eq!(
+            parse_iso_duration("P1DT2H"),
+            Some(SignedDuration::from_hours(26))
+        );
+        assert_eq!(parse_iso_duration("P1W"), Some(weeks(1)));
         for bad in ["", "P", "PT", "14D", "P1M", "P1Y", "PT1H1H", "PT5", "P-1D"] {
             assert_eq!(parse_iso_duration(bad), None, "{bad}");
         }
-        assert_eq!(format_iso_duration(TimeDelta::days(14)), "P14D");
-        assert_eq!(format_iso_duration(TimeDelta::seconds(9000)), "PT2H30M");
-        assert_eq!(format_iso_duration(TimeDelta::zero()), "PT0S");
+        assert_eq!(
+            parse_clock_time("02:30").map(|t| t.to_string()),
+            Some("02:30:00".to_owned())
+        );
+        for bad in ["2:30", "25:00", "02:60", "0230", "02:30:00"] {
+            assert!(parse_clock_time(bad).is_none(), "{bad}");
+        }
+        assert_eq!(format_iso_duration(days(14)), "P14D");
+        assert_eq!(
+            format_iso_duration(SignedDuration::from_secs(9000)),
+            "PT2H30M"
+        );
+        assert_eq!(format_iso_duration(SignedDuration::ZERO), "PT0S");
     }
 }

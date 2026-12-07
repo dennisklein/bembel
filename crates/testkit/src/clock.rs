@@ -2,8 +2,8 @@
 
 use std::sync::Mutex;
 
+use bembel_core::time::SignedDuration;
 use bembel_core::{Clock, Timestamp};
-use chrono::{TimeDelta, TimeZone, Utc};
 
 /// A clock that stands still until a test moves it.
 #[derive(Debug)]
@@ -15,7 +15,7 @@ impl FakeClock {
     }
 
     /// Moves the clock forward.
-    pub fn advance(&self, by: TimeDelta) {
+    pub fn advance(&self, by: SignedDuration) {
         *self.0.lock().expect("clock lock") += by;
     }
 
@@ -27,11 +27,7 @@ impl FakeClock {
 impl Default for FakeClock {
     /// 2030-01-01T00:00:00Z.
     fn default() -> Self {
-        Self::at(
-            Utc.timestamp_opt(1_893_456_000, 0)
-                .single()
-                .expect("valid time"),
-        )
+        Self::at(Timestamp::from_second(1_893_456_000).expect("valid time"))
     }
 }
 
@@ -50,7 +46,7 @@ mod tests {
         let clock = FakeClock::default();
         let start = clock.now();
         assert_eq!(clock.now(), start);
-        clock.advance(TimeDelta::seconds(90));
-        assert_eq!(clock.now() - start, TimeDelta::seconds(90));
+        clock.advance(SignedDuration::from_secs(90));
+        assert_eq!(clock.now() - start, SignedDuration::from_secs(90));
     }
 }

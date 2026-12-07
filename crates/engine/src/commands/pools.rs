@@ -12,7 +12,7 @@ use bembel_core::event::EventType;
 use bembel_core::field::FieldType;
 use bembel_core::id::{FieldPath, HoldId, WordName};
 use bembel_core::problem::{Code, Problem};
-use bembel_core::time::parse_iso_duration;
+use bembel_core::time::{SignedDuration, parse_iso_duration};
 use bembel_core::{Result, Values};
 use bembel_store::{DbResultExt, state};
 use serde_json::{Value, json};
@@ -362,7 +362,7 @@ pub(super) async fn release(
     let delta = match &c.grace {
         Some(text) => Some(
             parse_iso_duration(text)
-                .filter(|d| *d > chrono::TimeDelta::zero() && *d <= holds::MAX_LIFE)
+                .filter(|d| *d > SignedDuration::ZERO && *d <= holds::MAX_LIFE)
                 .ok_or_else(|| {
                     Problem::validation(
                         format!("{pointer}/grace"),

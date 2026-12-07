@@ -14,13 +14,13 @@ use std::time::Instant;
 
 use bembel_core::id::{FieldPath, Ulid, WordRef};
 use bembel_core::record::{ObservedValue, Record};
+use bembel_core::time::{SignedDuration, Timestamp};
 use bembel_core::units;
 use cel::common::ast::{CallExpr, EntryExpr, Expr, IdedExpr, operators};
 use cel::common::value::{CowVal, Val};
 use cel::context::VariableResolver;
 use cel::extractors::Arguments;
 use cel::{Context, Deadline, ExecutionError, FunctionContext, RuntimeOptions, Value as Cel};
-use chrono::Utc;
 
 use crate::builtin::Builtin;
 use crate::checker::MAX_TREE_HOPS;
@@ -777,7 +777,13 @@ impl<'a> State<'a> {
                     ));
                 };
                 let window = window(&args[1])?;
-                let time = time.with_timezone(&Utc);
+                // The methods of a CEL time need no name of its crate.
+                let nanos = SignedDuration::from_nanos(i64::from(time.timestamp_subsec_nanos()));
+                let Some(time) = Timestamp::from_second(time.timestamp()).map(|t| t + nanos) else {
+                    return fail(format!(
+                        "{name}() takes a timestamp inside the Bembel range"
+                    ));
+                };
                 if builtin == Builtin::InWindow {
                     window.contains(time).map(Cel::Bool).map_err(Failure::Error)
                 } else {

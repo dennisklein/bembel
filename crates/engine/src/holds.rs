@@ -19,9 +19,9 @@ use bembel_core::event::EventType;
 use bembel_core::id::{BranchId, ChangeSetId, HoldId, PoolRef, ThingId, ThingRef, Ulid, WordName};
 use bembel_core::page::{Page, PageParams};
 use bembel_core::problem::{Code, Problem};
+use bembel_core::time::{SignedDuration, days};
 use bembel_core::{Actor, BranchSel, Permission, Result, SpaceName, Timestamp, Values, limits};
 use bembel_store::{Conn, DbResultExt, state};
-use chrono::TimeDelta;
 use serde_json::{Value, json};
 use sqlx::FromRow;
 use uuid::Uuid;
@@ -36,9 +36,9 @@ use crate::rules_run::{self, Impact};
 use crate::write::WriteCx;
 
 /// The default life of a change set hold.
-pub const DEFAULT_LIFE: TimeDelta = TimeDelta::days(14);
+pub const DEFAULT_LIFE: SignedDuration = days(14);
 /// The longest life of a change set hold, from now.
-pub const MAX_LIFE: TimeDelta = TimeDelta::days(90);
+pub const MAX_LIFE: SignedDuration = days(90);
 /// Holds that one reaper pass ends in one space.
 const EXPIRE_BATCH: i64 = 500;
 

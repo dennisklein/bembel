@@ -5,13 +5,12 @@
 all-features = false
 
 [advisories]
-# Each ignored advisory names why it stays. Look at the list at each
-# dependency update.
-ignore = [
-  { id = "RUSTSEC-2026-0543", reason = "chrono is unmaintained; no maintained crate with its API exists yet. No vulnerability." },
-  { id = "RUSTSEC-2026-0555", reason = "chrono-tz follows chrono; it holds the IANA time zone data of maintenance windows. No vulnerability." },
-  { id = "RUSTSEC-2026-0542", reason = "humantime is unmaintained; it reads durations of the config. No vulnerability." },
-]
+# No advisory stays ignored: each unmaintained crate of the list is a
+# dependency of a dependency, not of a crate of the workspace, and this
+# check looks at the direct ones. `cargo audit` looks at all of them and
+# warns about chrono and chrono-tz, which CEL and the recurrence rules
+# hold. Look at both lists at each dependency update.
+ignore = []
 
 [licenses]
 # Licences that fit a project under Apache-2.0.

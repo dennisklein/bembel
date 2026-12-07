@@ -37,9 +37,8 @@ pub fn record_get_query(text: Option<&str>) -> Result<RecordGetQuery> {
                 )
             }
             "as_of" => {
-                let at =
-                    chrono::DateTime::parse_from_rfc3339(&value).map_err(|e| bad(e.to_string()))?;
-                query.as_of = Some(at.with_timezone(&chrono::Utc));
+                let at = value.parse().map_err(|e: jiff::Error| bad(e.to_string()))?;
+                query.as_of = Some(at);
             }
             "as_of_seq" => {
                 query.as_of_seq = Some(

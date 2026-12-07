@@ -6,8 +6,8 @@ use bembel_core::branch::HoldState;
 use bembel_core::dto::commands::{HoldCreate, HoldExtend, HoldsQuery};
 use std::sync::Arc;
 
+use bembel_core::time::days;
 use bembel_core::{BranchSel, ChangeSetId, Clock, HoldId, Permission, ThingId};
-use chrono::TimeDelta;
 use p2_support::{Grants, World, code, lab, things, world};
 use serde_json::{Value, json};
 use sqlx::PgPool;
@@ -316,7 +316,7 @@ async fn release_frees_a_span_and_grace_keeps_it(pool: PgPool) {
         .unwrap();
     assert_eq!(blocked.events[1].data["span"], json!({"from": 4, "to": 4}));
     assert_eq!(w.engine.expire_holds().await.unwrap(), 0);
-    w.clock.advance(TimeDelta::days(8));
+    w.clock.advance(days(8));
     assert_eq!(w.engine.expire_holds().await.unwrap(), 1);
     assert_eq!(active_holds(&w).await.len(), 1);
     let bad = w
@@ -408,7 +408,7 @@ async fn change_set_holds(pool: PgPool) {
         .unwrap();
     assert_eq!(hold.span, json!({"from": 1, "to": 4}));
     assert_eq!(hold.state, HoldState::Active);
-    assert_eq!(hold.expires_at, Some(w.clock.now() + TimeDelta::days(14)));
+    assert_eq!(hold.expires_at, Some(w.clock.now() + days(14)));
 
     let strict = w.engine.clone().with_access(Arc::new(Grants(vec![
         Permission::SpaceRead,
@@ -518,7 +518,7 @@ async fn change_set_holds(pool: PgPool) {
     let refused = w.engine.holds_list(&w.person, &lab(), &other).await;
     assert_eq!(code(refused), "request.invalid");
 
-    let later = w.clock.now() + TimeDelta::days(30);
+    let later = w.clock.now() + days(30);
     let extended = w
         .engine
         .hold_extend(&w.person, &lab(), hold.id, HoldExtend { expires_at: later })
@@ -532,14 +532,14 @@ async fn change_set_holds(pool: PgPool) {
             &lab(),
             hold.id,
             HoldExtend {
-                expires_at: w.clock.now() + TimeDelta::days(91),
+                expires_at: w.clock.now() + days(91),
             },
         )
         .await;
     assert_eq!(code(too_far), "validation.failed");
 
     // After the end time the hold is expired, also before the reaper runs.
-    w.clock.advance(TimeDelta::days(31));
+    w.clock.advance(days(31));
     let expired = w
         .submit(
             &w.person,
@@ -761,7 +761,7 @@ async fn a_grace_on_a_branch_keeps_a_span_of_main_after_the_join(pool: PgPool) {
         .await
         .unwrap();
     assert_eq!(next.events[1].data["span"], json!({"from": 4, "to": 4}));
-    w.clock.advance(TimeDelta::days(8));
+    w.clock.advance(days(8));
     assert_eq!(w.engine.expire_holds().await.unwrap(), 1);
     let freed = w
         .submit(
@@ -799,7 +799,7 @@ async fn a_closed_branch_drops_its_grace(pool: PgPool) {
     .await
     .unwrap();
     // The reaper leaves the grace of an open branch alone.
-    w.clock.advance(TimeDelta::days(2));
+    w.clock.advance(days(2));
     assert_eq!(w.engine.expire_holds().await.unwrap(), 0);
     w.engine
         .branch_close(&w.person, &lab(), &branch, Default::default())

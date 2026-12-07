@@ -8,13 +8,12 @@ use std::time::Duration;
 use bembel_core::field::FieldDef;
 use bembel_core::id::{FieldPath, ThingId, Ulid, WordName, WordRef};
 use bembel_core::record::{ObservedValue, Record};
-use bembel_core::time::Timestamp;
+use bembel_core::time::{Timestamp, days};
 use bembel_core::word::{Declaration, Word, WordState};
 use bembel_rules::{
     CelError, CelRules, CheckEnv, Checked, EvalError, EvalInput, FindValue, FunctionDef, Relation,
     RuleContext, RuleEngine, RuleLimits, Snapshot, Usage, Value, WordLookup,
 };
-use chrono::{DateTime, TimeDelta, Utc};
 use serde_json::json;
 
 const WORDS: &[&str] = &[
@@ -133,9 +132,7 @@ fn now() -> Timestamp {
 }
 
 fn time(text: &str) -> Timestamp {
-    DateTime::parse_from_rfc3339(text)
-        .unwrap()
-        .with_timezone(&Utc)
+    text.parse().unwrap()
 }
 
 fn id(kind: &str, n: u128) -> ThingId {
@@ -232,12 +229,12 @@ impl Fixture {
                 ObservedValue {
                     value: json!("d1-old.example.org"),
                     source: "ansible".into(),
-                    as_of: now() - TimeDelta::days(1),
+                    as_of: now() - days(1),
                 },
                 ObservedValue {
                     value: json!("d1.example.org"),
                     source: "chef".into(),
-                    as_of: now() - TimeDelta::days(1),
+                    as_of: now() - days(1),
                 },
             ],
         );
@@ -256,7 +253,7 @@ impl Fixture {
             vec![ObservedValue {
                 value: json!("d2-stale.example.org"),
                 source: "ansible".into(),
-                as_of: now() - TimeDelta::days(30),
+                as_of: now() - days(30),
             }],
         );
         let cable = record(

@@ -12,8 +12,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
-bembel-core.workspace = true
-chrono.workspace = true
+bembel-core = { workspace = true, features = ["sqlx"] }
 serde_json.workspace = true
 sqlx.workspace = true
 thiserror.workspace = true

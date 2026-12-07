@@ -6,6 +6,7 @@ mod p6_common;
 
 use bembel_core::access::{AuthKind, TokenKind};
 use bembel_core::event::EventType;
+use bembel_core::time::days;
 use bembel_core::{
     Actor, BranchId, BranchSel, CommandBatch, Origin, Scope, SpaceName, SubjectId, SubjectKind,
 };
@@ -13,7 +14,6 @@ use bembel_engine::word_commands;
 use bembel_server::auth::session::Kind;
 use bembel_store::sqlx::{self, PgPool};
 use bembel_testkit::{db, fixtures};
-use chrono::TimeDelta;
 use http::StatusCode;
 use p6_common::*;
 use serde_json::{Value, json};
@@ -294,15 +294,7 @@ async fn the_role_table_for_commands_on_main_and_a_branch(pool: PgPool) {
                 if let Some(role) = row.role {
                     db::grant(&mut c, id, role, Some(w.cfg)).await;
                 }
-                let (token, _) = mint(
-                    &mut c,
-                    id,
-                    TokenKind::Service,
-                    scopes,
-                    None,
-                    TimeDelta::days(1),
-                )
-                .await;
+                let (token, _) = mint(&mut c, id, TokenKind::Service, scopes, None, days(1)).await;
                 let actor = Actor {
                     auth: AuthKind::Token(TokenKind::Service),
                     origin: Origin::Cli,
@@ -319,15 +311,7 @@ async fn the_role_table_for_commands_on_main_and_a_branch(pool: PgPool) {
                 let handle = format!("{}/helper", row.label);
                 let id = db::subject(&mut c, SubjectKind::Agent, &handle, Some(owner)).await;
                 let scopes = ["read", "write"];
-                let (token, _) = mint(
-                    &mut c,
-                    id,
-                    TokenKind::Agent,
-                    &scopes,
-                    None,
-                    TimeDelta::days(1),
-                )
-                .await;
+                let (token, _) = mint(&mut c, id, TokenKind::Agent, &scopes, None, days(1)).await;
                 let actor = Actor {
                     acts_for: Some(owner),
                     auth: AuthKind::Token(TokenKind::Agent),
@@ -413,7 +397,7 @@ async fn a_writer_service_writes_main_with_its_token(pool: PgPool) {
         TokenKind::Service,
         &["read", "main"],
         None,
-        TimeDelta::days(1),
+        days(1),
     )
     .await;
     let bearer = Cred::Bearer(token);
@@ -451,7 +435,7 @@ async fn rack_on_main(w: &World) -> String {
         TokenKind::Service,
         &["read", "main"],
         None,
-        TimeDelta::days(1),
+        days(1),
     )
     .await;
     let reply = post(
@@ -477,7 +461,7 @@ async fn personal(
     spaces: Option<&[i16]>,
 ) -> Cred {
     let kind = TokenKind::Personal;
-    let (token, _) = mint(c, person, kind, scopes, spaces, TimeDelta::days(1)).await;
+    let (token, _) = mint(c, person, kind, scopes, spaces, days(1)).await;
     Cred::Bearer(token)
 }
 
@@ -519,7 +503,7 @@ async fn holds_follow_the_scopes_and_spaces_of_a_token(pool: PgPool) {
     assert_eq!(reply.status, StatusCode::CREATED, "{:?}", reply.body);
     let id = reply.body["id"].as_str().unwrap().to_owned();
 
-    let later = (chrono::Utc::now() + TimeDelta::days(3)).to_rfc3339();
+    let later = (bembel_core::Timestamp::now() + days(3)).to_string();
     let extend = format!("/v1/spaces/cfg/holds/{id}/extend");
     let reply = post(s, &extend, &read, json!({"expires_at": later})).await;
     assert_eq!(reply.status, StatusCode::FORBIDDEN, "{:?}", reply.body);

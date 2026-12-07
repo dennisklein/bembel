@@ -9,6 +9,7 @@ use bembel_core::command::{PoolSize, Strategy};
 use bembel_core::field::FieldType;
 use bembel_core::id::{FieldPath, ThingId, Ulid, WordName};
 use bembel_core::record::Finding;
+use bembel_core::time::SignedDuration;
 use bembel_core::word::{Declaration, Word};
 use bembel_core::{Problem, Result, Values};
 use bembel_rules::{FunctionDef, Snapshot};
@@ -90,7 +91,7 @@ pub struct GraceKeep {
     /// The values that the release sets. The span field stays.
     pub set: Values,
     /// The grace when the command gives none.
-    pub default: chrono::TimeDelta,
+    pub default: SignedDuration,
 }
 
 /// The records that a pack loads snapshot data for.

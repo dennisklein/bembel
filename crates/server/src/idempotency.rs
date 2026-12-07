@@ -22,10 +22,9 @@ use std::time::Duration;
 
 use bembel_contract::{Body, Header, Idempotency, Operation};
 use bembel_core::dto::contract::canonical;
-use bembel_core::{Actor, Code, Problem, Result};
+use bembel_core::{Actor, Code, Problem, Result, Timestamp};
 use bembel_engine::CommitHook;
 use bembel_store::{Conn, DbResultExt, Pool, Tx, sqlx};
-use chrono::{DateTime, Utc};
 use futures::future::BoxFuture;
 use http::{HeaderMap, HeaderName, HeaderValue};
 use serde_json::{Value, json};
@@ -169,7 +168,7 @@ pub struct Claim {
 pub struct KeyRef {
     subject: Uuid,
     key: String,
-    claimed_at: DateTime<Utc>,
+    claimed_at: Timestamp,
 }
 
 #[derive(sqlx::FromRow)]
@@ -177,7 +176,7 @@ struct KeyRow {
     fingerprint: Vec<u8>,
     status: Option<i32>,
     answer: Option<Value>,
-    created_at: chrono::DateTime<chrono::Utc>,
+    created_at: Timestamp,
     expired: bool,
     stale: bool,
 }
@@ -203,7 +202,7 @@ pub async fn begin(
         open: true,
     };
     for _ in 0..3 {
-        let inserted: Option<DateTime<Utc>> = sqlx::query_scalar(concat!(
+        let inserted: Option<Timestamp> = sqlx::query_scalar(concat!(
             "INSERT INTO idempotency_key (subject, key, fingerprint) VALUES ($1, $2, $3) ",
             "ON CONFLICT (subject, key) DO NOTHING RETURNING created_at"
         ))
@@ -239,7 +238,7 @@ pub async fn begin(
             return replay(status, answer).map(Begin::Replay);
         }
         if row.stale {
-            let taken: Option<DateTime<Utc>> = sqlx::query_scalar(concat!(
+            let taken: Option<Timestamp> = sqlx::query_scalar(concat!(
                 "UPDATE idempotency_key SET created_at = now() ",
                 "WHERE subject = $1 AND key = $2 AND status IS NULL AND created_at = $3 ",
                 "RETURNING created_at"

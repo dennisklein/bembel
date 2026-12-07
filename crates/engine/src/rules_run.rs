@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 
 use bembel_core::id::{SpaceName, Ulid, WordName};
 use bembel_core::record::{Finding, FindingsDelta, Level, Record, finding_rule};
+use bembel_core::time::{SignedDuration, days};
 use bembel_core::{BranchId, Code, Problem, Result, Timestamp};
 use bembel_rules::{EvalError, EvalInput, RuleContext, RuleEngine, Snapshot, Value};
 use bembel_store::landscape::SpaceRow;
@@ -472,8 +473,7 @@ impl Engine {
     /// [`FULL_RUN_EVERY`], or that had none.
     pub async fn rules_due(&self) -> Result<Vec<SpaceName>> {
         let mut conn = self.pool.acquire().await.db()?;
-        let since = self.clock.now()
-            - chrono::TimeDelta::from_std(FULL_RUN_EVERY).unwrap_or(chrono::TimeDelta::days(1));
+        let since = self.clock.now() - SignedDuration::try_from(FULL_RUN_EVERY).unwrap_or(days(1));
         let names: Vec<String> = sqlx::query_scalar(
             "SELECT s.name FROM space s LEFT JOIN rule_run r ON r.space = s.id \
              WHERE r.full_at IS NULL OR r.full_at <= $1 ORDER BY s.name",

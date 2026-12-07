@@ -6,11 +6,10 @@ use std::sync::Arc;
 use bembel_core::field::FieldType;
 use bembel_core::id::{ThingId, Ulid, WordName};
 use bembel_core::record::Record;
-use bembel_core::time::{Timestamp, parse_iso_duration};
+use bembel_core::time::{SignedDuration, Timestamp, parse_iso_duration};
 use cel::Value as Cel;
 use cel::objects::{Key, Map};
-use chrono::{DateTime, Utc};
-use serde_json::Value as Json;
+use serde_json::{Value as Json, json};
 
 use crate::program::{MEMBERS, Program};
 use crate::snapshot::Snapshot;
@@ -32,8 +31,25 @@ pub(crate) fn list(items: Vec<Cel>) -> Cel {
     Cel::List(Arc::new(items))
 }
 
+/// The CEL value of a point in time. CEL times and durations are values
+/// of the `chrono` crate; this module reads and writes them through their
+/// serde form, so that only CEL holds that crate.
 pub(crate) fn timestamp(time: Timestamp) -> Cel {
-    Cel::Timestamp(time.fixed_offset())
+    match serde_json::from_value(Json::String(time.to_string())) {
+        Ok(time) => Cel::Timestamp(time),
+        // The text of a timestamp is always an RFC 3339 time.
+        Err(_) => Cel::Null,
+    }
+}
+
+/// The CEL value of a duration.
+pub(crate) fn duration(duration: SignedDuration) -> Cel {
+    let parts = json!([duration.as_secs(), duration.subsec_nanos()]);
+    match serde_json::from_value(parts) {
+        Ok(duration) => Cel::Duration(duration),
+        // The parts of a duration of this crate are inside the CEL range.
+        Err(_) => Cel::Null,
+    }
 }
 
 /// A member of a CEL map with string keys.
@@ -74,11 +90,9 @@ pub(crate) fn field_value(json: &Json, ty: Option<FieldType>) -> Cel {
     let typed = match (ty, json) {
         (Some(FieldType::Decimal), json) => decimal(json).map(Cel::Float),
         (Some(FieldType::Timestamp), Json::String(text)) => {
-            DateTime::parse_from_rfc3339(text).ok().map(Cel::Timestamp)
+            text.parse::<Timestamp>().ok().map(timestamp)
         }
-        (Some(FieldType::Duration), Json::String(text)) => {
-            parse_iso_duration(text).map(Cel::Duration)
-        }
+        (Some(FieldType::Duration), Json::String(text)) => parse_iso_duration(text).map(duration),
         (Some(FieldType::Quantity), Json::Object(object)) => {
             let value = object.get("value").and_then(decimal);
             let unit = object.get("unit").and_then(Json::as_str);
@@ -191,8 +205,15 @@ pub(crate) fn to_value(
         Cel::Float(d) => Value::Double(*d),
         Cel::String(s) => Value::String(s.to_string()),
         Cel::Bytes(b) => Value::Bytes(b.to_vec()),
-        Cel::Duration(d) => Value::Duration(*d),
-        Cel::Timestamp(t) => Value::Timestamp(t.with_timezone(&Utc)),
+        // The methods of the CEL time values need no name of their crate.
+        Cel::Duration(d) => Value::Duration(SignedDuration::new(d.num_seconds(), d.subsec_nanos())),
+        Cel::Timestamp(t) => {
+            let nanos = SignedDuration::from_nanos(i64::from(t.timestamp_subsec_nanos()));
+            match Timestamp::from_second(t.timestamp()) {
+                Some(time) => Value::Timestamp(time + nanos),
+                None => return Err("a timestamp is outside the Bembel range".to_owned()),
+            }
+        }
         Cel::List(items) => Value::List(
             items
                 .iter()
@@ -235,7 +256,7 @@ pub(crate) fn to_cel(value: &Value, program: &Program, snapshot: &Snapshot) -> C
         Value::String(s) => string(s.clone()),
         Value::Bytes(b) => Cel::Bytes(Arc::new(b.clone())),
         Value::Timestamp(t) => timestamp(*t),
-        Value::Duration(d) => Cel::Duration(*d),
+        Value::Duration(d) => duration(*d),
         Value::List(items) => list(items.iter().map(|v| to_cel(v, program, snapshot)).collect()),
         Value::Map(entries) => map(entries
             .iter()

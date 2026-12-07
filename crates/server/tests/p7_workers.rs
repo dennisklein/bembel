@@ -243,7 +243,7 @@ async fn the_keeper_adds_and_drops_partitions(pool: PgPool) {
     .await
     .expect("partitions");
     assert!(!parts.contains(&"observation_20200101".to_owned()));
-    let today = chrono::Utc::now().format("observation_%Y%m%d").to_string();
+    let today = bembel_core::Timestamp::now().format("observation_%Y%m%d");
     assert!(parts.contains(&today), "{parts:?}");
     // A second run finds nothing to do.
     assert_eq!(partitions::keep(&state).await.expect("keep"), 0);

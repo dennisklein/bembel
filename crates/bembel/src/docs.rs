@@ -437,13 +437,13 @@ fn compact_duration(duration: Duration) -> String {
 }
 
 fn config_defaults() -> String {
-    let yaml = serde_yaml_ng::to_string(&Config::default()).expect("YAML");
+    let yaml = bembel_core::yaml::to_string(&Config::default()).expect("YAML");
     let mut out = String::from("```yaml\n# bembel.yaml with all defaults\n");
     for line in yaml.lines() {
         let duration = line
             .split_once(": ")
             .filter(|(_, v)| v.chars().any(|c| c.is_ascii_alphabetic()))
-            .and_then(|(k, v)| Some((k, humantime::parse_duration(v).ok()?)));
+            .and_then(|(k, v)| Some((k, bembel_core::time::parse_duration(v).ok()?)));
         match duration {
             Some((key, duration)) => {
                 let _ = writeln!(out, "{key}: {}", compact_duration(duration));
@@ -485,8 +485,8 @@ fn same_default(cell: &str, value: &Value) -> bool {
     match value {
         Value::String(s) if s == text => true,
         Value::String(s) => match (
-            humantime::parse_duration(s),
-            humantime::parse_duration(text),
+            bembel_core::time::parse_duration(s),
+            bembel_core::time::parse_duration(text),
         ) {
             (Ok(a), Ok(b)) => a == b,
             _ => false,
@@ -661,7 +661,7 @@ fn helm_rows(
 fn helm_table() -> String {
     let chart = repo().join("deploy/helm/bembel");
     let text = std::fs::read_to_string(chart.join("values.yaml")).expect("values.yaml");
-    let values: Value = serde_yaml_ng::from_str(&text).expect("values.yaml is YAML");
+    let values: Value = bembel_core::yaml::from_str(&text).expect("values.yaml is YAML");
     let schema: Value = serde_json::from_str(
         &std::fs::read_to_string(chart.join("values.schema.json")).expect("schema"),
     )

@@ -169,7 +169,7 @@ pub fn observe_pull(space: &bembel_core::SpaceName, target: &str, at: bembel_cor
     metrics()
         .export_last_pull
         .with_label_values(&[&format!("{space}/{target}")])
-        .set(at.timestamp());
+        .set(at.as_second());
 }
 
 pub fn observe_pool(pool: &Pool) {

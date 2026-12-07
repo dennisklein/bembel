@@ -9,9 +9,9 @@ use axum::extract::{Query, State};
 use axum::response::{IntoResponse, Response};
 use bembel_core::dto::access::{CliSession, DeviceError, DevicePoll, DeviceStart, LogoutAnswer};
 use bembel_core::id::{CallId, from_uuid};
+use bembel_core::time::SignedDuration;
 use bembel_core::{Code, Problem, SubjectId, SubjectKind, Timestamp};
 use bembel_store::DbResultExt;
-use chrono::TimeDelta;
 use http::{HeaderMap, HeaderValue, StatusCode, header};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -28,7 +28,7 @@ use crate::state::AppState;
 /// `/auth/callback`.
 pub const LOGIN_COOKIE: &str = "bembel_login";
 /// The life of the login state.
-const LOGIN_LIFE: TimeDelta = TimeDelta::minutes(10);
+const LOGIN_LIFE: SignedDuration = SignedDuration::from_mins(10);
 /// The OIDC scopes of a login.
 const SCOPES: &str = "openid profile";
 /// The grant type of RFC 8628.
@@ -184,7 +184,7 @@ pub async fn login(State(state): State<AppState>, Query(query): Query<LoginQuery
     );
     headers.insert(
         header::SET_COOKIE,
-        set_cookie(LOGIN_COOKIE, &sealed, "/auth", LOGIN_LIFE.num_seconds()),
+        set_cookie(LOGIN_COOKIE, &sealed, "/auth", LOGIN_LIFE.as_secs()),
     );
     headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     Ok(response)
@@ -281,7 +281,7 @@ pub async fn callback(
             SESSION_COOKIE,
             &opened.secret,
             "/",
-            session::TOTAL.num_seconds(),
+            session::TOTAL.as_secs(),
         ),
     );
     out.append(header::SET_COOKIE, set_cookie(LOGIN_COOKIE, "", "/auth", 0));
@@ -379,7 +379,7 @@ pub async fn device_start(State(state): State<AppState>) -> Answer {
         &DeviceState {
             device_code,
             verifier,
-            exp: now + TimeDelta::seconds(expires_in as i64),
+            exp: now + SignedDuration::from_secs(expires_in as i64),
         },
     );
     let start = DeviceStart {

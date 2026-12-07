@@ -8,10 +8,10 @@ use bembel_core::dto::access::{
 use bembel_core::id::{from_uuid, is_short_name, is_team_handle};
 use bembel_core::page::{Page, PageParams};
 use bembel_core::space::Team;
+use bembel_core::time::SignedDuration;
 use bembel_core::{Code, Problem, Result, SpaceName, SubjectId, SubjectKind, Timestamp};
 use bembel_store::landscape::{self, TeamRow};
 use bembel_store::{Conn, DbResultExt};
-use chrono::TimeDelta;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -246,7 +246,7 @@ struct AuditCursor {
 }
 
 /// A page token lives this long.
-const CURSOR_LIFE: TimeDelta = TimeDelta::hours(24);
+const CURSOR_LIFE: SignedDuration = SignedDuration::from_hours(24);
 
 fn filter_hash(query: &AuditQuery) -> String {
     let filter = json!([

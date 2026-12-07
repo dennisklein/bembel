@@ -399,8 +399,8 @@ mod tests {
                 csrf: "c1".into(),
                 subject: "person:01JF5D2K8M7N6P5Q4R3S2T1V0W".parse().unwrap(),
                 handle: "alice".into(),
-                idle_end: chrono::Utc::now(),
-                total_end: chrono::Utc::now(),
+                idle_end: bembel_core::Timestamp::now(),
+                total_end: bembel_core::Timestamp::now(),
             },
         };
         let session = Some(Credential::Session("bembel_session=s1".into()));

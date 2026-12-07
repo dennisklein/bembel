@@ -22,7 +22,7 @@ use bembel_core::record::{
     Level, ObservationBatch, ObservationItem, ObservationResult, ObservedValue,
     RejectedObservation, finding_rule,
 };
-use bembel_core::time::parse_iso_duration;
+use bembel_core::time::{SignedDuration, days, parse_iso_duration};
 use bembel_core::value::{REDACTED, check_value};
 use bembel_core::{
     Actor, BranchSel, Code, Page, Permission, Problem, Result, SpaceName, Timestamp,
@@ -31,7 +31,6 @@ use bembel_rules::WordLookup;
 use bembel_store::landscape::SpaceRow;
 use bembel_store::state;
 use bembel_store::{Conn, DbResultExt};
-use chrono::TimeDelta;
 use serde_json::{Value, json};
 use sqlx::FromRow;
 use uuid::Uuid;
@@ -47,10 +46,10 @@ use crate::write::WriteCx;
 pub const ITEMS_PER_POST: usize = 1000;
 
 /// The default of `max_age`.
-const MAX_AGE: TimeDelta = TimeDelta::days(7);
+const MAX_AGE: SignedDuration = days(7);
 
 /// How far "as of" may lie after the server clock.
-const CLOCK_SKEW: TimeDelta = TimeDelta::minutes(5);
+const CLOCK_SKEW: SignedDuration = SignedDuration::from_mins(5);
 
 /// The most raw rows that `observations.list` returns.
 const RAW_ROWS: i64 = 1000;
@@ -107,7 +106,7 @@ pub fn check_observed(
 }
 
 /// The `max_age` of a field.
-fn max_age(def: &FieldDef) -> TimeDelta {
+fn max_age(def: &FieldDef) -> SignedDuration {
     def.max_age
         .as_deref()
         .and_then(parse_iso_duration)
@@ -115,7 +114,7 @@ fn max_age(def: &FieldDef) -> TimeDelta {
 }
 
 /// The time after which drift of a field gives a finding.
-fn drift_after(def: &FieldDef) -> TimeDelta {
+fn drift_after(def: &FieldDef) -> SignedDuration {
     def.drift
         .as_ref()
         .and_then(|d| d.after.as_deref())
@@ -1080,12 +1079,14 @@ impl Engine {
 mod tests {
     use super::*;
     use bembel_core::field::{Drift, FieldType};
-    use chrono::TimeZone;
 
-    fn at(hour: u32) -> Timestamp {
-        chrono::Utc
-            .with_ymd_and_hms(2030, 1, 1, hour, 0, 0)
+    fn at(hour: i8) -> Timestamp {
+        jiff::civil::date(2030, 1, 1)
+            .at(hour, 0, 0, 0)
+            .in_tz("UTC")
             .unwrap()
+            .timestamp()
+            .into()
     }
 
     fn both(sources: &[&str]) -> FieldDef {
@@ -1105,7 +1106,8 @@ mod tests {
         let pick = effective(&def, rows.clone(), at(12)).unwrap();
         assert_eq!(pick.0, "ansible");
         // Older than max_age: the next source wins.
-        let later = at(12) + TimeDelta::days(7) + TimeDelta::hours(1) - TimeDelta::hours(3);
+        let later =
+            at(12) + days(7) + SignedDuration::from_hours(1) - SignedDuration::from_hours(3);
         let pick = effective(&def, rows, later).unwrap();
         assert_eq!(pick.0, "chef");
     }
@@ -1124,18 +1126,18 @@ mod tests {
     #[test]
     fn drift_settings_have_defaults() {
         let mut def = both(&["ansible"]);
-        assert_eq!(drift_after(&def), TimeDelta::zero());
+        assert_eq!(drift_after(&def), SignedDuration::ZERO);
         assert_eq!(drift_level(&def), Level::Warning);
-        assert_eq!(max_age(&def), TimeDelta::days(7));
+        assert_eq!(max_age(&def), days(7));
         def.drift = Some(Drift {
             level: Level::Stop,
             task: true,
             after: Some("PT2H".into()),
         });
         def.max_age = Some("P1D".into());
-        assert_eq!(drift_after(&def), TimeDelta::hours(2));
+        assert_eq!(drift_after(&def), SignedDuration::from_hours(2));
         assert_eq!(drift_level(&def), Level::Stop);
-        assert_eq!(max_age(&def), TimeDelta::days(1));
+        assert_eq!(max_age(&def), days(1));
     }
 
     #[test]

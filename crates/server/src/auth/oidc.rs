@@ -348,7 +348,7 @@ pub fn check_claims(
     if !aud_ok {
         return Err(fail("jwt: wrong audience"));
     }
-    let now = now.timestamp();
+    let now = now.as_second();
     let exp = claims["exp"].as_i64().ok_or_else(|| fail("jwt: no exp"))?;
     if now > exp + SKEW_SECONDS {
         return Err(fail("jwt: expired"));
@@ -378,11 +378,10 @@ pub fn groups(claims: &Value, name: &str) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::TimeZone;
     use serde_json::json;
 
     fn at(seconds: i64) -> Timestamp {
-        chrono::Utc.timestamp_opt(seconds, 0).single().unwrap()
+        Timestamp::from_second(seconds).unwrap()
     }
 
     #[test]

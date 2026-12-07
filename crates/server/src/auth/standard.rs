@@ -9,13 +9,13 @@ use async_trait::async_trait;
 use axum::extract::OriginalUri;
 use bembel_contract::{Auth, Operation};
 use bembel_core::id::from_uuid;
+use bembel_core::time::{SignedDuration, days};
 use bembel_core::{
     Actor, AuthKind, Code, Origin, Problem, Result, Scope, SpaceName, SubjectId, SubjectKind,
     ThingId, TokenKind,
 };
 use bembel_engine::Engine;
 use bembel_store::DbResultExt;
-use chrono::TimeDelta;
 use http::request::Parts;
 use http::{HeaderMap, Method};
 
@@ -35,7 +35,7 @@ pub const COLLECTOR_HEADER: &str = "x-data-collector-token";
 pub const ORIGIN_HEADER: &str = "bembel-origin";
 
 /// The shortest time between two `last_used_at` writes of one token.
-const TOKEN_TOUCH: TimeDelta = TimeDelta::seconds(60);
+const TOKEN_TOUCH: SignedDuration = SignedDuration::from_secs(60);
 
 /// The standard authenticator.
 pub struct Standard {
@@ -270,8 +270,8 @@ impl Standard {
             if row.person_disabled != Some(false) {
                 return Err(invalid("the person is disabled"));
             }
-            let max_idle = TimeDelta::from_std(self.engine.config.auth.person_token_max_idle)
-                .unwrap_or(TimeDelta::days(30));
+            let max_idle = SignedDuration::try_from(self.engine.config.auth.person_token_max_idle)
+                .unwrap_or(days(30));
             if row.person_last_login.is_none_or(|at| at + max_idle < now) {
                 return Err(invalid("the person did not log in for too long"));
             }

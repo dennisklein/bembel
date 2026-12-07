@@ -372,8 +372,7 @@ impl Engine {
         let as_of: Timestamp = message
             .end_time
             .as_deref()
-            .and_then(|t| chrono::DateTime::parse_from_rfc3339(t).ok())
-            .map(|t| t.with_timezone(&chrono::Utc))
+            .and_then(|t| t.parse().ok())
             .filter(|t| *t <= now)
             .unwrap_or(now);
         let mut fields = KindFields::default();

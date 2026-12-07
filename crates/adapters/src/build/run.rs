@@ -115,7 +115,9 @@ pub async fn run(
     let serials = targets::serials(&mut conn, space_row.id, target.as_str())
         .await
         .db()?;
-    let today = engine.clock.now().date_naive();
+    let today = jiff::tz::TimeZone::UTC
+        .to_datetime(engine.clock.now().to_jiff())
+        .date();
 
     let rendered = match &mode {
         Mode::Pin { build, .. } => {

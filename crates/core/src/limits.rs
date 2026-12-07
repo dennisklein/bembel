@@ -29,8 +29,8 @@ pub const TREE_DEPTH: usize = 32;
 pub const WINDOW_DAYS: i64 = 366;
 
 /// The longest duration of a `window` value.
-pub fn window_max() -> chrono::TimeDelta {
-    chrono::TimeDelta::days(WINDOW_DAYS)
+pub const fn window_max() -> crate::time::SignedDuration {
+    crate::time::days(WINDOW_DAYS)
 }
 /// Bytes of an evidence body.
 pub const EVIDENCE_BYTES: usize = 1024 * 1024;

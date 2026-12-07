@@ -12,7 +12,7 @@ use bembel_core::event::EventType;
 use bembel_core::field::Mode;
 use bembel_core::id::{FieldPath, ThingId, WordName, WordRef};
 use bembel_core::problem::{Code, Problem};
-use bembel_core::time::parse_iso_duration;
+use bembel_core::time::{days, parse_iso_duration};
 use bembel_core::word::{Declaration, TemplateDecl, Word, WordState};
 use bembel_core::{Result, Timestamp, Values, limits};
 use bembel_store::DbResultExt;
@@ -540,9 +540,7 @@ async fn observed(
     let pick = match source {
         Some(source) => rows.into_iter().find(|r| r.0 == source),
         None => {
-            let age = max_age
-                .and_then(parse_iso_duration)
-                .unwrap_or(chrono::TimeDelta::days(7));
+            let age = max_age.and_then(parse_iso_duration).unwrap_or(days(7));
             let since = cx.now() - age;
             sources
                 .iter()

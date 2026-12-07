@@ -4,8 +4,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use bembel_core::record::{Record, finding_rule};
-use bembel_core::time::Timestamp;
-use chrono::TimeDelta;
+use bembel_core::time::{SignedDuration, Timestamp};
 
 use crate::snapshot::{RuleContext, Snapshot};
 
@@ -20,7 +19,7 @@ pub enum Value {
     String(String),
     Bytes(Vec<u8>),
     Timestamp(Timestamp),
-    Duration(TimeDelta),
+    Duration(SignedDuration),
     List(Vec<Value>),
     Map(BTreeMap<String, Value>),
     /// A record of the snapshot, as `self` and as a relation result.

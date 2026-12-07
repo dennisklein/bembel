@@ -2,7 +2,6 @@
 //! documents, and the page token of list calls.
 //! See `design/contract#conventions` and `design/contract#pagination`.
 
-use chrono::TimeDelta;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -10,7 +9,7 @@ use serde_json::{Map, Value};
 use crate::id::OperationId;
 use crate::macros::text_enum;
 use crate::problem::Problem;
-use crate::time::Timestamp;
+use crate::time::{SignedDuration, Timestamp};
 
 /// The path of `operations.get`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -52,7 +51,7 @@ pub struct OperationStatus {
 pub type OpenApiDocument = Map<String, Value>;
 
 /// How long a page token is valid.
-pub const PAGE_TOKEN_LIFE: TimeDelta = TimeDelta::hours(24);
+pub const PAGE_TOKEN_LIFE: SignedDuration = SignedDuration::from_hours(24);
 
 /// The opaque `page_token` of a list: the last sort key, the last id and a
 /// hash of the filter. It is valid 24 hours. A token of another filter gives
@@ -79,7 +78,7 @@ impl PageToken {
             key,
             id: id.into(),
             filter: filter_hash(filter),
-            issued: now.timestamp(),
+            issued: now.as_second(),
         }
     }
 
@@ -99,8 +98,8 @@ impl PageToken {
                 "page_token belongs to another filter",
             ));
         }
-        let age = now.timestamp() - token.issued;
-        if !(0..=PAGE_TOKEN_LIFE.num_seconds()).contains(&age) {
+        let age = now.as_second() - token.issued;
+        if !(0..=PAGE_TOKEN_LIFE.as_secs()).contains(&age) {
             return Err(Problem::invalid_request(
                 "page_token is older than 24 hours",
             ));
@@ -183,11 +182,10 @@ mod base64url {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::{TimeZone, Utc};
     use serde_json::json;
 
     fn at(seconds: i64) -> Timestamp {
-        Utc.timestamp_opt(1_893_456_000 + seconds, 0).unwrap()
+        Timestamp::from_second(1_893_456_000 + seconds).unwrap()
     }
 
     #[test]

@@ -8,12 +8,12 @@ use bembel_core::dto::access::{
 };
 use bembel_core::dto::commands::SpacePath;
 use bembel_core::id::from_uuid;
+use bembel_core::time::{SignedDuration, days};
 use bembel_core::{
     Actor, Code, Permission, Problem, Result, Role, Scope, SpaceName, SubjectId, SubjectKind,
     ThingId, Timestamp, TokenId, TokenKind, Ulid,
 };
 use bembel_store::{Conn, DbResultExt};
-use chrono::TimeDelta;
 use sqlx::FromRow;
 use uuid::Uuid;
 
@@ -24,7 +24,7 @@ use crate::call::{Answer, Call};
 use crate::state::AppState;
 
 /// An old token stays valid this long after `tokens.rotate`.
-pub const ROTATE_GRACE: TimeDelta = TimeDelta::days(7);
+pub const ROTATE_GRACE: SignedDuration = days(7);
 /// The life states of a host that `tokens.enroll` accepts.
 pub const ENROLL_STATES: &[&str] = bembel_core::access::NODE_TOKEN_STATES;
 
@@ -165,7 +165,7 @@ pub fn token_scopes(kind: TokenKind, asked: Option<&[Scope]>) -> Result<Vec<Scop
 /// The end of a new token: the default and upper limit is the longest life
 /// of the kind.
 pub fn token_end(kind: TokenKind, asked: Option<Timestamp>, now: Timestamp) -> Result<Timestamp> {
-    let longest = now + TimeDelta::days(kind.max_life_days());
+    let longest = now + days(kind.max_life_days());
     match asked {
         None => Ok(longest),
         Some(end) if end <= now => Err(Problem::validation("/expires_at", "must be in the future")),
@@ -401,7 +401,7 @@ pub async fn enroll(call: Call) -> Result<Answer> {
                 scopes: &[Scope::Read, Scope::Observe],
                 spaces: None,
                 record: Some(&record),
-                expires_at: now + TimeDelta::days(TokenKind::Service.max_life_days()),
+                expires_at: now + days(TokenKind::Service.max_life_days()),
             },
         )
         .await?;
@@ -438,7 +438,7 @@ pub async fn rotate(call: Call) -> Result<Answer> {
         .filter(|row: &TokenRow| row.subject == call.actor.subject.uuid())
         .ok_or_else(|| Problem::new(Code::AuthInvalidToken))?;
     let kind: TokenKind = row.kind.parse().map_err(Problem::internal)?;
-    let life = (row.expires_at - row.created_at).min(TimeDelta::days(kind.max_life_days()));
+    let life = (row.expires_at - row.created_at).min(days(kind.max_life_days()));
     let scopes: Vec<Scope> = row.scopes.iter().filter_map(|s| s.parse().ok()).collect();
     let record = row
         .record
@@ -462,7 +462,7 @@ pub async fn rotate(call: Call) -> Result<Answer> {
             scopes: &scopes,
             spaces: row.spaces.as_deref(),
             record: record.as_ref(),
-            expires_at: now + life.max(TimeDelta::days(1)),
+            expires_at: now + life.max(days(1)),
         },
     )
     .await?;
@@ -602,11 +602,11 @@ mod tests {
         let now = Timestamp::default();
         assert_eq!(
             token_end(TokenKind::Agent, None, now).unwrap(),
-            now + TimeDelta::days(30)
+            now + days(30)
         );
-        assert!(token_end(TokenKind::Agent, Some(now + TimeDelta::days(31)), now).is_err());
+        assert!(token_end(TokenKind::Agent, Some(now + days(31)), now).is_err());
         assert!(token_end(TokenKind::Personal, Some(now), now).is_err());
-        assert!(token_end(TokenKind::Service, Some(now + TimeDelta::days(365)), now).is_ok());
-        assert!(token_end(TokenKind::Personal, Some(now + TimeDelta::days(91)), now).is_err());
+        assert!(token_end(TokenKind::Service, Some(now + days(365)), now).is_ok());
+        assert!(token_end(TokenKind::Personal, Some(now + days(91)), now).is_err());
     }
 }

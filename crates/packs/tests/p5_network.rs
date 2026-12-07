@@ -5,6 +5,7 @@ mod p5_common;
 
 use bembel_core::command::{PoolSize, Strategy};
 use bembel_core::id::{FieldPath, ThingId, WordName};
+use bembel_core::time::days;
 use bembel_core::{BranchSel, Code, Problem};
 use bembel_engine::Pack;
 use bembel_engine::pack::{HoldChange, PoolRequest};
@@ -984,7 +985,7 @@ async fn a_released_address_stays_deprecated_for_its_grace(pool: PgPool) {
             .fetch_one(&mut *fx.conn)
             .await
             .unwrap();
-    assert_eq!(expires, fx.clock.now() + chrono::TimeDelta::days(7));
+    assert_eq!(expires, fx.clock.now() + days(7));
     assert_eq!(holder, Some(addr.uuid()));
     // The address keeps its span: the pool gives the next one.
     let next = on_main(
@@ -1008,9 +1009,9 @@ async fn a_released_address_stays_deprecated_for_its_grace(pool: PgPool) {
     assert_eq!(code(twice), Code::ValidationFailed);
 
     // After the grace the reaper retires the address and frees its span.
-    fx.clock.advance(chrono::TimeDelta::days(6));
+    fx.clock.advance(days(6));
     assert_eq!(fx.engine.expire_holds().await.unwrap(), 0);
-    fx.clock.advance(chrono::TimeDelta::days(2));
+    fx.clock.advance(days(2));
     assert_eq!(fx.engine.expire_holds().await.unwrap(), 1);
     let state: String = sqlx::query_scalar("SELECT state FROM thing WHERE ulid = $1")
         .bind(addr.uuid())
@@ -1071,7 +1072,7 @@ async fn an_address_in_use_again_outlives_its_grace(pool: PgPool) {
     )
     .await
     .unwrap();
-    fx.clock.advance(chrono::TimeDelta::days(2));
+    fx.clock.advance(days(2));
     assert_eq!(fx.engine.expire_holds().await.unwrap(), 1);
     let values = fx.values(&BranchSel::Main, &addr).await.unwrap();
     assert_eq!(

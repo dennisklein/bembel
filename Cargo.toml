@@ -31,8 +31,6 @@ axum = { version = "0.8.9", features = ["macros", "multipart"] }
 base64 = "0.23.1"
 bytes = "1.12.2"
 cel = "=0.16.1"
-chrono = { version = "0.4.45", default-features = false, features = ["clock", "serde", "std"] }
-chrono-tz = "0.10.4"
 clap = { version = "4.6.10", features = ["derive", "env"] }
 csv = "1.4.0"
 data-encoding = "2.11.1"
@@ -41,10 +39,11 @@ futures = "0.3.34"
 hex = "0.4.3"
 http = "1.6.0"
 http-body-util = "0.1.5"
-humantime = "2.4.0"
 insta = { version = "1.49.0", features = ["json", "yaml"] }
 ipnet = { version = "2.12.3", features = ["serde"] }
 jsonschema = { version = "0.64.1", default-features = false }
+jiff = { version = "1.1.0", features = ["serde", "tzdb-bundle-always"] }
+jiff-sqlx = { version = "1.0.0", features = ["postgres"] }
 jsonwebtoken = { version = "12.0.0", default-features = false, features = ["rust_crypto"] }
 mime_guess = "2.0.5"
 prometheus = { version = "0.14.0", default-features = false }
@@ -55,7 +54,7 @@ reqwest = { version = "0.13.5", default-features = false, features = ["json", "r
 rmcp = { version = "3.12.1", default-features = false, features = ["server", "transport-streamable-http-server"] }
 rrule = "0.14.0"
 rust-embed = { version = "8.14.0", features = ["mime-guess"] }
-schemars = { version = "1.2.3", features = ["chrono04", "uuid1"] }
+schemars = { version = "1.2.3", features = ["uuid1"] }
 serde = { version = "1.0.229", features = ["derive"] }
 serde-saphyr = { version = "3.0.0", default-features = false, features = ["deserialize", "serialize"] }
 serde_json = { version = "1.0.156", features = ["preserve_order"] }
@@ -63,7 +62,7 @@ serde_json_canonicalizer = "0.4.1"
 serde_path_to_error = "0.1.20"
 serde_urlencoded = "0.7.1"
 sha2 = "0.11.3"
-sqlx = { version = "0.9.1", default-features = false, features = ["chrono", "derive", "ipnet", "json", "macros", "migrate", "postgres", "runtime-tokio", "tls-rustls-ring-webpki", "uuid"] }
+sqlx = { version = "0.9.1", default-features = false, features = ["derive", "ipnet", "json", "macros", "migrate", "postgres", "runtime-tokio", "tls-rustls-ring-webpki", "uuid"] }
 tar = { version = "0.4.46", default-features = false }
 tempfile = "3.27.0"
 thiserror = "2.0.21"
