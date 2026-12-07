@@ -1,0 +1,422 @@
+/*
+ * Theme and base styles. Each theme block below defines the same variables.
+ * A test checks the contrast of each token pair in each theme:
+ * 4.5:1 for text, 3:1 for marks. See `design/screens#settings`.
+ */
+
+:root {
+  /* theme: light */
+  --bg: #ffffff;
+  --fg: #1b1f24;
+  --fg-muted: #545b64;
+  --surface: #f4f6f8;
+  --border: #8a929c;
+  --link: #0a56a5;
+  --focus: #0a56a5;
+  --tok-ok-fg: #1c5a28;
+  --tok-ok-bg: #e1f3e5;
+  --tok-info-fg: #0a4c86;
+  --tok-info-bg: #e0edf9;
+  --tok-warning-fg: #6a3f00;
+  --tok-warning-bg: #fcefd0;
+  --tok-stop-fg: #9a1b1b;
+  --tok-stop-bg: #fde3e3;
+  --tok-muted-fg: #474d55;
+  --tok-muted-bg: #eceff2;
+  --tok-accent-fg: #4a2a8a;
+  --tok-accent-bg: #eee6fb;
+  --tok-added-fg: #1c5a28;
+  --tok-added-bg: #d9f1de;
+  --tok-changed-fg: #08487f;
+  --tok-changed-bg: #d9e9fa;
+  --tok-removed-fg: #8c1a1a;
+  --tok-removed-bg: #fadcdc;
+  --tok-conflict-fg: #7a1d6a;
+  --tok-conflict-bg: #f8dff3;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    /* theme: dark */
+    --bg: #15181c;
+    --fg: #e8eaed;
+    --fg-muted: #b4bac2;
+    --surface: #1f2328;
+    --border: #7d8590;
+    --link: #8cc4ff;
+    --focus: #8cc4ff;
+    --tok-ok-fg: #9fe2ad;
+    --tok-ok-bg: #14301b;
+    --tok-info-fg: #a3cdf7;
+    --tok-info-bg: #11263c;
+    --tok-warning-fg: #f5d38c;
+    --tok-warning-bg: #382906;
+    --tok-stop-fg: #ffb4b4;
+    --tok-stop-bg: #3e1313;
+    --tok-muted-fg: #c5cad1;
+    --tok-muted-bg: #262b31;
+    --tok-accent-fg: #d0bdf7;
+    --tok-accent-bg: #2a1e46;
+    --tok-added-fg: #9fe2ad;
+    --tok-added-bg: #14301b;
+    --tok-changed-fg: #a3cdf7;
+    --tok-changed-bg: #11263c;
+    --tok-removed-fg: #ffb4b4;
+    --tok-removed-bg: #3e1313;
+    --tok-conflict-fg: #f5b6e8;
+    --tok-conflict-bg: #3a1433;
+  }
+}
+
+@media (prefers-contrast: more) {
+  :root {
+    /* theme: high-contrast */
+    --bg: #ffffff;
+    --fg: #000000;
+    --fg-muted: #2b2f33;
+    --surface: #ffffff;
+    --border: #000000;
+    --link: #00387a;
+    --focus: #000000;
+    --tok-ok-fg: #0b3d16;
+    --tok-ok-bg: #ffffff;
+    --tok-info-fg: #002f5c;
+    --tok-info-bg: #ffffff;
+    --tok-warning-fg: #3d2400;
+    --tok-warning-bg: #ffffff;
+    --tok-stop-fg: #6b0000;
+    --tok-stop-bg: #ffffff;
+    --tok-muted-fg: #000000;
+    --tok-muted-bg: #ffffff;
+    --tok-accent-fg: #2e1062;
+    --tok-accent-bg: #ffffff;
+    --tok-added-fg: #0b3d16;
+    --tok-added-bg: #ffffff;
+    --tok-changed-fg: #002f5c;
+    --tok-changed-bg: #ffffff;
+    --tok-removed-fg: #6b0000;
+    --tok-removed-bg: #ffffff;
+    --tok-conflict-fg: #55004a;
+    --tok-conflict-bg: #ffffff;
+  }
+}
+
+@media (prefers-contrast: more) and (prefers-color-scheme: dark) {
+  :root {
+    /* theme: high-contrast-dark */
+    --bg: #000000;
+    --fg: #ffffff;
+    --fg-muted: #e0e0e0;
+    --surface: #000000;
+    --border: #ffffff;
+    --link: #a8d4ff;
+    --focus: #ffffff;
+    --tok-ok-fg: #b8f5c4;
+    --tok-ok-bg: #000000;
+    --tok-info-fg: #b9dcff;
+    --tok-info-bg: #000000;
+    --tok-warning-fg: #ffe2a3;
+    --tok-warning-bg: #000000;
+    --tok-stop-fg: #ffc7c7;
+    --tok-stop-bg: #000000;
+    --tok-muted-fg: #ffffff;
+    --tok-muted-bg: #000000;
+    --tok-accent-fg: #e2d3ff;
+    --tok-accent-bg: #000000;
+    --tok-added-fg: #b8f5c4;
+    --tok-added-bg: #000000;
+    --tok-changed-fg: #b9dcff;
+    --tok-changed-bg: #000000;
+    --tok-removed-fg: #ffc7c7;
+    --tok-removed-bg: #000000;
+    --tok-conflict-fg: #ffcdf2;
+    --tok-conflict-bg: #000000;
+  }
+}
+
+/* Token classes: a pair, a border in the foreground colour. */
+.tok-ok { --tok-fg: var(--tok-ok-fg); --tok-bg: var(--tok-ok-bg); }
+.tok-info { --tok-fg: var(--tok-info-fg); --tok-bg: var(--tok-info-bg); }
+.tok-warning { --tok-fg: var(--tok-warning-fg); --tok-bg: var(--tok-warning-bg); }
+.tok-stop { --tok-fg: var(--tok-stop-fg); --tok-bg: var(--tok-stop-bg); }
+.tok-muted { --tok-fg: var(--tok-muted-fg); --tok-bg: var(--tok-muted-bg); }
+.tok-accent { --tok-fg: var(--tok-accent-fg); --tok-bg: var(--tok-accent-bg); }
+.tok-added { --tok-fg: var(--tok-added-fg); --tok-bg: var(--tok-added-bg); }
+.tok-changed { --tok-fg: var(--tok-changed-fg); --tok-bg: var(--tok-changed-bg); }
+.tok-removed { --tok-fg: var(--tok-removed-fg); --tok-bg: var(--tok-removed-bg); }
+.tok-conflict { --tok-fg: var(--tok-conflict-fg); --tok-bg: var(--tok-conflict-bg); }
+
+[class*='tok-'] {
+  color: var(--tok-fg);
+  background: var(--tok-bg);
+  border-color: var(--tok-fg);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  color-scheme: light dark;
+  /* Sticky bars never hide the focus: scrolling keeps room for them. */
+  scroll-padding-top: 7rem;
+  scroll-padding-bottom: 2rem;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--fg);
+  font: 1rem/1.5 system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans', sans-serif;
+}
+
+a {
+  color: var(--link);
+  text-underline-offset: 0.15em;
+}
+
+h1,
+h2,
+h3 {
+  line-height: 1.25;
+  margin: 1rem 0 0.5rem;
+}
+
+h1 {
+  font-size: 1.625rem;
+}
+
+h2 {
+  font-size: 1.25rem;
+}
+
+h3 {
+  font-size: 1.0625rem;
+}
+
+code,
+pre {
+  font-family: ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+  font-size: 0.9375em;
+}
+
+pre {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 0.5rem;
+  overflow: auto;
+}
+
+/* The focus ring is always visible. A style can never change it. */
+:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+[tabindex='-1']:focus:not(:focus-visible) {
+  outline: none;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+button,
+.button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-height: 2rem;
+  min-width: 1.5rem;
+  padding: 0.25rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--surface);
+  color: var(--fg);
+  cursor: pointer;
+  text-decoration: none;
+}
+
+button:hover,
+.button:hover {
+  border-color: var(--fg);
+}
+
+button.primary {
+  background: var(--link);
+  border-color: var(--link);
+  color: var(--bg);
+}
+
+button:disabled {
+  cursor: not-allowed;
+  opacity: 0.7;
+}
+
+button.link {
+  border: none;
+  background: none;
+  color: var(--link);
+  text-decoration: underline;
+  padding: 0 0.125rem;
+}
+
+input,
+select,
+textarea {
+  min-height: 2rem;
+  padding: 0.25rem 0.5rem;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--bg);
+  max-width: 100%;
+}
+
+input[type='checkbox'],
+input[type='radio'] {
+  min-height: 0;
+  width: 1.25rem;
+  height: 1.25rem;
+  margin: 0.125rem;
+}
+
+input[aria-invalid='true'],
+select[aria-invalid='true'],
+textarea[aria-invalid='true'] {
+  border: 2px solid var(--tok-stop-fg);
+}
+
+label {
+  font-weight: 600;
+}
+
+table {
+  border-collapse: collapse;
+}
+
+th,
+td {
+  text-align: left;
+  padding: 0.25rem 0.5rem;
+  border-bottom: 1px solid var(--border);
+  vertical-align: top;
+}
+
+.visually-hidden {
+  position: absolute !important;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.muted {
+  color: var(--fg-muted);
+}
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0 0.375rem;
+  border: 1px solid;
+  border-radius: 4px;
+  font-size: 0.875rem;
+  white-space: nowrap;
+}
+
+.badge .icon {
+  font-weight: 700;
+}
+
+.notice {
+  border-left: 4px solid;
+  padding: 0.5rem 0.75rem;
+  margin: 0.5rem 0;
+}
+
+.stack > * + * {
+  margin-top: 0.75rem;
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  margin-bottom: 0.75rem;
+}
+
+.field .hint {
+  font-size: 0.875rem;
+  color: var(--fg-muted);
+}
+
+.field .error {
+  color: var(--tok-stop-fg);
+  font-weight: 600;
+}
+
+.list-plain {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr));
+  gap: 0.75rem;
+}
+
+.panel {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 0.75rem;
+  background: var(--bg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+@media (forced-colors: active) {
+  [class*='tok-'],
+  .badge {
+    border: 1px solid CanvasText;
+    forced-color-adjust: auto;
+  }
+
+  :focus-visible {
+    outline: 3px solid Highlight;
+  }
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+}
