@@ -24,13 +24,28 @@ fn constraint_code(constraint: &str) -> Option<Code> {
     })
 }
 
+/// The SQLSTATE of a serialisation failure and of a deadlock.
+const RETRYABLE: [&str; 2] = ["40001", "40P01"];
+
 /// True for a serialisation failure or a deadlock: the transaction can run
 /// again.
 pub fn is_retryable(error: &sqlx::Error) -> bool {
-    matches!(
-        error.as_database_error().and_then(|e| e.code()).as_deref(),
-        Some("40001" | "40P01")
-    )
+    error
+        .as_database_error()
+        .and_then(|e| e.code())
+        .is_some_and(|code| RETRYABLE.contains(&code.as_ref()))
+}
+
+/// True for the problem of a serialisation failure or a deadlock. A
+/// transaction body gives it through `.db()`; the transaction can run
+/// again.
+pub fn is_retryable_problem(problem: &Problem) -> bool {
+    problem.code == Code::SpaceBusy
+        && problem
+            .extra
+            .get("sqlstate")
+            .and_then(|v| v.as_str())
+            .is_some_and(|code| RETRYABLE.contains(&code))
 }
 
 /// The problem of a database error. The detail of a fault goes to the log.
@@ -46,6 +61,14 @@ pub fn problem_from_db(error: sqlx::Error) -> Problem {
             }
             // lock_not_available: the sequence lock stays taken
             "55P03" => return Problem::new(Code::SpaceBusy).with("retry_after", 1),
+            // serialization_failure, deadlock_detected: the transaction
+            // runs again; after the last attempt the caller tries later.
+            "40001" | "40P01" => {
+                return Problem::new(Code::SpaceBusy)
+                    .detail("a concurrent transaction changed the same rows")
+                    .with("retry_after", 1)
+                    .with("sqlstate", code);
+            }
             // cannot_connect_now, too_many_connections, admin_shutdown
             "57P03" | "53300" | "57P01" => {
                 return Problem::new(Code::ServerUnavailable).with("retry_after", 5);
@@ -155,9 +178,14 @@ pub async fn settle<T>(
             Err(error)
         }
     };
+    let retry = match &result {
+        Err(TxError::Db(error)) => is_retryable(error),
+        Err(TxError::Problem(problem)) => is_retryable_problem(problem),
+        Ok(_) => false,
+    };
     match result {
         Ok(value) => Ok(Some(value)),
-        Err(TxError::Db(error)) if is_retryable(&error) && attempt < 3 => {
+        Err(_) if retry && attempt < 3 => {
             tracing::debug!(
                 attempt,
                 "repeat the transaction after a serialisation failure"
