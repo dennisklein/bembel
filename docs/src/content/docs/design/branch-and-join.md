@@ -250,6 +250,7 @@ The transaction runs with `SET LOCAL statement_timeout` set to `join.timeout`. A
 - Commands, forecasts and joins wait at most 5 s for the sequence lock, then get `409 space.busy` with `Retry-After`.
 - A transaction that meets a serialisation failure or a deadlock runs again. It runs at most 3 times in all. Then the caller gets `409 space.busy` with `Retry-After`.
 - The snapshot of a forecast starts before its wait for the lock. So the wait ends in a serialisation failure when the holder commits. The forecast then starts again with a new snapshot while its 5 s last; these runs do not count.
+- Under a write load that keeps the sequence lock taken all the time, each new start of a forecast waits behind the writers again. The forecast can then end with `409 space.busy` after `limits.lock_wait`, while the writers pass. The caller tries the forecast again after `Retry-After`.
 - Joins of different spaces run in parallel. They take no sequence lock of the other space. Only the share locks on referenced things and order gates (Later) order them.
 - Two joins that refer to things that the other join ends can deadlock. One of them runs again, sees the end and gives `409 join.stale`.
 
