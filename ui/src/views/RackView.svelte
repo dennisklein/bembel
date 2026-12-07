@@ -195,8 +195,8 @@
   function deviceLabel(d: Record, face: Face): string {
     const span = spanOf(d.values[P.position]);
     const units = span ? (span.from === span.to ? `U${span.from}` : `U${span.from} to U${span.to}`) : 'no position';
-    const parts = [nameOf(d), units, facesOf(d).length === 2 ? 'full depth' : face];
-    if (d.sketch) parts.push('sketch');
+    // The name starts with the visible text of the button.
+    const parts = [d.sketch ? `${nameOf(d)} sketch` : nameOf(d), units, facesOf(d).length === 2 ? 'full depth' : face];
     if (marks[d.id]) parts.push(marks[d.id]);
     return parts.join(', ');
   }

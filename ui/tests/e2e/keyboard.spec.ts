@@ -123,7 +123,7 @@ test('rack: arrow keys move between devices; Enter opens Move; Escape returns', 
   expect(mock.batches[0].commands).toEqual([
     { op: 'pool.allocate', pool: `${ids.rack}#front`, holder: ids.srv2, span: { from: 8, to: 8 }, strategy: 'exact', expect_seq: 10 },
   ]);
-  await expect(page.getByRole('button', { name: 'srv-02, U8, full depth, sketch' }).first()).toBeVisible();
+  await expect(page.getByRole('button', { name: 'srv-02 sketch, U8, full depth' }).first()).toBeVisible();
 });
 
 test('rack: the table switch works with the keyboard', async ({ page, mock }) => {
