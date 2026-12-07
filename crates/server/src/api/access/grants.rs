@@ -1,5 +1,6 @@
 //! `grants.*`. See `design/access#grants`.
 
+use bembel_core::access::SubjectRef;
 use bembel_core::dto::access::{
     Grant, GrantCreate, GrantList, GrantPath, GrantsQuery, SubjectInfo,
 };
@@ -8,6 +9,7 @@ use bembel_core::space::SpaceSettings;
 use bembel_core::{
     Code, GrantId, Permission, Problem, Result, Role, SpaceName, SubjectId, SubjectKind, Timestamp,
 };
+use bembel_store::landscape;
 use bembel_store::{Conn, DbResultExt};
 use sqlx::FromRow;
 use uuid::Uuid;
@@ -176,10 +178,21 @@ pub async fn create(call: Call) -> Result<Answer> {
     let state = &call.state;
     let now = state.engine.clock.now();
     let mut tx = state.pool().begin().await.db()?;
-    let subject = subject_row(&mut tx, body.subject.uuid())
+    let no_subject = || Problem::validation("/subject", "no such subject");
+    let id = match &body.subject {
+        SubjectRef::Id(id) => *id,
+        SubjectRef::Team(handle) => {
+            let team = landscape::team_by_handle(&mut tx, handle)
+                .await
+                .db()?
+                .ok_or_else(no_subject)?;
+            SubjectId::new(SubjectKind::Team, from_uuid(team.id))
+        }
+    };
+    let subject = subject_row(&mut tx, id.uuid())
         .await?
-        .filter(|row| row.kind == body.subject.kind.as_str())
-        .ok_or_else(|| Problem::validation("/subject", "no such subject"))?;
+        .filter(|row| row.kind == id.kind.as_str())
+        .ok_or_else(no_subject)?;
     let kind = subject.kind()?;
     check_grant(
         kind,

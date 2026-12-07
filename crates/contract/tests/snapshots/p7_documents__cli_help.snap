@@ -2915,7 +2915,7 @@ Options:
           The idempotency key: 8 to 255 characters. A retry with the same key and input gives the first answer. When it is missing, a new key is made.
 
       --subject <SUBJECT>
-          A person, a team or a service.
+          A person, a team or a service. A team can have the form `team:<handle>`.
 
       --role <VALUE>
           A role of a grant.

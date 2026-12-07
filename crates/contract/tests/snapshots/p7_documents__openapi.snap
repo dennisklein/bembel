@@ -11639,8 +11639,8 @@ expression: document
         "properties": {
           "subject": {
             "type": "string",
-            "pattern": "^(person|team|service|agent|system):[0-9A-HJKMNP-TV-Z]{26}$",
-            "description": "A person, a team or a service."
+            "pattern": "^((person|team|service|agent|system):[0-9A-HJKMNP-TV-Z]{26}|team:[a-z][a-z0-9-]{1,31})$",
+            "description": "A person, a team or a service. A team can have the form\n`team:<handle>`."
           },
           "role": {
             "$ref": "#/components/schemas/Role"
@@ -15739,6 +15739,11 @@ expression: document
       "Team": {
         "type": "object",
         "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^(person|team|service|agent|system):[0-9A-HJKMNP-TV-Z]{26}$",
+            "description": "The subject of the team: `team:<ULID>`."
+          },
           "handle": {
             "type": "string"
           },
@@ -15750,6 +15755,7 @@ expression: document
           }
         },
         "required": [
+          "id",
           "handle",
           "oidc_group",
           "title"

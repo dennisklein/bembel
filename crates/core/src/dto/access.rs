@@ -6,7 +6,9 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::access::{AuthKind, Permission, Role, Scope, SubjectId, SubjectKind, TokenKind};
+use crate::access::{
+    AuthKind, Permission, Role, Scope, SubjectId, SubjectKind, SubjectRef, TokenKind,
+};
 use crate::id::{GrantId, SpaceName, ThingId, TokenId, WordName};
 use crate::space::Team;
 use crate::time::Timestamp;
@@ -118,8 +120,9 @@ pub struct GrantList {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct GrantCreate {
-    /// A person, a team or a service.
-    pub subject: SubjectId,
+    /// A person, a team or a service. A team can have the form
+    /// `team:<handle>`.
+    pub subject: SubjectRef,
     pub role: Role,
     /// `null` for the landscape: only `admin` and `viewer`.
     #[serde(default)]

@@ -25,14 +25,15 @@ use crate::call::{Answer, Call};
 
 pub async fn teams_list(call: Call) -> Result<Answer> {
     let mut conn = call.state.pool().acquire().await.db()?;
-    let rows: Vec<(String, String, String)> =
-        sqlx::query_as("SELECT handle, oidc_group, title FROM team ORDER BY handle")
+    let rows: Vec<(Uuid, String, String, String)> =
+        sqlx::query_as("SELECT id, handle, oidc_group, title FROM team ORDER BY handle")
             .fetch_all(&mut *conn)
             .await
             .db()?;
     let items = rows
         .into_iter()
-        .map(|(handle, oidc_group, title)| Team {
+        .map(|(id, handle, oidc_group, title)| Team {
+            id: SubjectId::new(SubjectKind::Team, from_uuid(id)),
             handle,
             oidc_group,
             title,
@@ -84,6 +85,7 @@ pub async fn teams_create(call: Call) -> Result<Answer> {
     // Persons of the group join the team at their next login.
     tx.commit().await.db()?;
     Answer::created(&Team {
+        id: SubjectId::new(SubjectKind::Team, from_uuid(team.id)),
         handle: team.handle,
         oidc_group: team.oidc_group,
         title: team.title,

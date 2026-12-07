@@ -35,8 +35,8 @@ pub async fn get(call: Call) -> Result<Answer> {
         None => None,
     };
     let holder = holder(&call).uuid();
-    let teams: Vec<(String, String, String)> = sqlx::query_as(
-        "SELECT t.handle, t.oidc_group, t.title FROM subject_team st \
+    let teams: Vec<(Uuid, String, String, String)> = sqlx::query_as(
+        "SELECT t.id, t.handle, t.oidc_group, t.title FROM subject_team st \
          JOIN team t ON t.id = st.team WHERE st.subject = $1 ORDER BY t.handle",
     )
     .bind(holder)
@@ -62,7 +62,8 @@ pub async fn get(call: Call) -> Result<Answer> {
         acts_for,
         teams: teams
             .into_iter()
-            .map(|(handle, oidc_group, title)| Team {
+            .map(|(id, handle, oidc_group, title)| Team {
+                id: SubjectId::new(SubjectKind::Team, from_uuid(id)),
                 handle,
                 oidc_group,
                 title,

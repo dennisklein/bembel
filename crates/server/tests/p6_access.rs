@@ -686,6 +686,28 @@ async fn grants_teams_and_permissions(pool: PgPool) {
     )
     .await;
     assert_eq!(reply.status, StatusCode::CREATED, "{:?}", reply.body);
+    // The answer has the subject id; a grant takes the id or the handle.
+    let netops = reply.body["id"].as_str().unwrap().to_owned();
+    assert!(netops.starts_with("team:"), "{netops}");
+    for (subject, role) in [(netops.as_str(), "viewer"), ("team:netops", "editor")] {
+        let grant = post(
+            s,
+            "/v1/grants",
+            &alice,
+            json!({"subject": subject, "role": role, "space": "net"}),
+        )
+        .await;
+        assert_eq!(grant.status, StatusCode::CREATED, "{:?}", grant.body);
+        assert_eq!(grant.body["subject"]["id"], netops, "{:?}", grant.body);
+    }
+    let unknown = post(
+        s,
+        "/v1/grants",
+        &alice,
+        json!({"subject": "team:nobody", "role": "viewer", "space": "net"}),
+    )
+    .await;
+    assert_eq!(unknown.status, StatusCode::UNPROCESSABLE_ENTITY);
     let reply = post(
         s,
         "/v1/teams",

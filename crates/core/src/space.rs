@@ -3,6 +3,7 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use crate::access::SubjectId;
 use crate::id::{SpaceName, WordRef};
 use crate::macros::text_enum;
 
@@ -106,6 +107,8 @@ pub struct Space {
 /// A team: a group of people with a handle. It maps to one OIDC group.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct Team {
+    /// The subject of the team: `team:<ULID>`.
+    pub id: SubjectId,
     pub handle: String,
     pub oidc_group: String,
     pub title: String,

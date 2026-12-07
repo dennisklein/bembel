@@ -169,9 +169,9 @@ Webhooks come after the first release.
 | `me.get` | `GET /v1/me` | — | Subject, teams, grants, CSRF value | own | none |
 | `me.permissions` | `GET /v1/me/permissions` | `space` | Permissions | own | none |
 | `teams.list` | `GET /v1/teams` | — | Teams | own | none |
-| `teams.create` † | `POST /v1/teams` | `handle`, `oidc_group`, `title` | Team | `landscape.admin` | required |
+| `teams.create` † | `POST /v1/teams` | `handle`, `oidc_group`, `title` | Team, with its subject `id` (`team:<ULID>`) | `landscape.admin` | required |
 | `grants.list` † | `GET /v1/grants` | `space`, `subject` | Grants | `space.admin` | none |
-| `grants.create` † | `POST /v1/grants` | `subject` (person, team or service), `role`, `space`, `targets`, `expires_at` | Grant | `space.admin`; `landscape.admin` for landscape grants | required |
+| `grants.create` † | `POST /v1/grants` | `subject` (`person:<ULID>`, `service:<ULID>`, `team:<ULID>` or `team:<handle>`), `role`, `space`, `targets`, `expires_at` | Grant | `space.admin`; `landscape.admin` for landscape grants | required |
 | `grants.delete` † | `DELETE /v1/grants/{grant}` | — | — | `space.admin` | none |
 | `services.create` † | `POST /v1/services` | `name`, `description`, `space`, `sources` | Service | `space.admin` in `space` | required |
 | `agents.create` † | `POST /v1/agents` | `name`, `description` | Agent | own | required |

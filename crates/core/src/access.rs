@@ -66,6 +66,41 @@ string_form!(
     "^(person|team|service|agent|system):[0-9A-HJKMNP-TV-Z]{26}$"
 );
 
+/// A subject in a request: `kind:ULID`, or a team as `team:<handle>`.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum SubjectRef {
+    Id(SubjectId),
+    Team(String),
+}
+
+impl fmt::Display for SubjectRef {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            SubjectRef::Id(id) => id.fmt(f),
+            SubjectRef::Team(handle) => write!(f, "team:{handle}"),
+        }
+    }
+}
+
+impl FromStr for SubjectRef {
+    type Err = IdError;
+
+    fn from_str(s: &str) -> Result<Self, IdError> {
+        // A handle has lower case letters; a ULID has none.
+        match s.strip_prefix("team:") {
+            Some(handle) if crate::id::is_team_handle(handle) => {
+                Ok(SubjectRef::Team(handle.to_owned()))
+            }
+            _ => s.parse().map(SubjectRef::Id),
+        }
+    }
+}
+string_form!(
+    SubjectRef,
+    "SubjectRef",
+    "^((person|team|service|agent|system):[0-9A-HJKMNP-TV-Z]{26}|team:[a-z][a-z0-9-]{1,31})$"
+);
+
 text_enum! {
     /// A permission that an operation requires.
     Permission, "permission" {
@@ -432,6 +467,12 @@ mod tests {
         let id: SubjectId = "person:01JF5D2K8M7N6P5Q4R3S2T1V0W".parse().unwrap();
         assert_eq!(id.kind, SubjectKind::Person);
         assert_eq!(id.to_string(), "person:01JF5D2K8M7N6P5Q4R3S2T1V0W");
+        let by_id: SubjectRef = "team:01JF5D2K8M7N6P5Q4R3S2T1V0W".parse().unwrap();
+        assert!(matches!(by_id, SubjectRef::Id(id) if id.kind == SubjectKind::Team));
+        let by_handle: SubjectRef = "team:netops".parse().unwrap();
+        assert_eq!(by_handle, SubjectRef::Team("netops".into()));
+        assert_eq!(by_handle.to_string(), "team:netops");
+        assert!("person:ada".parse::<SubjectRef>().is_err());
         assert_eq!(
             "adapter:fnt".parse::<Origin>().unwrap(),
             Origin::Adapter("fnt".into())
