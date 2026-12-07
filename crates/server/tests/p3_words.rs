@@ -2,6 +2,7 @@
 //! The JSON Schema of the fixture words is a snapshot.
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering};
 
 use axum::body::Body;
 use bembel_contract::{Client, Registry};
@@ -103,12 +104,15 @@ fn get(path: &str) -> Request<Body> {
     Request::get(path).body(Body::empty()).unwrap()
 }
 
+/// A JSON call with a key of its own: the same key gives the stored answer.
 fn json_call(method: &str, path: &str, body: Value) -> Request<Body> {
+    static KEYS: AtomicU32 = AtomicU32::new(1);
+    let key = format!("p3-key-{:04}", KEYS.fetch_add(1, Ordering::Relaxed));
     Request::builder()
         .method(method)
         .uri(path)
         .header("content-type", "application/json")
-        .header("idempotency-key", "p3-key-0001")
+        .header("idempotency-key", key)
         .body(Body::from(body.to_string()))
         .unwrap()
 }
