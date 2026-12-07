@@ -87,7 +87,7 @@ Every client passes one access check in the engine: the web UI, the CLI, MCP, th
 - Every answer to an agent replaces `sensitive` and `secret-ref` values with `"[redacted]"`. The CEL checker refuses agent expressions that name them.
 - On a branch a field counts as `sensitive` when main or the branch marks it; the stricter word wins. A word change that drops `sensitive` is breaking, so no branch can drop it.
 - The same holds for events in `events.list` and `records.history`: an event of a branch takes the words of main and of its branch, an event of main the words of main.
-- Finding messages reach an agent in `findings.list`, command answers, forecasts (new findings and gate gaps) and `records.profile-gap`. The rule, the level and the code stay. The message follows this rule:
+- Finding messages reach an agent in `findings.list`, command answers, forecasts (new findings and gate gaps), `records.profile-gap` and the reports of export builds. The rule, the level and the code stay. The message follows this rule:
 
   | Message | An agent gets |
   |---|---|
@@ -95,6 +95,7 @@ Every client passes one access check in the engine: the web UI, the CLI, MCP, th
   | Another message of a record with a `sensitive` or `secret-ref` value | `[redacted]` for the whole message. A replacement inside the text would tell whether a text of the agent equals a hidden value. |
   | Another message | The message. Placeholders never show a `sensitive` or `secret-ref` value. |
 
+- The report of an export build goes to each reader of the space: agents read it through `exports.builds` and through the operation of `exports.build` of their person. So the reason of a record that fails the export gate follows the rule above for all readers. `records.profile-gap` gives a person the full gap.
 - The forecast hash covers the real result, so it would let an agent test guesses of hidden values. A forecast answer to an agent carries the hash of the redacted result, which binds to no approval. The event feed shows an agent `[redacted]` for `forecast_hash`.
 - The person or an admin can disable an agent. This revokes all its tokens at once.
 - An MCP client uses an agent token; see [MCP](/bembel/design/contract/#mcp).

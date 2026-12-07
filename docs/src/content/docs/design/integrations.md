@@ -296,7 +296,7 @@ gate: config/ready-to-provision
 | Root | The target owns all files under `root` and no file outside it. |
 | Snapshot | A build renders the full query result at one snapshot. Keys are sorted; line ends are LF. |
 | Path | `path` holds a key field. A path with `..`, a leading `/`, or one path for two records fails the build. |
-| Gate | A record that fails the gate keeps its last file. The build report lists it and opens a task for the space owner. |
+| Gate | A record that fails the gate keeps its last file. The build report lists it and opens a task for the space owner. The reason follows the [message rule of agents](/bembel/design/access/#agents-that-act-for-a-person), because all readers of the space read the report. |
 | Deletes | Only a retired record, or a record that leaves the query, loses its file. More than `max_deletes` deletes stops the build with `export.too-many-deletes`. |
 
 1. A join in a space that the query reads starts a build. The bundle is signed, as for DNS.

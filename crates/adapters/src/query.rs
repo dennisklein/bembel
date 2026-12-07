@@ -128,7 +128,9 @@ fn git_row(record: Record, paths: &[(String, FieldPath)], computed: &[String]) -
 }
 
 /// Marks the rows that fail the gate profile. The profile gap reads main
-/// in a transaction that rolls back.
+/// in a transaction that rolls back. The reason goes into the build
+/// report, which each reader of the space reads, agents too; so its
+/// messages follow the rule of agents.
 async fn gate_rows(
     engine: &Engine,
     space: &SpaceName,
@@ -144,7 +146,7 @@ async fn gate_rows(
                 Box::pin(async {
                     let mut reasons = Vec::new();
                     for thing in &things {
-                        let gap = profiles::gap(cx, thing, &gate).await?;
+                        let gap = profiles::shared_gap(cx, thing, &gate).await?;
                         reasons.push((!gap.passes).then(|| gap_reason(&gap)));
                     }
                     Ok(reasons)

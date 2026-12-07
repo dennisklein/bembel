@@ -1594,6 +1594,20 @@ async fn agents_get_no_related_values_in_rule_errors(pool: PgPool) {
         "the rule gives an error: [redacted]"
     );
     assert_eq!(shown.failing[0].rule, real.failing[0].rule);
+
+    // The gap of an export gate is a text for all readers.
+    let shared = w
+        .engine
+        .write(&w.person, &lab(), &branch, true, |cx| {
+            let (port, profile) = (&port, &profile);
+            Box::pin(async move { bembel_engine::profiles::shared_gap(cx, port, profile).await })
+        })
+        .await
+        .unwrap();
+    assert_eq!(
+        shared.failing[0].message,
+        "the rule gives an error: [redacted]"
+    );
 }
 
 fn pinbox(sensitive: bool, note: bool) -> serde_json::Value {
@@ -1764,4 +1778,62 @@ async fn agents_get_fixed_texts_for_findings_of_hidden_records(pool: PgPool) {
         "{:?}",
         real.items
     );
+}
+
+const NAME_READY: &str = "
+word: profile
+name: lab/name-ready
+description: A device with a short name.
+applies_to: [lab/device]
+rules: [lab/name-short]
+";
+
+/// The gap of an export gate goes into a build report that each reader of
+/// the space reads, agents too. Its messages follow the rule of agents for
+/// all readers; `profiles::gap` keeps the real text.
+#[sqlx::test(migrator = "bembel_store::MIGRATOR")]
+async fn a_shared_gap_follows_the_rule_of_agents(pool: PgPool) {
+    use bembel_core::WordRef;
+    use bembel_engine::profiles;
+    let mut w = world(pool).await;
+    let cel = bembel_engine::Engine::new(w.pool.clone(), Default::default(), Default::default());
+    w.engine = w.engine.clone().with_rules(cel.rules);
+    w.seed_words(&lab(), &[NAME_RULE, NAME_READY]).await;
+    let service = w.service("importer", &["lab/device"]).await;
+    let made = w
+        .submit(
+            &service,
+            &lab(),
+            &BranchSel::Main,
+            json!([
+                {"op": "record.create", "kind": "lab/device",
+                 "set": {"lab/device.name": "hidden-1", "lab/device.token": "vault://kv/h"}},
+                {"op": "record.create", "kind": "lab/device",
+                 "set": {"lab/device.name": "plain-01"}}
+            ]),
+        )
+        .await
+        .unwrap();
+    let made = things(&made);
+    let profile: WordRef = "lab/name-ready".parse().unwrap();
+    let (hidden, plain, real) = w
+        .engine
+        .write(&w.person, &lab(), &BranchSel::Main, true, |cx| {
+            let (made, profile) = (&made, &profile);
+            Box::pin(async move {
+                Ok((
+                    profiles::shared_gap(cx, &made[0], profile).await?,
+                    profiles::shared_gap(cx, &made[1], profile).await?,
+                    profiles::gap(cx, &made[0], profile).await?,
+                ))
+            })
+        })
+        .await
+        .unwrap();
+    // A record with a hidden value: the whole message goes.
+    assert_eq!(hidden.failing[0].message, "[redacted]");
+    assert_eq!(hidden.failing[0].rule, real.failing[0].rule);
+    assert_eq!(real.failing[0].message, "Device hidden-1 has a long name.");
+    // Another record keeps its message.
+    assert_eq!(plain.failing[0].message, "Device plain-01 has a long name.");
 }

@@ -206,6 +206,28 @@ pub async fn gap(cx: &mut WriteCx<'_>, thing: &ThingId, profile: &WordRef) -> Re
         .ok_or_else(|| Problem::not_found(format!("no record {thing} in {}", cx.space_name)))
 }
 
+/// [`gap`] for a text that each reader of the space reads, agents too,
+/// such as the report of an export build: the messages follow the rule of
+/// [`redact_gap`] for all readers.
+pub async fn shared_gap(
+    cx: &mut WriteCx<'_>,
+    thing: &ThingId,
+    profile: &WordRef,
+) -> Result<ProfileGap> {
+    let mut found = gap(cx, thing, profile).await?;
+    let branches = [cx.branch.id, cx.main];
+    let hidden = findings::hidden_things(
+        cx.conn,
+        cx.space.id,
+        &branches,
+        &[thing.uuid()],
+        &[&*cx.words],
+    )
+    .await?;
+    redact_gap(&mut found, !hidden.is_empty());
+    Ok(found)
+}
+
 impl Engine {
     /// `records.profile-gap`: the gap of a record to a profile in a context.
     /// A private branch that the actor does not read gives the `404` of an
