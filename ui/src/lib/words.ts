@@ -89,12 +89,24 @@ export function keyFields(kind: Declaration): Field[] {
   return fieldsOf(kind).filter((f) => f.def.key);
 }
 
-/** The field that names a record: `name`, `title`, a key field, else the first string field. */
+/** Field types that can name a record. */
+const TITLE_TYPES = ['string', 'cidr', 'ip', 'mac', 'integer'];
+
+/**
+ * The field that names a record: `name`, `title` or `label`, else the first
+ * required field of a plain type (for example `cidr`), else the first field
+ * of a plain type that is not a key, else a key field. An import key such as
+ * `dcim-ref` is often empty, so it comes last.
+ */
 export function titleField(kind: Declaration): Field | undefined {
   const fields = fieldsOf(kind).filter((f) => f.def.mode !== 'observed');
+  const plain = (f: Field) => TITLE_TYPES.includes(f.def.type);
   return (
     fields.find((f) => f.name === 'name') ??
     fields.find((f) => f.name === 'title') ??
+    fields.find((f) => f.name === 'label') ??
+    fields.find((f) => f.def.required && plain(f)) ??
+    fields.find((f) => plain(f) && !f.def.key) ??
     fields.find((f) => f.def.key) ??
     fields.find((f) => f.def.type === 'string')
   );
@@ -124,7 +136,8 @@ export function aspectsOf(kind: string, words: Declaration[]): Declaration[] {
 
 /**
  * The generated default table of a kind: key fields, title field, state,
- * then the 6 fields with the highest fill rate.
+ * then the 6 fields with the highest fill rate. A key field with a fill
+ * rate of 0 does not go first.
  */
 export function defaultColumns(
   kind: Declaration,
@@ -139,7 +152,11 @@ export function defaultColumns(
     taken.add(field.path);
     columns.push({ id: field.path, label: fieldLabel(field, languages), source: 'field', field });
   };
-  keyFields(kind).forEach(add);
+  // A key field that no record fills, for example an import key, does not
+  // go first; it can still be one of the most filled fields.
+  keyFields(kind)
+    .filter((f) => fillRate(f, use[f.word]) !== 0)
+    .forEach(add);
   const title = titleField(kind);
   if (title) add(title);
   if (lifeCycleOf(kind)) columns.push({ id: 'state', label: 'State', source: 'state' });
