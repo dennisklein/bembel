@@ -8,7 +8,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use bembel_core::branch::{ChangeSet, ChangeSetState, HoldState, Visibility};
+use bembel_core::branch::{Branch, ChangeSet, ChangeSetState, HoldState, Visibility};
 use bembel_core::dto::branches::{ChangeSetAddSpace, ChangeSetCreate, ChangeSetsQuery, Reason};
 use bembel_core::event::EventType;
 use bembel_core::id::{ChangeSetId, SpaceName, from_uuid, to_uuid};
@@ -484,33 +484,39 @@ impl Engine {
         actor: &Actor,
         cs: &ChangeSetId,
         input: ChangeSetAddSpace,
-    ) -> Result<ChangeSet> {
+    ) -> Result<Branch> {
         self.require(actor, Some(&input.space), Permission::BranchWrite)
             .await?;
         let id = cs.uuid();
         let name = format!("cs-{}", from_uuid(cs.uuid()).to_string().to_lowercase());
-        self.write(
-            actor,
-            &input.space,
-            &bembel_core::BranchSel::Main,
-            false,
-            async |cx| {
-                if load_change_set(cx.conn, id).await?.is_none() {
-                    return Err(not_found(id));
-                }
-                check_joinable(cx, id, "/space").await?;
-                check_new_name(cx, &name).await?;
-                check_agent_limit(cx).await?;
-                let new = NewBranch {
-                    name: name.clone(),
-                    visibility: Visibility::Space,
-                    change_set: Some(id),
-                };
-                open_branch(cx, &new).await.map(|_| ())
-            },
-        )
-        .await?;
-        self.change_set_by_id(actor, id).await
+        let branch = self
+            .write(
+                actor,
+                &input.space,
+                &bembel_core::BranchSel::Main,
+                false,
+                async |cx| {
+                    if load_change_set(cx.conn, id).await?.is_none() {
+                        return Err(not_found(id));
+                    }
+                    check_joinable(cx, id, "/space").await?;
+                    check_new_name(cx, &name).await?;
+                    check_agent_limit(cx).await?;
+                    let new = NewBranch {
+                        name: name.clone(),
+                        visibility: Visibility::Space,
+                        change_set: Some(id),
+                    };
+                    let row = open_branch(cx, &new).await?;
+                    let payload = json!({
+                        "change_set": ChangeSetId::from_uuid(id).to_string(),
+                    });
+                    emit_on(cx, &row, EventType::ChangeSetOpened, None, None, payload).await?;
+                    Ok(row.id)
+                },
+            )
+            .await?;
+        self.branch_answer(branch).await
     }
 
     /// `change-sets.stop`: closes the open branches of the set and releases

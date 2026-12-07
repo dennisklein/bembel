@@ -113,7 +113,7 @@ async fn stop_closes_the_branches_and_releases_the_holds(pool: PgPool) {
         .await
         .unwrap_err();
     assert_eq!(twice.code.status(), 422);
-    let set = cfg
+    let added = cfg
         .engine
         .change_set_add_space(
             ada,
@@ -124,6 +124,8 @@ async fn stop_closes_the_branches_and_releases_the_holds(pool: PgPool) {
         )
         .await
         .unwrap();
+    assert_eq!(added.change_set, Some(set.id));
+    let set = cfg.engine.change_set_get(ada, &set.id).await.unwrap();
     assert_eq!(set.branches.len(), 3);
 
     // A hold of the set in a space.
