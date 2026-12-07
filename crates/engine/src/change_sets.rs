@@ -1,1 +1,606 @@
-//! Change sets: one id, one branch for each space. See `design/branch-and-join#change-sets`.
+//! Change sets: one id, one branch for each space. See
+//! `design/branch-and-join#change-sets`.
+//!
+//! A change of a change set that touches more than one space runs in one
+//! transaction. It takes the sequence locks of the spaces in the order of
+//! their ids, so that two such changes never wait for each other in a
+//! circle.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use bembel_core::branch::{ChangeSet, ChangeSetState, HoldState, Visibility};
+use bembel_core::dto::branches::{ChangeSetAddSpace, ChangeSetCreate, ChangeSetsQuery, Reason};
+use bembel_core::event::EventType;
+use bembel_core::id::{ChangeSetId, SpaceName, from_uuid, to_uuid};
+use bembel_core::page::{Page, PageParams};
+use bembel_core::{Actor, Permission, Problem, Result, SubjectId, SubjectKind, Timestamp};
+use bembel_store::error::Outcome;
+use bembel_store::state::{self, BranchRow};
+use bembel_store::{Conn, DbResultExt, SeqLock, transact};
+use serde_json::json;
+use sqlx::FromRow;
+use uuid::Uuid;
+
+use crate::branches::{
+    BranchFull, NewBranch, agent_owns, branches_of_change_set, check_agent_limit, check_new_name,
+    close_branch, emit_on, end_holds, holds_of_change_set, open_branch, sees, state_of,
+};
+use crate::engine::Engine;
+use crate::wordset::WordSet;
+use crate::write::WriteCx;
+
+/// A row of `change_set` with the kind of its author.
+#[derive(Debug, Clone, FromRow)]
+pub(crate) struct ChangeSetRow {
+    pub id: Uuid,
+    pub title: String,
+    pub external_ref: Option<String>,
+    pub author: Uuid,
+    pub author_kind: Option<String>,
+    pub acts_for: Option<Uuid>,
+    pub stopped_at: Option<Timestamp>,
+}
+
+macro_rules! select_change_set {
+    ($tail:literal) => {
+        concat!(
+            "SELECT c.id, c.title, c.external_ref, c.author, s.kind AS author_kind, c.acts_for, ",
+            "c.stopped_at FROM change_set c LEFT JOIN subject s ON s.id = c.author ",
+            $tail
+        )
+    };
+}
+
+async fn load_change_set(conn: &mut Conn, cs: Uuid) -> Result<Option<ChangeSetRow>> {
+    sqlx::query_as(select_change_set!("WHERE c.id = $1"))
+        .bind(cs)
+        .fetch_optional(conn)
+        .await
+        .db()
+}
+
+fn not_found(cs: Uuid) -> Problem {
+    Problem::not_found(format!("no change set {}", ChangeSetId::from_uuid(cs)))
+}
+
+/// True when the actor opened the change set or is the person it acts for.
+fn is_own(actor: &Actor, row: &ChangeSetRow) -> bool {
+    let me = actor.subject.uuid();
+    row.author == me || row.acts_for == Some(me)
+}
+
+/// The derived state of a change set.
+pub(crate) fn derive_state(row: &ChangeSetRow, branches: &[BranchFull]) -> Result<ChangeSetState> {
+    let states = branches
+        .iter()
+        .map(|b| state_of(&b.row))
+        .collect::<Result<Vec<_>>>()?;
+    Ok(ChangeSetState::derive(row.stopped_at.is_some(), &states))
+}
+
+/// Checks that a branch of the space of `cx` may join the change set.
+/// `pointer` names the member of the body that the problem is about.
+pub(crate) async fn check_joinable(cx: &mut WriteCx<'_>, cs: Uuid, pointer: &str) -> Result<()> {
+    let row = load_change_set(cx.conn, cs)
+        .await?
+        .ok_or_else(|| Problem::validation(pointer, "no such change set"))?;
+    let branches = branches_of_change_set(cx.conn, cs).await?;
+    match derive_state(&row, &branches)? {
+        ChangeSetState::Open | ChangeSetState::Joining => {}
+        state => {
+            return Err(Problem::validation(
+                pointer,
+                format!("the change set is {state}"),
+            ));
+        }
+    }
+    if branches.iter().any(|b| b.row.space == cx.space.id) {
+        return Err(Problem::validation(
+            pointer,
+            "the change set has a branch in this space",
+        ));
+    }
+    Ok(())
+}
+
+impl Engine {
+    /// Runs `body` once for main of each space, in one transaction. The
+    /// transaction takes the sequence locks in the order of the space ids.
+    /// `first` runs before the locks.
+    async fn write_spaces<T>(
+        &self,
+        actor: &Actor,
+        spaces: &[SpaceName],
+        mut first: impl AsyncFnMut(&mut Conn) -> Result<()>,
+        mut body: impl AsyncFnMut(&mut WriteCx<'_>, usize) -> Result<T>,
+    ) -> Result<Vec<T>> {
+        transact(&self.pool, async |tx| {
+            let conn: &mut Conn = tx;
+            first(conn).await?;
+            let mut rows = Vec::with_capacity(spaces.len());
+            for space in spaces {
+                rows.push(self.space(conn, space).await?);
+            }
+            let mut order: Vec<usize> = (0..rows.len()).collect();
+            order.sort_by_key(|i| rows[*i].id);
+            let mut locks: BTreeMap<usize, SeqLock> = BTreeMap::new();
+            for i in order {
+                let wait = self.config.limits.lock_wait;
+                locks.insert(i, SeqLock::acquire(conn, rows[i].id, wait).await?);
+            }
+            let mut values = Vec::with_capacity(spaces.len());
+            let mut heads = Vec::new();
+            for (i, space_row) in rows.iter().enumerate() {
+                let main = state::main_branch(conn, space_row.id).await?;
+                let mut words = WordSet::load(conn, &spaces[i], space_row.id, main.id, main.id)
+                    .await?
+                    .with_packs(self.packs.clone())
+                    .with_secret_ref_schemes(self.config.secret_ref_schemes.clone());
+                let lock = locks
+                    .get_mut(&i)
+                    .ok_or_else(|| Problem::internal("no lock"))?;
+                let mut cx = WriteCx {
+                    engine: self,
+                    conn: &mut *conn,
+                    actor,
+                    space: space_row,
+                    space_name: spaces[i].clone(),
+                    branch: &main,
+                    main: main.id,
+                    lock,
+                    words: &mut words,
+                    command: None,
+                    events: Vec::new(),
+                    touched: BTreeSet::new(),
+                    words_touched: BTreeSet::new(),
+                };
+                values.push(body(&mut cx, i).await?);
+                if !cx.events.is_empty() {
+                    heads.push((main.id, i));
+                }
+            }
+            let mut at = BTreeMap::new();
+            for (i, lock) in locks {
+                let time = lock.at();
+                let head = lock.finish(conn).await?;
+                at.insert(i, (head, time));
+            }
+            for (main, i) in heads {
+                let (head, time) = at[&i];
+                state::set_branch_head(conn, main, head, time).await?;
+            }
+            Ok(Outcome::Commit(values))
+        })
+        .await
+    }
+
+    /// The contract form of a change set: the branches and holds that the
+    /// actor may read. The state derives from all branches.
+    async fn change_set_answer(
+        &self,
+        conn: &mut Conn,
+        actor: &Actor,
+        row: &ChangeSetRow,
+    ) -> Result<ChangeSet> {
+        let all = branches_of_change_set(conn, row.id).await?;
+        let state = derive_state(row, &all)?;
+        let mut readable: BTreeMap<String, bool> = BTreeMap::new();
+        let mut branches = Vec::new();
+        for branch in &all {
+            if !self
+                .can_read(conn, actor, &branch.space_name, &mut readable)
+                .await?
+            {
+                continue;
+            }
+            if sees(actor, &branch.row) {
+                branches.push(branch.answer()?);
+            }
+        }
+        let mut holds = Vec::new();
+        for hold in holds_of_change_set(conn, row.id, None).await? {
+            if self
+                .can_read(conn, actor, &hold.space_name, &mut readable)
+                .await?
+            {
+                holds.push(hold.answer()?);
+            }
+        }
+        let kind = match &row.author_kind {
+            Some(kind) => kind.parse().map_err(Problem::internal)?,
+            None => SubjectKind::Person,
+        };
+        Ok(ChangeSet {
+            id: ChangeSetId::from_uuid(row.id),
+            title: row.title.clone(),
+            external_ref: row.external_ref.clone(),
+            author: SubjectId::new(kind, from_uuid(row.author)),
+            state,
+            stopped_at: row.stopped_at,
+            branches,
+            holds,
+        })
+    }
+
+    /// True when the actor may read the space; the answers are cached.
+    async fn can_read(
+        &self,
+        conn: &mut Conn,
+        actor: &Actor,
+        space: &str,
+        cache: &mut BTreeMap<String, bool>,
+    ) -> Result<bool> {
+        if let Some(can) = cache.get(space) {
+            return Ok(*can);
+        }
+        let name: SpaceName = space.parse().map_err(Problem::internal)?;
+        let can = self
+            .access
+            .can(conn, actor, Some(&name), Permission::SpaceRead)
+            .await?;
+        cache.insert(space.to_owned(), can);
+        Ok(can)
+    }
+
+    /// True when the actor sees the change set: it is their own, or they
+    /// read a space of one of its branches.
+    async fn sees_change_set(
+        &self,
+        conn: &mut Conn,
+        actor: &Actor,
+        row: &ChangeSetRow,
+        cache: &mut BTreeMap<String, bool>,
+    ) -> Result<bool> {
+        if is_own(actor, row) {
+            return Ok(true);
+        }
+        for branch in branches_of_change_set(conn, row.id).await? {
+            if self
+                .can_read(conn, actor, &branch.space_name, cache)
+                .await?
+            {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    async fn change_set_by_id(&self, actor: &Actor, cs: Uuid) -> Result<ChangeSet> {
+        let mut conn = self.pool.acquire().await.db()?;
+        let row = load_change_set(&mut conn, cs)
+            .await?
+            .ok_or_else(|| not_found(cs))?;
+        self.change_set_answer(&mut conn, actor, &row).await
+    }
+
+    /// `change-sets.create`: a new change set with a new branch in each of
+    /// `spaces` and the given open branches.
+    pub async fn change_set_create(
+        &self,
+        actor: &Actor,
+        input: ChangeSetCreate,
+    ) -> Result<ChangeSet> {
+        let title = input.title.trim();
+        if title.is_empty() || title.chars().count() > 200 {
+            return Err(Problem::validation(
+                "/title",
+                "a title has 1 to 200 characters",
+            ));
+        }
+        // The spaces in body order: first the new branches, then the given.
+        let mut spaces: Vec<SpaceName> = Vec::new();
+        let mut given: Vec<Option<BranchRow>> = Vec::new();
+        for (i, space) in input.spaces.iter().enumerate() {
+            if spaces.contains(space) {
+                return Err(Problem::validation(
+                    format!("/spaces/{i}"),
+                    "a space comes twice",
+                ));
+            }
+            spaces.push(space.clone());
+            given.push(None);
+        }
+        {
+            let mut conn = self.pool.acquire().await.db()?;
+            for (i, id) in input.branches.iter().enumerate() {
+                let pointer = format!("/branches/{i}");
+                let row = state::branch(&mut conn, id.uuid())
+                    .await
+                    .db()?
+                    .filter(|r| sees(actor, r) && !r.is_main)
+                    .ok_or_else(|| Problem::validation(pointer.clone(), "no such branch"))?;
+                let space_row = state_space(&mut conn, row.space).await?;
+                let name: SpaceName = space_row.parse().map_err(Problem::internal)?;
+                if spaces.contains(&name) {
+                    return Err(Problem::validation(
+                        pointer,
+                        "at most one branch for each space",
+                    ));
+                }
+                spaces.push(name);
+                given.push(Some(row));
+            }
+        }
+        for space in &spaces {
+            self.require(actor, Some(space), Permission::BranchWrite)
+                .await?;
+        }
+        let cs = to_uuid(self.ids.ulid());
+        let name = format!("cs-{}", from_uuid(cs).to_string().to_lowercase());
+        let at = self.clock.now();
+        self.write_spaces(
+            actor,
+            &spaces,
+            async |conn| {
+                sqlx::query(
+                    "INSERT INTO change_set (id, title, external_ref, author, acts_for, created_at) \
+                     VALUES ($1, $2, $3, $4, $5, $6)",
+                )
+                .bind(cs)
+                .bind(title)
+                .bind(&input.external_ref)
+                .bind(actor.subject.uuid())
+                .bind(actor.acts_for.map(|s| s.uuid()))
+                .bind(at)
+                .execute(conn)
+                .await
+                .db()
+                .map(|_| ())
+            },
+            async |cx, i| {
+                let row = match &given[i] {
+                    None => {
+                        check_new_name(cx, &name).await?;
+                        check_agent_limit(cx).await?;
+                        let new = NewBranch {
+                            name: name.clone(),
+                            visibility: Visibility::Space,
+                            change_set: Some(cs),
+                        };
+                        open_branch(cx, &new).await?
+                    }
+                    Some(row) => {
+                        let pointer = format!("/branches/{}", i - input.spaces.len());
+                        let row = state::branch(cx.conn, row.id)
+                            .await
+                            .db()?
+                            .ok_or_else(|| Problem::validation(pointer.clone(), "no such branch"))?;
+                        agent_owns(cx.actor, &row, Permission::BranchWrite)?;
+                        if !state_of(&row)?.takes_commands() {
+                            return Err(Problem::validation(pointer, "the branch is not open"));
+                        }
+                        if row.change_set.is_some() {
+                            return Err(Problem::validation(pointer, "the branch is in a change set"));
+                        }
+                        sqlx::query("UPDATE branch SET change_set = $2 WHERE id = $1")
+                            .bind(row.id)
+                            .bind(cs)
+                            .execute(&mut *cx.conn)
+                            .await
+                            .db()?;
+                        BranchRow {
+                            change_set: Some(cs),
+                            ..row
+                        }
+                    }
+                };
+                let payload = json!({
+                    "change_set": ChangeSetId::from_uuid(cs).to_string(),
+                    "title": title,
+                    "external_ref": input.external_ref,
+                });
+                emit_on(cx, &row, EventType::ChangeSetOpened, None, None, payload).await?;
+                Ok(())
+            },
+        )
+        .await?;
+        self.change_set_by_id(actor, cs).await
+    }
+
+    /// `change-sets.list`: the change sets that the actor sees, in id order.
+    pub async fn change_set_list(
+        &self,
+        actor: &Actor,
+        query: ChangeSetsQuery,
+    ) -> Result<Page<ChangeSet>> {
+        let size = PageParams {
+            page_size: query.page_size,
+            page_token: None,
+        }
+        .size()? as usize;
+        let mut after = match query.page_token.as_deref() {
+            None => None,
+            Some(token) => Some(
+                token
+                    .parse::<ChangeSetId>()
+                    .map_err(|_| Problem::invalid_request("bad page_token"))?
+                    .uuid(),
+            ),
+        };
+        let mut conn = self.pool.acquire().await.db()?;
+        let mut cache = BTreeMap::new();
+        let mut items = Vec::new();
+        let mut more = false;
+        'pages: loop {
+            let rows: Vec<ChangeSetRow> = sqlx::query_as(select_change_set!(
+                "WHERE ($1::uuid IS NULL OR c.id > $1) ORDER BY c.id LIMIT $2"
+            ))
+            .bind(after)
+            .bind(size as i64)
+            .fetch_all(&mut *conn)
+            .await
+            .db()?;
+            let last_page = rows.len() < size;
+            for row in rows {
+                after = Some(row.id);
+                if !self
+                    .sees_change_set(&mut conn, actor, &row, &mut cache)
+                    .await?
+                {
+                    continue;
+                }
+                let answer = self.change_set_answer(&mut conn, actor, &row).await?;
+                if query.state.is_some_and(|s| s != answer.state) {
+                    continue;
+                }
+                items.push(answer);
+                if items.len() == size {
+                    more = true;
+                    break 'pages;
+                }
+            }
+            if last_page {
+                break;
+            }
+        }
+        let next_page_token = more
+            .then(|| items.last().map(|c| c.id.to_string()))
+            .flatten();
+        Ok(Page {
+            items,
+            next_page_token,
+            count: None,
+        })
+    }
+
+    /// `change-sets.get`.
+    pub async fn change_set_get(&self, actor: &Actor, cs: &ChangeSetId) -> Result<ChangeSet> {
+        let mut conn = self.pool.acquire().await.db()?;
+        let row = load_change_set(&mut conn, cs.uuid())
+            .await?
+            .ok_or_else(|| not_found(cs.uuid()))?;
+        if !self
+            .sees_change_set(&mut conn, actor, &row, &mut BTreeMap::new())
+            .await?
+        {
+            return Err(not_found(cs.uuid()));
+        }
+        self.change_set_answer(&mut conn, actor, &row).await
+    }
+
+    /// `change-sets.add-space`: a new branch of the change set in a space.
+    pub async fn change_set_add_space(
+        &self,
+        actor: &Actor,
+        cs: &ChangeSetId,
+        input: ChangeSetAddSpace,
+    ) -> Result<ChangeSet> {
+        self.require(actor, Some(&input.space), Permission::BranchWrite)
+            .await?;
+        let id = cs.uuid();
+        let name = format!("cs-{}", from_uuid(cs.uuid()).to_string().to_lowercase());
+        self.write(
+            actor,
+            &input.space,
+            &bembel_core::BranchSel::Main,
+            false,
+            async |cx| {
+                if load_change_set(cx.conn, id).await?.is_none() {
+                    return Err(not_found(id));
+                }
+                check_joinable(cx, id, "/space").await?;
+                check_new_name(cx, &name).await?;
+                check_agent_limit(cx).await?;
+                let new = NewBranch {
+                    name: name.clone(),
+                    visibility: Visibility::Space,
+                    change_set: Some(id),
+                };
+                open_branch(cx, &new).await.map(|_| ())
+            },
+        )
+        .await?;
+        self.change_set_by_id(actor, id).await
+    }
+
+    /// `change-sets.stop`: closes the open branches of the set and releases
+    /// its holds.
+    pub async fn change_set_stop(
+        &self,
+        actor: &Actor,
+        cs: &ChangeSetId,
+        input: Reason,
+    ) -> Result<ChangeSet> {
+        let id = cs.uuid();
+        let (row, spaces) = {
+            let mut conn = self.pool.acquire().await.db()?;
+            let row = load_change_set(&mut conn, id)
+                .await?
+                .ok_or_else(|| not_found(id))?;
+            if !is_own(actor, &row) {
+                self.access
+                    .require(&mut conn, actor, None, Permission::LandscapeAdmin)
+                    .await?;
+            }
+            let mut spaces: Vec<SpaceName> = Vec::new();
+            for branch in branches_of_change_set(&mut conn, id).await? {
+                spaces.push(branch.space_name.parse().map_err(Problem::internal)?);
+            }
+            for hold in holds_of_change_set(&mut conn, id, None).await? {
+                spaces.push(hold.space_name.parse().map_err(Problem::internal)?);
+            }
+            spaces.sort();
+            spaces.dedup();
+            (row, spaces)
+        };
+        if row.stopped_at.is_some() {
+            return self.change_set_by_id(actor, id).await;
+        }
+        let at = self.clock.now();
+        let reason = input.reason.clone();
+        self.write_spaces(
+            actor,
+            &spaces,
+            async |conn| {
+                let stopped = sqlx::query(
+                    "UPDATE change_set SET stopped_at = $2 WHERE id = $1 AND stopped_at IS NULL",
+                )
+                .bind(id)
+                .bind(at)
+                .execute(conn)
+                .await
+                .db()?;
+                if stopped.rows_affected() == 0 {
+                    return Err(Problem::new(bembel_core::Code::BranchNotOpen)
+                        .detail("the change set is stopped"));
+                }
+                Ok(())
+            },
+            async |cx, _| {
+                let branches = branches_of_change_set(cx.conn, id).await?;
+                for branch in branches.iter().filter(|b| b.row.space == cx.space.id) {
+                    let payload = json!({
+                        "change_set": ChangeSetId::from_uuid(id).to_string(),
+                        "reason": reason,
+                    });
+                    if !state_of(&branch.row)?.is_final() {
+                        close_branch(cx, &branch.row, reason.as_deref()).await?;
+                    }
+                    emit_on(
+                        cx,
+                        &branch.row,
+                        EventType::ChangeSetStopped,
+                        None,
+                        None,
+                        payload,
+                    )
+                    .await?;
+                }
+                let holds = holds_of_change_set(cx.conn, id, Some(cx.space.id)).await?;
+                end_holds(cx, &holds, HoldState::Released).await
+            },
+        )
+        .await?;
+        self.change_set_by_id(actor, id).await
+    }
+}
+
+/// The name of a space by id.
+async fn state_space(conn: &mut Conn, id: i16) -> Result<String> {
+    let (name,): (String,) = sqlx::query_as("SELECT name FROM space WHERE id = $1")
+        .bind(id)
+        .fetch_one(conn)
+        .await
+        .db()?;
+    Ok(name)
+}
