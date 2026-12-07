@@ -2,7 +2,8 @@
   // View type `rack` of the Physical pack: racks side by side, front, rear or
   // both faces, holds, sketches and 0U strips. Each rack is a list of units;
   // each device is focusable. "Place…" and "Move…" send `pool.allocate` with
-  // `strategy: exact`. A switch shows the rack as a table.
+  // `strategy: exact`. A switch shows the rack as a table. In a branch or
+  // change set context, devices carry the marks against main.
   // See `design/screens#view-types` and `design/primitives#physical-pack`.
   import { onMount, tick } from 'svelte';
   import Dialog from '../components/Dialog.svelte';
@@ -12,11 +13,11 @@
   import type { Command, Hold, Record } from '../lib/api/ops';
   import type { Editor } from '../lib/edit.svelte';
   import { live } from '../lib/live.svelte';
-  import type { Token } from '../lib/tokens';
+  import { MARK_TEXT, MARK_TOKEN, type Mark, type Marks } from '../lib/marks';
+  import { TOKEN_TEXT } from '../lib/tokens';
   import type { PartStyle } from '../lib/viewtypes';
 
   type Face = 'front' | 'rear';
-  type Mark = 'added' | 'moved' | 'removed' | 'conflict';
 
   interface Props {
     racks: Record[];
@@ -24,8 +25,10 @@
     holds?: Hold[];
     /** True for a hold of the context. It counts as free. */
     ownHold?: (hold: Hold) => boolean;
-    /** Marks against main, by thing id. */
-    marks?: { [thing: string]: Mark };
+    /** Marks against main, by thing id. `devices` also holds the removed devices. */
+    marks?: Marks;
+    /** The values on main of each marked device, for the text of a move. */
+    was?: { [thing: string]: { [path: string]: unknown } | null | undefined };
     faces?: 'front' | 'rear' | 'both';
     hide?: string[];
     labelSetting?: { field?: string; width?: number; cut?: 'end' | 'middle' };
@@ -41,6 +44,7 @@
     holds = [],
     ownHold = () => false,
     marks = {},
+    was = {},
     faces = 'both',
     hide = [],
     labelSetting,
@@ -117,9 +121,17 @@
     return Number.isFinite(h) && h > 0 ? h : 42;
   }
 
+  /**
+   * A value of a device. `height` and `full-depth` come from the device type
+   * when the device does not set them: the query asks for them in `fields`.
+   */
+  function val(d: Record, path: string): unknown {
+    return d.values[path] ?? d.fields?.[path] ?? undefined;
+  }
+
   /** The faces that a mounted device takes. Full depth or unknown: both. */
   function facesOf(d: Record): Face[] {
-    const full = d.values[P.fullDepth];
+    const full = val(d, P.fullDepth);
     if (full === false) {
       const pos = d.values[P.position] as { face?: Face } | undefined;
       return [(pos?.face ?? (d.values[P.face] as Face | undefined) ?? 'front') as Face];
@@ -130,7 +142,7 @@
   function deviceHeight(d: Record): number {
     const span = spanOf(d.values[P.position]);
     if (span) return span.to - span.from + 1;
-    const h = Number(d.values[P.devHeight]);
+    const h = Number(val(d, P.devHeight));
     return Number.isFinite(h) && h > 0 ? h : 1;
   }
 
@@ -143,14 +155,20 @@
     hold?: Hold;
   }
 
+  const isRemoved = (d: Record) => marks[d.id] === 'removed';
+
   function blocksOf(rack: Record): Block[] {
     const out: Block[] = [];
-    for (const d of devices) {
-      if (d.values[P.rack] !== rack.id) continue;
-      if ((d.values[P.mount] ?? 'rack') !== 'rack') continue;
-      const span = spanOf(d.values[P.position]);
-      if (!span) continue;
-      for (const face of facesOf(d)) out.push({ kind: 'device', ...span, face, device: d });
+    const mounted = devices.filter(
+      (d) => d.values[P.rack] === rack.id && (d.values[P.mount] ?? 'rack') === 'rack' && spanOf(d.values[P.position]),
+    );
+    // A removed device shows only where no device of the context is.
+    for (const d of [...mounted.filter((d) => !isRemoved(d)), ...mounted.filter(isRemoved)]) {
+      const span = spanOf(d.values[P.position])!;
+      for (const face of facesOf(d)) {
+        const overlaps = out.some((b) => b.face === face && b.from <= span.to && span.from <= b.to);
+        if (!isRemoved(d) || !overlaps) out.push({ kind: 'device', ...span, face, device: d });
+      }
     }
     for (const h of holds) {
       if (h.state !== 'active' || ownHold(h)) continue;
@@ -178,6 +196,13 @@
     return blocks.get(rack.id)?.find((b) => b.face === face && b.from <= unit && unit <= b.to);
   }
 
+  /** The block that takes a unit in the context. A removed device does not. */
+  function taken(rack: Record, unit: number, face: Face): Block | undefined {
+    return blocks
+      .get(rack.id)
+      ?.find((b) => b.face === face && b.from <= unit && unit <= b.to && !(b.device && isRemoved(b.device)));
+  }
+
   function zeroU(rack: Record, side: 'left' | 'right'): Record[] {
     return devices.filter(
       (d) => d.values[P.rack] === rack.id && d.values[P.mount] === 'zero-u' && (d.values[P.side] ?? 'left') === side,
@@ -190,16 +215,40 @@
       .sort((a, b) => (spanOf(b.values[P.position])?.from ?? 0) - (spanOf(a.values[P.position])?.from ?? 0));
   }
 
-  const MARK_TOKEN: { [m in Mark]: Token } = { added: 'added', moved: 'changed', removed: 'removed', conflict: 'conflict' };
+  function unitsText(span: Span | null): string {
+    return span ? (span.from === span.to ? `U${span.from}` : `U${span.from} to U${span.to}`) : 'no position';
+  }
+
+  /** Where a moved device was on main, for example "from U3 to U4". */
+  function movedFrom(d: Record): string | null {
+    const before = marks[d.id] === 'moved' ? was[d.id] : null;
+    if (!before) return null;
+    const otherRack = before[P.rack] !== undefined && before[P.rack] !== d.values[P.rack];
+    return otherRack ? 'from another rack' : `from ${unitsText(spanOf(before[P.position]))}`;
+  }
+
+  /** The visible text of a device: name, sketch and mark. The accessible name starts with it. */
+  function visibleText(d: Record): string {
+    return [nameOf(d), d.sketch ? 'sketch' : '', marks[d.id] ? MARK_TEXT[marks[d.id]] : ''].filter(Boolean).join(' ');
+  }
 
   function deviceLabel(d: Record, face: Face): string {
-    const span = spanOf(d.values[P.position]);
-    const units = span ? (span.from === span.to ? `U${span.from}` : `U${span.from} to U${span.to}`) : 'no position';
-    // The name starts with the visible text of the button.
-    const parts = [d.sketch ? `${nameOf(d)} sketch` : nameOf(d), units, facesOf(d).length === 2 ? 'full depth' : face];
-    if (marks[d.id]) parts.push(marks[d.id]);
+    const parts = [visibleText(d), unitsText(spanOf(d.values[P.position])), facesOf(d).length === 2 ? 'full depth' : face];
+    const from = movedFrom(d);
+    if (from) parts.push(from);
     return parts.join(', ');
   }
+
+  function zeroULabel(d: Record, side: 'left' | 'right'): string {
+    return [visibleText(d), `0U ${side}`, movedFrom(d)].filter(Boolean).join(', ');
+  }
+
+  /** The marks that the view shows, in a fixed order, for the legend. */
+  const shownMarks = $derived(
+    (['added', 'moved', 'changed', 'removed', 'conflict'] as Mark[]).filter((m) =>
+      devices.some((d) => marks[d.id] === m && racks.some((r) => r.id === d.values[P.rack])),
+    ),
+  );
 
   // Place and Move dialogs.
   let dialogOpen = $state(false);
@@ -215,6 +264,7 @@
     dialogRack
       ? devices.filter(
           (d) =>
+            !isRemoved(d) &&
             (d.values[P.rack] === dialogRack!.id || d.values[P.rack] === undefined) &&
             (!spanOf(d.values[P.position]) || d.values[P.mount] === 'none'),
         )
@@ -243,6 +293,10 @@
   }
 
   function openMove(rack: Record, device: Record) {
+    if (isRemoved(device)) {
+      live.say(`${nameOf(device)} is removed in this context. Main still holds it.`);
+      return;
+    }
     if (!editable()) return;
     const span = spanOf(device.values[P.position]);
     dialogMode = 'move';
@@ -261,10 +315,10 @@
     if (!Number.isInteger(from) || from < 1 || to > heightOf(rack)) {
       return `The device takes ${h} U. Choose a unit from 1 to ${heightOf(rack) - h + 1}.`;
     }
-    const takes = device.values[P.fullDepth] === false ? [face] : (['front', 'rear'] as Face[]);
+    const takes = val(device, P.fullDepth) === false ? [face] : (['front', 'rear'] as Face[]);
     for (const f of takes) {
       for (let u = from; u <= to; u++) {
-        const b = covered(rack, u, f);
+        const b = taken(rack, u, f);
         if (b && b.device?.id !== device.id) {
           return `U${u} ${f} is taken by ${b.device ? nameOf(b.device) : 'a hold'}.`;
         }
@@ -286,7 +340,7 @@
       return;
     }
     const span = { from, to: from + deviceHeight(chosen) - 1 };
-    const pool = `${dialogRack.id}#${chosen.values[P.fullDepth] === false ? dialogFace : 'front'}`;
+    const pool = `${dialogRack.id}#${val(chosen, P.fullDepth) === false ? dialogFace : 'front'}`;
     const commands: Command[] = [];
     if (dialogMode === 'move') {
       const oldFace = facesOf(chosen).length === 1 ? facesOf(chosen)[0] : 'front';
@@ -363,13 +417,13 @@
                 {@const span = spanOf(d.values[P.position])}
                 <tr>
                   <th scope="row">
-                    <button type="button" class="link" onclick={() => openMove(rack, d)}>{nameOf(d)}</button>
+                    <button type="button" class="link" class:struck={isRemoved(d)} aria-disabled={isRemoved(d) ? 'true' : undefined} onclick={() => openMove(rack, d)}>{nameOf(d)}</button>
                     {#if d.sketch}<span class="badge tok-muted">sketch</span>{/if}
                   </th>
                   <td>{span ? `U${span.from}–U${span.to}` : d.values[P.mount] === 'zero-u' ? '0U' : '—'}</td>
                   <td>{d.values[P.mount] === 'zero-u' ? `0U ${d.values[P.side] ?? 'left'}` : facesOf(d).length === 2 ? 'both' : facesOf(d)[0]}</td>
                   <td>{d.state ?? ''}</td>
-                  <td>{#if marks[d.id]}<TokenBadge token={MARK_TOKEN[marks[d.id]]} />{/if}</td>
+                  <td>{#if marks[d.id]}<TokenBadge token={MARK_TOKEN[marks[d.id]]} label={MARK_TEXT[marks[d.id]]} text={movedFrom(d) ?? undefined} />{/if}</td>
                 </tr>
               {:else}
                 <tr><td colspan="5" class="muted">No devices.</td></tr>
@@ -378,10 +432,18 @@
           </table>
         {:else}
           <div class="frame">
-            {#if !hide.includes('rack.zero-u') && !small}
+            {#if !hide.includes('rack.zero-u') && !small && zeroU(rack, 'left').length}
               <ul class="zero-u list-plain" aria-label="0U strip left of {rackName(rack)}" use:partStyle={styles['rack.zero-u']}>
                 {#each zeroU(rack, 'left') as d (d.id)}
-                  <li><button type="button" class="zdev" onclick={() => openMove(rack, d)} aria-label="{nameOf(d)}, 0U left">{nameOf(d)}</button></li>
+                  <li>
+                    <button
+                      type="button"
+                      class="zdev mark-{marks[d.id] ?? 'none'}"
+                      aria-disabled={isRemoved(d) ? 'true' : undefined}
+                      onclick={() => openMove(rack, d)}
+                      aria-label={zeroULabel(d, 'left')}
+                    >{#if marks[d.id]}<span aria-hidden="true">{TOKEN_TEXT[MARK_TOKEN[marks[d.id]]].icon}</span>{/if}{nameOf(d)}</button>
+                  </li>
                 {/each}
               </ul>
             {/if}
@@ -403,12 +465,11 @@
                           {@const d = block.device}
                           <button
                             type="button"
-                            class="device"
+                            class="device mark-{marks[d.id] ?? 'none'}"
                             class:sketch={d.sketch}
-                            class:mark-added={marks[d.id] === 'added'}
-                            class:mark-moved={marks[d.id] === 'moved'}
-                            class:mark-conflict={marks[d.id] === 'conflict'}
+                            class:small={block.to === block.from}
                             aria-label={deviceLabel(d, face)}
+                            aria-disabled={isRemoved(d) ? 'true' : undefined}
                             onclick={() => openMove(rack, d)}
                             onkeydown={deviceKey}
                             use:css={{ '--units': block.to - block.from + 1 }}
@@ -416,7 +477,9 @@
                           >
                             <span class="dname">{nameOf(d)}</span>
                             {#if d.sketch}<span class="badge tok-muted" aria-hidden="true">sketch</span>{/if}
-                            {#if marks[d.id]}<span aria-hidden="true"><TokenBadge token={MARK_TOKEN[marks[d.id]]} compact /></span>{/if}
+                            {#if marks[d.id]}
+                              <span class="mark" aria-hidden="true"><TokenBadge token={MARK_TOKEN[marks[d.id]]} label={MARK_TEXT[marks[d.id]]} /></span>
+                            {/if}
                           </button>
                         {:else if block?.kind === 'hold' && !hide.includes('rack.hold')}
                           <div class="hold" use:css={{ '--units': block.to - block.from + 1 }} use:partStyle={styles['rack.hold']}>
@@ -441,10 +504,18 @@
                 {/each}
               </ol>
             </div>
-            {#if !hide.includes('rack.zero-u') && !small}
+            {#if !hide.includes('rack.zero-u') && !small && zeroU(rack, 'right').length}
               <ul class="zero-u list-plain" aria-label="0U strip right of {rackName(rack)}" use:partStyle={styles['rack.zero-u']}>
                 {#each zeroU(rack, 'right') as d (d.id)}
-                  <li><button type="button" class="zdev" onclick={() => openMove(rack, d)} aria-label="{nameOf(d)}, 0U right">{nameOf(d)}</button></li>
+                  <li>
+                    <button
+                      type="button"
+                      class="zdev mark-{marks[d.id] ?? 'none'}"
+                      aria-disabled={isRemoved(d) ? 'true' : undefined}
+                      onclick={() => openMove(rack, d)}
+                      aria-label={zeroULabel(d, 'right')}
+                    >{#if marks[d.id]}<span aria-hidden="true">{TOKEN_TEXT[MARK_TOKEN[marks[d.id]]].icon}</span>{/if}{nameOf(d)}</button>
+                  </li>
                 {/each}
               </ul>
             {/if}
@@ -455,6 +526,12 @@
       <p class="muted">No racks.</p>
     {/each}
   </div>
+  {#if shownMarks.length}
+    <p class="legend">
+      <span>Marks against main:</span>
+      {#each shownMarks as m (m)}<TokenBadge token={MARK_TOKEN[m]} label={MARK_TEXT[m]} />{/each}
+    </p>
+  {/if}
 </div>
 
 <Dialog bind:open={dialogOpen} title={dialogMode === 'place' ? `Place a device in ${dialogRack ? rackName(dialogRack) : ''}` : `Move ${chosen ? nameOf(chosen) : ''}`}>
@@ -469,7 +546,7 @@
         </select>
       </div>
     {/if}
-    {#if chosen?.values[P.fullDepth] === false}
+    {#if chosen && val(chosen, P.fullDepth) === false}
       <div class="field">
         <label for="{viewId}-face">Face</label>
         <select id="{viewId}-face" bind:value={dialogFace}>
@@ -496,16 +573,21 @@
 </Dialog>
 
 <style>
+  /* Racks stand side by side, as in a row. The row scrolls on its own. */
   .racks {
     display: flex;
-    flex-wrap: wrap;
     gap: 1.5rem;
     align-items: flex-start;
+    overflow-x: auto;
+    padding-bottom: 0.25rem;
   }
 
+  /* One unit is 26 px high, so a 1U device is a 24 px target. A face is
+     wide enough for a device name, so a rack keeps the proportions of a
+     real rack. */
   .rack {
-    --u: 1.75rem;
-    min-width: 16rem;
+    --u: 1.625rem;
+    flex: 0 0 auto;
   }
 
   h3 {
@@ -534,8 +616,8 @@
   .face-heads,
   .unit {
     display: grid;
-    grid-template-columns: 3rem repeat(var(--faces, 2), minmax(6rem, 1fr));
-    gap: 0.25rem;
+    grid-template-columns: 2.5rem repeat(var(--faces, 2), minmax(9rem, 13rem));
+    gap: 0 0.25rem;
   }
 
   .face-head {
@@ -577,12 +659,34 @@
   }
 
   .device {
+    min-height: 0;
     justify-content: flex-start;
     align-items: flex-start;
-    padding: 0.125rem 0.375rem;
+    flex-wrap: wrap;
+    gap: 0 0.375rem;
+    padding: 0 0.375rem;
+    line-height: calc(var(--u) - 6px);
     background: var(--tok-info-bg);
     color: var(--tok-info-fg);
     border: 2px solid var(--tok-info-fg);
+    text-align: left;
+  }
+
+  .dname {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    max-width: 100%;
+  }
+
+  .device .mark :global(.badge) {
+    padding: 0 0.25rem;
+    line-height: 1.25;
+    font-size: 0.8125rem;
+  }
+
+  .device.small .mark {
+    margin-left: auto;
   }
 
   .device.sketch {
@@ -591,19 +695,45 @@
     color: var(--fg);
   }
 
-  .device.mark-added {
+  .device.mark-added,
+  .zdev.mark-added {
     border-color: var(--tok-added-fg);
     box-shadow: inset 4px 0 0 var(--tok-added-fg);
   }
 
-  .device.mark-moved {
+  .device.mark-moved,
+  .device.mark-changed,
+  .zdev.mark-moved,
+  .zdev.mark-changed {
     border-color: var(--tok-changed-fg);
     box-shadow: inset 4px 0 0 var(--tok-changed-fg);
   }
 
-  .device.mark-conflict {
+  .device.mark-removed,
+  .zdev.mark-removed {
+    border-style: dashed;
+    border-color: var(--tok-removed-fg);
+    background: var(--bg);
+    color: var(--fg);
+  }
+
+  .device.mark-removed .dname,
+  .zdev.mark-removed,
+  .struck {
+    text-decoration: line-through;
+  }
+
+  .device.mark-conflict,
+  .zdev.mark-conflict {
     border-color: var(--tok-conflict-fg);
     box-shadow: inset 4px 0 0 var(--tok-conflict-fg);
+  }
+
+  .legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    align-items: center;
   }
 
   .hold {
@@ -626,7 +756,7 @@
   }
 
   .zero-u {
-    width: 4.5rem;
+    width: 2.5rem;
     display: flex;
     flex-direction: column;
     gap: 0.25rem;

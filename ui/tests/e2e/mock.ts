@@ -41,6 +41,10 @@ export class MockApi {
   batches: { space: string; branch: string; commands: S['Command'][] }[] = [];
   joined: string[] = [];
   approved: { branch: string; body: Json }[] = [];
+  /** The diff of each branch against main. */
+  diffs: { [branch: string]: S['DiffItem'][] } = { [fx.ids.review]: structuredClone(fx.diff) };
+  /** The paths of all calls, for checks of what a page reads. */
+  calls: string[] = [];
   private next = 600;
 
   constructor(private options: MockOptions = {}) {
@@ -64,6 +68,7 @@ export class MockApi {
     const url = new URL(request.url());
     const path = url.pathname.replace(/^\/v1/, '');
     const method = request.method();
+    this.calls.push(`${method} ${path}`);
     let body: Json = undefined;
     if (method !== 'GET' && method !== 'DELETE') {
       try {
@@ -91,12 +96,25 @@ export class MockApi {
     return [status, { type: `https://bembel.example.org/problems/${code}`, code, title, status }];
   }
 
+  /** The home record of a thing. */
   private recordOf(id: string): S['Record'] | undefined {
-    return this.records.find((r) => r.id === id || r.id.endsWith(`/${id}`));
+    return this.records.find((r) => r.is_home && (r.id === id || r.id.endsWith(`/${id}`)));
   }
 
   private thingOf(r: S['Record']): S['Thing'] {
-    return { id: r.id, home_space: r.space, kind: r.kind, keys: {}, state: r.sketch ? 'proposed' : 'active' };
+    // The spaces that hold a record of the thing on main, home first.
+    const spaces = this.records
+      .filter((x) => x.id === r.id && x.space !== r.space)
+      .map((x) => x.space)
+      .sort();
+    return {
+      id: r.id,
+      home_space: r.space,
+      kind: r.kind,
+      keys: {},
+      state: r.sketch ? 'proposed' : 'active',
+      spaces: r.sketch ? [] : [r.space, ...spaces],
+    };
   }
 
   private branchOf(id: string): S['Branch'] | undefined {
@@ -300,12 +318,18 @@ export class MockApi {
       if (post && is('/spaces/:s/records/query')) {
         const b = body as S['RecordQuery'];
         const kind = b.of.replace(/@\d+$/, '').replace(/^[a-z-]+:/, '');
-        const items = this.records.filter((r) => r.space === space && r.kind === kind && this.matches(r, b.where ?? undefined, b.params ?? {}));
+        // A branch context leaves out the records that its diff removes.
+        const branch = /^branch:(.+)$/.exec(b.context ?? '')?.[1];
+        const removed = new Set((this.diffs[branch ?? ''] ?? []).filter((d) => 'thing' in d && !d.ours).map((d) => ('thing' in d ? d.thing : '')));
+        const items = this.records.filter(
+          (r) => r.space === space && r.kind === kind && !removed.has(r.id) && this.matches(r, b.where ?? undefined, b.params ?? {}),
+        );
         return [200, page(structuredClone(items))];
       }
       if (get && is('/spaces/:s/records/:t')) {
-        const r = this.recordOf(parts[3]);
-        if (!r || r.space !== space) return this.problem(404, 'not-found', 'No such record');
+        // A thing has at most one record in each space: the home or a facet.
+        const r = this.records.find((x) => x.space === space && (x.id === parts[3] || x.id.endsWith(`/${parts[3]}`)));
+        if (!r) return this.problem(404, 'not-found', 'No such record');
         return [200, structuredClone(r)];
       }
       if (get && is('/spaces/:s/records/:t/history')) return [200, { items: fx.history, next_after: 8 }];
@@ -348,7 +372,7 @@ export class MockApi {
       const branch = parts[3] ? this.branchOf(parts[3]) : undefined;
       if (parts[2] === 'branches' && !branch && parts[3] !== 'main') return this.problem(404, 'not-found', 'No such branch');
       if (get && is('/spaces/:s/branches/:b')) return [200, branch];
-      if (get && is('/spaces/:s/branches/:b/diff')) return [200, page(branch!.id === fx.ids.review ? fx.diff : [])];
+      if (get && is('/spaces/:s/branches/:b/diff')) return [200, page(this.diffs[branch!.id] ?? [])];
       if (get && is('/spaces/:s/branches/:b/evidence')) return [200, page([])];
       if (post && is('/spaces/:s/branches/:b/evidence')) {
         const b = body as { title: string; media: S['Evidence']['media']; body: string };

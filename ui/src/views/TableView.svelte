@@ -1,7 +1,8 @@
 <script lang="ts">
   // View type `table`: records as rows in an ARIA grid. Arrow keys move;
   // Enter or F2 edits; Esc cancels; Enter sends one `record.update`.
-  // Headers are buttons with `aria-sort`. See `design/screens#accessibility`.
+  // Headers are buttons with `aria-sort`. In a branch or change set context,
+  // rows carry the marks against main. See `design/screens#accessibility`.
   import { tick } from 'svelte';
   import TokenBadge from '../components/TokenBadge.svelte';
   import { partStyle } from '../lib/actions';
@@ -10,6 +11,7 @@
   import type { EditDecision } from '../lib/context';
   import type { Editor } from '../lib/edit.svelte';
   import { live } from '../lib/live.svelte';
+  import { MARK_TEXT, MARK_TOKEN, type Marks } from '../lib/marks';
   import { colourToken } from '../lib/tokens';
   import { formatValue, inputText, parseInput, sameValue } from '../lib/values';
   import type { PartStyle } from '../lib/viewtypes';
@@ -34,6 +36,8 @@
     selected?: string | null;
     onselect?: (record: Record) => void;
     styles?: { [part: string]: PartStyle };
+    /** Marks against main, by thing id. `records` also holds the removed records. */
+    marks?: Marks;
   }
 
   let {
@@ -51,6 +55,7 @@
     selected = null,
     onselect,
     styles = {},
+    marks = {},
   }: Props = $props();
 
   const gridId = `grid-${Math.random().toString(36).slice(2, 9)}`;
@@ -110,6 +115,9 @@
   function decision(record: Record, column: Column, index: number): EditDecision {
     if (index === 0 && hrefOf) {
       return { mode: 'read-only', reason: 'computed', hint: 'The first column opens the record.' };
+    }
+    if (marks[record.id] === 'removed') {
+      return { mode: 'read-only', reason: 'computed', hint: 'Read only: the context removes this record.' };
     }
     const writable = column.source === 'state' || (column.source === 'field' && !!column.field && !column.field.def.compute && column.field.def.mode !== 'observed');
     return editor.decide(columnSpace(column), { writable, denied: denied(record, column) });
@@ -339,7 +347,7 @@
           <tr
             aria-rowindex={r + 2}
             aria-selected={onselect ? selected === record.id : undefined}
-            class={token ? `tok-${token}` : undefined}
+            class={[token ? `tok-${token}` : undefined, marks[record.id] ? `mark-${marks[record.id]}` : undefined]}
             use:partStyle={styles['table.row']}
           >
             {#each columns as column, c (column.id)}
@@ -394,6 +402,9 @@
                   {#if editing.error}<span class="error" id="{gridId}-edit-error">{editing.error}</span>{/if}
                 {:else}
                   {#if c === 0 && token}<TokenBadge {token} compact />{/if}
+                  {#if c === 0 && marks[record.id]}
+                    <TokenBadge token={MARK_TOKEN[marks[record.id]]} label={MARK_TEXT[marks[record.id]]} />
+                  {/if}
                   {#if c === 0 && hrefOf}
                     <a href={hrefOf(record)} tabindex="-1">{text(record, column) || record.id}</a>
                     {#if record.sketch}<span class="badge tok-muted">sketch</span>{/if}
@@ -482,6 +493,34 @@
 
   tr[aria-selected='true'] td {
     box-shadow: inset 0 0 0 2px var(--link);
+  }
+
+  /* A mark shows as a bar at the start of the row and as the icon and
+     text of its token in the key cell. */
+  tr[class*='mark-'] td.key {
+    box-shadow: inset 4px 0 0 var(--mark);
+  }
+
+  tr.mark-added {
+    --mark: var(--tok-added-fg);
+  }
+
+  tr.mark-changed,
+  tr.mark-moved {
+    --mark: var(--tok-changed-fg);
+  }
+
+  tr.mark-removed {
+    --mark: var(--tok-removed-fg);
+  }
+
+  tr.mark-removed td span,
+  tr.mark-removed td a {
+    text-decoration: line-through;
+  }
+
+  tr.mark-conflict {
+    --mark: var(--tok-conflict-fg);
   }
 
   .no-access {

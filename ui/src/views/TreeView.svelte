@@ -1,14 +1,17 @@
 <script lang="ts">
   // View type `tree`: an ARIA tree view of a tree primitive, with counts per
   // node. "Move to…" (key M) opens a parent picker and sends `record.update`
-  // of the parent field. See `design/screens#accessibility`.
+  // of the parent field. In a branch or change set context, nodes carry the
+  // marks against main. See `design/screens#accessibility`.
   import { tick } from 'svelte';
   import Dialog from '../components/Dialog.svelte';
+  import TokenBadge from '../components/TokenBadge.svelte';
   import { css, partStyle } from '../lib/actions';
   import { ApiProblem } from '../lib/api/client';
   import type { Declaration, Record } from '../lib/api/ops';
   import type { Editor } from '../lib/edit.svelte';
   import { live } from '../lib/live.svelte';
+  import { MARK_TEXT, MARK_TOKEN, type Marks } from '../lib/marks';
   import type { PartStyle } from '../lib/viewtypes';
   import { parentField, titleField, wordOf } from '../lib/words';
 
@@ -27,9 +30,24 @@
     /** The setting `label`: field, width and cut of the node labels. */
     labelSetting?: { field?: string; width?: number; cut?: 'end' | 'middle' };
     styles?: { [part: string]: PartStyle };
+    /** Marks against main, by thing id. `records` also holds the removed records. */
+    marks?: Marks;
   }
 
-  let { records, kinds, label, space, editor, selected = null, onselect, hrefOf, hide = [], labelSetting, styles = {} }: Props = $props();
+  let {
+    records,
+    kinds,
+    label,
+    space,
+    editor,
+    selected = null,
+    onselect,
+    hrefOf,
+    hide = [],
+    labelSetting,
+    styles = {},
+    marks = {},
+  }: Props = $props();
 
   const treeId = `tree-${Math.random().toString(36).slice(2, 9)}`;
   let expanded = $state<Set<string>>(new Set());
@@ -140,6 +158,10 @@
   });
 
   function openMove(record: Record) {
+    if (marks[record.id] === 'removed') {
+      live.say(`${nameOf(record)} is removed in this context.`);
+      return;
+    }
     const link = parentLink(record);
     if (!link) {
       live.say(`${nameOf(record)} has no parent field.`);
@@ -239,6 +261,7 @@
         tabindex={active === node.record.id ? 0 : -1}
         onkeydown={(e) => keydown(e, node)}
         onfocus={() => (focused = node.record.id)}
+        class={marks[node.record.id] ? `mark-${marks[node.record.id]}` : undefined}
         use:css={{ '--level': node.level - 1 }}
         use:partStyle={styles['tree.node']}
       >
@@ -248,8 +271,11 @@
           {:else}
             <span class="twisty" aria-hidden="true"></span>
           {/if}
-          {#if hrefOf}<a href={hrefOf(node.record)} tabindex="-1">{nameOf(node.record)}</a>{:else}<span>{nameOf(node.record)}</span>{/if}
+          {#if hrefOf}<a href={hrefOf(node.record)} tabindex="-1" class="name">{nameOf(node.record)}</a>{:else}<span class="name">{nameOf(node.record)}</span>{/if}
           <span class="muted kind">{node.record.kind.split('/')[1]}</span>
+          {#if marks[node.record.id]}
+            <TokenBadge token={MARK_TOKEN[marks[node.record.id]]} label={MARK_TEXT[marks[node.record.id]]} />
+          {/if}
           {#if node.count && !hide.includes('tree.count')}
             <span class="count badge tok-muted">{node.count}&#32;<span class="visually-hidden">children</span></span>
           {/if}
@@ -311,6 +337,10 @@
 
   .kind {
     font-size: 0.8125rem;
+  }
+
+  .mark-removed .name {
+    text-decoration: line-through;
   }
 
   .move {

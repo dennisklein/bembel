@@ -3,14 +3,17 @@
   // records in the context of the page. See `design/screens#settings`.
   import { untrack } from 'svelte';
   import { ApiProblem } from '../lib/api/client';
-  import { api, type Declaration, type Hold, type Panel, type ProfileGap, type Record, type Word } from '../lib/api/ops';
+  import { api, type Declaration, type Hold, type Panel, type ProfileGap, type Record, type RecordQuery, type Word } from '../lib/api/ops';
+  import { compareIn, NO_COMPARE, removedRecords, type Compare } from '../lib/compare';
   import { readParams } from '../lib/context';
   import { current } from '../lib/current.svelte';
   import type { Editor } from '../lib/edit.svelte';
   import { thingHref } from '../lib/links';
+  import { RACK_PLACE_FIELDS } from '../lib/marks';
+  import { refNames } from '../lib/refnames';
   import { router } from '../lib/router.svelte';
   import { session } from '../lib/session.svelte';
-  import { checkStyle, type PartStyle, type StyleDecl, type ViewType } from '../lib/viewtypes';
+  import { checkStyle, RACK_DEVICE_FIELDS, type PartStyle, type StyleDecl, type ViewType } from '../lib/viewtypes';
   import type { WordCache } from '../lib/wordcache';
   import { aspectsOf, edgeEnds, lifeCycleOf, listValues, parentField, resolveColumn, titleField, wordOf, type Column } from '../lib/words';
   import CardView from '../views/CardView.svelte';
@@ -51,6 +54,10 @@
     gap?: ProfileGap | null;
     /** Parameters that the filter names and the screen has not set. */
     missing?: string[];
+    /** The marks against main in a branch or change set context. */
+    compare?: Compare;
+    /** The titles of the records that `ref` columns point to. */
+    names?: Map<string, string>;
   }
 
   let data = $state<Data | null>(null);
@@ -62,14 +69,19 @@
     panel.style ? checkStyle(panel.view as ViewType, panel.style as StyleDecl).parts : {},
   );
 
-  async function readKind(space: string, decls: Declaration[], kind: string, where?: string): Promise<Record[]> {
+  function kindQuery(kind: string, where?: string): RecordQuery {
+    return { of: kind, ...(where ? { where, params } : {}) };
+  }
+
+  /** The records of a kind in the context, then the records that the context removed. */
+  async function readKind(space: string, query: RecordQuery, compare: Compare = NO_COMPARE): Promise<Record[]> {
     const read = readParams(router.readAt.readAt);
-    void decls;
-    return api.queryAll(space, {
-      of: kind,
-      ...(where ? { where, params } : {}),
-      ...read,
-    });
+    const records = await api.queryAll(space, { ...query, ...read });
+    return [...records, ...(await removedRecords(space, query, compare.diff))];
+  }
+
+  function compare(space: string, moveFields: string[] = []): Promise<Compare> {
+    return compareIn(router.readAt.readAt, space, moveFields).catch(() => NO_COMPARE);
   }
 
   async function load(): Promise<Data | null> {
@@ -101,14 +113,18 @@
         });
         const computed = columns.filter((c) => c.source === 'computed').map((c) => c.id);
         if (panel.colour) computed.push(panel.colour.value);
-        const records = await api.queryAll(space, {
-          of: kindName,
-          ...(panel.where ? { where: panel.where, params } : {}),
-          ...(computed.length ? { fields: computed } : {}),
-          ...(panel.sort?.length ? { sort: panel.sort } : {}),
-          ...read,
-        });
-        return { space, decls, records, kind, columns };
+        const marks = await compare(space);
+        const records = await readKind(
+          space,
+          {
+            ...kindQuery(kindName, where),
+            ...(computed.length ? { fields: computed } : {}),
+            ...(panel.sort?.length ? { sort: panel.sort } : {}),
+          },
+          marks,
+        );
+        const names = await refNames(records, columns, read, async (s) => (await words.words(s)).map((w: Word) => w.declaration));
+        return { space, decls, records, kind, columns, compare: marks, names };
       }
       case 'tree': {
         // The records of the kind and of each parent kind up the tree.
@@ -120,28 +136,38 @@
           kinds.push(target);
           k = decls.find((d) => d.name === target);
         }
-        const lists = await Promise.all(kinds.map((k, i) => readKind(space, decls, k, i === 0 ? where : undefined)));
-        return { space, decls, records: lists.flat(), kind };
+        const parents = kinds
+          .map((k) => decls.find((d) => d.name === k))
+          .map((d) => (d ? parentField(d)?.path : undefined))
+          .filter((p): p is string => !!p);
+        const marks = await compare(space, parents);
+        const lists = await Promise.all(kinds.map((k, i) => readKind(space, kindQuery(k, i === 0 ? where : undefined), marks)));
+        return { space, decls, records: lists.flat(), kind, compare: marks };
       }
       case 'rack': {
-        const racks = await readKind(space, decls, kindName, where);
+        const marks = await compare(space, RACK_PLACE_FIELDS);
+        const racks = await readKind(space, kindQuery(kindName, where), marks);
+        const devicesOf: RecordQuery = {
+          of: 'physical/device',
+          where: 'self.device.rack in params.racks',
+          params: { racks: racks.map((r) => r.id) },
+          fields: RACK_DEVICE_FIELDS,
+        };
         const [devices, holds] = await Promise.all([
-          racks.length
-            ? api.queryAll(space, { of: 'physical/device', where: 'self.device.rack in params.racks', params: { racks: racks.map((r) => r.id) }, ...read })
-            : Promise.resolve([] as Record[]),
+          racks.length ? readKind(space, devicesOf, marks) : Promise.resolve([] as Record[]),
           api.holds(space, { state: 'active' }).catch(() => [] as Hold[]),
         ]);
-        return { space, decls, records: racks, kind, devices, holds };
+        return { space, decls, records: racks, kind, devices, holds, compare: marks };
       }
       case 'graph': {
-        const edges = await readKind(space, decls, kindName, where);
+        const edges = await readKind(space, kindQuery(kindName, where));
         const ends = kind ? edgeEnds(kind) : {};
         const targets = [...new Set([ends.a?.def.target, ends.b?.def.target].filter(Boolean).map((t) => wordOf(t!)))];
-        const nodes = (await Promise.all(targets.map((t) => readKind(space, decls, t)))).flat();
+        const nodes = (await Promise.all(targets.map((t) => readKind(space, kindQuery(t))))).flat();
         return { space, decls, records: edges, kind, nodes };
       }
       default: {
-        const records = await readKind(space, decls, kindName, where);
+        const records = await readKind(space, kindQuery(kindName, where));
         return { space, decls, records: records.slice(0, 1), kind };
       }
     }
@@ -215,10 +241,12 @@
         lists={listValues(data.decls)}
         {colour}
         sort={panel.sort ?? []}
+        names={(id) => data?.names?.get(id)}
         {hrefOf}
         {selected}
         {onselect}
         {styles}
+        marks={data.compare?.marks}
       />
     {:else if panel.view === 'form' && data.kind && data.records[0]}
       <FormView
@@ -246,6 +274,7 @@
         {hide}
         {labelSetting}
         {styles}
+        marks={data.compare?.marks}
       />
     {:else if panel.view === 'rack'}
       <RackView
@@ -253,6 +282,8 @@
         devices={data.devices ?? []}
         holds={data.holds ?? []}
         {ownHold}
+        marks={data.compare?.marks}
+        was={data.compare?.was}
         faces="both"
         {hide}
         {labelSetting}

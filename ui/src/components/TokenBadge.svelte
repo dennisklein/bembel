@@ -6,12 +6,14 @@
     token: Token;
     /** Text after the token text, for example the rule name. */
     text?: string;
+    /** Text in place of the token text, for example "Moved" for `changed`. */
+    label?: string;
     /** Show only the icon; the text stays in the accessible name. */
     compact?: boolean;
   }
 
-  let { token, text, compact = false }: Props = $props();
-  const meta = $derived(TOKEN_TEXT[token]);
+  let { token, text, label, compact = false }: Props = $props();
+  const meta = $derived({ ...TOKEN_TEXT[token], ...(label ? { text: label } : {}) });
 </script>
 
 <span class="badge tok-{token}">

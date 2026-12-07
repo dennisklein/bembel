@@ -1,17 +1,20 @@
 <script lang="ts">
   // The generated default table of a kind. "Save as screen" makes a
-  // personal copy. Operation: `records.query`.
+  // personal copy. In a branch or change set context, the rows carry the
+  // marks against main. Operation: `records.query`.
   import { onMount } from 'svelte';
   import Dialog from '../components/Dialog.svelte';
   import Loading from '../components/Loading.svelte';
   import ProblemNotice from '../components/ProblemNotice.svelte';
   import { ApiProblem } from '../lib/api/client';
   import { api, type Record, type WordUse } from '../lib/api/ops';
+  import { compareIn, NO_COMPARE, removedRecords } from '../lib/compare';
   import { readParams } from '../lib/context';
   import { editor } from '../lib/edit.svelte';
   import { thingHref } from '../lib/links';
   import { live } from '../lib/live.svelte';
   import { Load } from '../lib/load.svelte';
+  import { refNames } from '../lib/refnames';
   import { router, routeParams } from '../lib/router.svelte';
   import { session } from '../lib/session.svelte';
   import { title } from '../lib/title.svelte';
@@ -25,11 +28,13 @@
   title.set(`${kindName} in ${space}`);
 
   const page = new Load(async () => {
-    const read = readParams(router.readAt.readAt);
-    const [kind, words, records] = await Promise.all([
+    const readAt = router.readAt.readAt;
+    const read = readParams(readAt);
+    const [kind, words, records, compare] = await Promise.all([
       api.word(space, kindName, read.context),
       api.words(space, { context: read.context }),
       api.queryAll(space, { of: kindName, ...read }),
+      compareIn(readAt, space).catch(() => NO_COMPARE),
       session.loadPermissions(space),
     ]);
     const decls = words.map((w) => w.declaration);
@@ -38,7 +43,11 @@
       [kind.declaration, ...aspects].map((d) => api.wordUse(space, d.name).catch(() => undefined as WordUse | undefined)),
     );
     const use = Object.fromEntries([kind.declaration, ...aspects].map((d, i) => [d.name, uses[i]]));
-    return { kind, aspects, use, records, lists: listValues(decls) };
+    const all = [...records, ...(await removedRecords(space, { of: kindName }, compare.diff))];
+    const names = await refNames(all, defaultColumns(kind.declaration, aspects, use), read, async (s) =>
+      s === space ? decls : (await api.words(s, { context: read.context })).map((w) => w.declaration),
+    );
+    return { kind, aspects, use, records: all, marks: compare.marks, names, lists: listValues(decls) };
   });
 
   const edit = editor({ after: () => page.run() });
@@ -108,6 +117,8 @@
     editor={edit}
     transitions={lifeCycleOf(kind.declaration)?.transitions}
     lists={page.data.lists}
+    marks={page.data.marks}
+    names={(id) => page.data?.names.get(id)}
     {hrefOf}
   />
 

@@ -9,7 +9,8 @@
   import Tabs from '../components/Tabs.svelte';
   import TokenBadge from '../components/TokenBadge.svelte';
   import { ApiProblem } from '../lib/api/client';
-  import { api, type Conflict, type DiffItem, type Evidence, type Forecast, type RecordDiff, type WordDiff } from '../lib/api/ops';
+  import { api, type Conflict, type DiffItem, type Evidence, type Forecast, type RecordDiff, type Word, type WordDiff } from '../lib/api/ops';
+  import { rememberBranch } from '../lib/current.svelte';
   import { changeSetHref, spaceHref, thingHref } from '../lib/links';
   import { live } from '../lib/live.svelte';
   import { Load } from '../lib/load.svelte';
@@ -18,6 +19,7 @@
   import { title } from '../lib/title.svelte';
   import { levelToken } from '../lib/tokens';
   import { formatValue, sameValue } from '../lib/values';
+  import { titleField } from '../lib/words';
 
   const params = routeParams();
   const space = params.space;
@@ -28,15 +30,18 @@
   let tab = $state(tabIds.includes(router.url.searchParams.get('tab') ?? '') ? router.url.searchParams.get('tab')! : 'changes');
 
   const page = new Load(async () => {
-    const [branch, spaceInfo, diff, evidence] = await Promise.all([
+    const [branch, spaceInfo, diff, evidence, words] = await Promise.all([
       api.branch(space, id),
       api.space(space),
       api.diff(space, id),
       api.evidence(space, id).catch(() => [] as Evidence[]),
+      // The words of main give the title field of each kind.
+      api.words(space, { type: 'kind' }).catch(() => [] as Word[]),
       session.loadPermissions(space),
     ]);
     title.set(`Branch ${branch.name}`);
-    return { branch, space: spaceInfo, diff, evidence };
+    rememberBranch(branch);
+    return { branch, space: spaceInfo, diff, evidence, kinds: words.map((w) => w.declaration) };
   });
 
   let forecast = $state<Forecast | null>(null);
@@ -94,6 +99,14 @@
     if (item.base === null && item.ours !== null) return 'added';
     if (item.ours === null) return 'removed';
     return 'changed';
+  }
+
+  /** The title of a changed record, for example the name of a device. */
+  function recordTitle(item: RecordDiff): string | null {
+    const kind = page.data?.kinds.find((k) => k.name === item.kind);
+    const field = kind ? titleField(kind) : undefined;
+    const value = field ? (item.ours ?? item.theirs ?? item.base)?.[field.path] : undefined;
+    return value === undefined || value === null || value === '' ? null : formatValue(value);
   }
 
   function changedPaths(item: RecordDiff): string[] {
@@ -219,10 +232,12 @@
         {#each page.data!.diff as item, i (i)}
           {#if isRecord(item)}
             {@const change = changeOf(item)}
+            {@const name = recordTitle(item)}
             <section class="change" aria-labelledby="change-{i}">
               <h2 id="change-{i}">
                 <TokenBadge token={change} />
-                <a href={thingHref(item.thing)}>{item.kind} …{item.thing.slice(-6)}</a>
+                <a href={thingHref(item.thing)}>{name ?? `…${item.thing.slice(-6)}`}</a>
+                <span class="muted kind">{item.kind}{name ? ` …${item.thing.slice(-6)}` : ''}</span>
               </h2>
               <table>
                 <caption class="visually-hidden">Field changes of {item.thing}</caption>
@@ -441,6 +456,11 @@
 {/if}
 
 <style>
+  .kind {
+    font-size: 0.875rem;
+    font-weight: 400;
+  }
+
   .change {
     margin-bottom: 1rem;
   }

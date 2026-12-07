@@ -8,14 +8,17 @@
   import ProblemNotice from '../components/ProblemNotice.svelte';
   import TokenBadge from '../components/TokenBadge.svelte';
   import { api, type Hold, type ProfileGap, type Record, type WordUse } from '../lib/api/ops';
+  import { compareIn, NO_COMPARE, removedRecords, type Compare } from '../lib/compare';
   import { readParams } from '../lib/context';
-  import { current } from '../lib/current.svelte';
+  import { contextBranches, current } from '../lib/current.svelte';
   import { editor } from '../lib/edit.svelte';
   import { spaceHref, thingHref } from '../lib/links';
   import { Load, orElse } from '../lib/load.svelte';
   import { router, routeParams } from '../lib/router.svelte';
   import { session } from '../lib/session.svelte';
   import { title } from '../lib/title.svelte';
+  import { RACK_PLACE_FIELDS } from '../lib/marks';
+  import { RACK_DEVICE_FIELDS } from '../lib/viewtypes';
   import { formatValue } from '../lib/values';
   import { aspectsOf, listValues, titleField, wordOf } from '../lib/words';
   import CardView from '../views/CardView.svelte';
@@ -28,10 +31,18 @@
   title.set(`Thing ${ulid}`);
 
   const page = new Load(async () => {
-    const read = readParams(router.readAt.readAt);
+    const readAt = router.readAt.readAt;
+    const read = readParams(readAt);
     const thing = await api.thing(ulid);
     const home = thing.home_space;
     await session.loadPermissions(home);
+    // The facets: the spaces of `things.get`, and the spaces where the
+    // context has a branch, because a branch can add a facet.
+    const readable = new Set(session.spaces.map((s) => s.name));
+    const onMain = (thing.spaces ?? []).filter((s) => s !== home);
+    const branches = await contextBranches(readAt, home).catch(() => []);
+    const onBranch = branches.map((b) => b.space).filter((s) => s !== home && !onMain.includes(s));
+    const facetSpaces = [...new Set([...onMain, ...onBranch])].filter((s) => readable.has(s));
     const [record, words, findings, history, backlinks, observations] = await Promise.all([
       api.record(home, thing.id, read),
       api.words(home, { context: read.context }),
@@ -47,26 +58,30 @@
     const [gaps, uses, facets] = await Promise.all([
       Promise.all(profiles.map((p) => api.profileGap(home, thing.id, p.name, read.context).catch(() => null))),
       Promise.all([...(kind ? [kind] : []), ...aspects].map((d) => api.wordUse(home, d.name).catch(() => undefined as WordUse | undefined))),
-      Promise.all(
-        session.spaces
-          .filter((s) => s.name !== home)
-          .map((s) => orElse(api.record(s.name, thing.id, read), null)),
-      ),
+      Promise.all(facetSpaces.map((s) => orElse(api.record(s, thing.id, read), null))),
     ]);
     const use = Object.fromEntries([...(kind ? [kind] : []), ...aspects].map((d, i) => [d.name, uses[i]]));
     const t = kind ? titleField(kind) : undefined;
     title.set(t && record.values[t.path] !== undefined ? String(record.values[t.path]) : thing.id);
 
     // The views of the Physical pack.
-    let rack: { devices: Record[]; holds: Hold[] } | null = null;
+    let rack: { devices: Record[]; holds: Hold[]; compare: Compare } | null = null;
     let ports: { nodes: Record[]; edges: Record[] } | null = null;
     const cable = decls.find((d) => d.name === 'physical/cable');
     if (thing.kind === 'physical/rack') {
-      const [devices, holds] = await Promise.all([
-        api.queryAll(home, { of: 'physical/device', where: 'self.device.rack == params.rack', params: { rack: thing.id }, ...read }),
+      const query = {
+        of: 'physical/device',
+        where: 'self.device.rack == params.rack',
+        params: { rack: thing.id },
+        fields: RACK_DEVICE_FIELDS,
+      };
+      const [devices, holds, compare] = await Promise.all([
+        api.queryAll(home, { ...query, ...read }),
         api.holds(home, { state: 'active' }).catch(() => [] as Hold[]),
+        compareIn(readAt, home, RACK_PLACE_FIELDS).catch(() => NO_COMPARE),
       ]);
-      rack = { devices, holds };
+      const removed = await removedRecords(home, query, compare.diff);
+      rack = { devices: [...devices, ...removed], holds, compare };
     } else if (thing.kind === 'physical/device' && cable) {
       const nodes = await api.queryAll(home, { of: 'physical/port', where: 'self.port.device == params.device', params: { device: thing.id }, ...read });
       const ids = nodes.map((n) => n.id);
@@ -93,6 +108,8 @@
       observations,
       gaps: gaps.filter((g): g is ProfileGap => !!g),
       facets: facets.filter((f): f is Record => !!f),
+      /** The branches whose events the page shows as changes: main and the branches of the context. */
+      shown: new Set(['main', ...branches.map((b) => b.id)]),
       rack,
       ports,
       cable,
@@ -106,7 +123,8 @@
   });
 
   const lastChange = $derived.by(() => {
-    const last = page.data?.history.at(-1) ?? page.data?.history[0];
+    // `records.history` lists the newest event first, on all branches.
+    const last = page.data?.history.find((e) => page.data?.shown.has(e.bembelbranch));
     return last ? { seq: last.bembelseq, time: last.time, type: last.type.replace(/^bembel\./, '') } : null;
   });
 
@@ -179,7 +197,17 @@
       {#if d.rack}
         <section aria-labelledby="thing-rack">
           <h2 id="thing-rack">Rack</h2>
-          <RackView racks={[d.record]} devices={d.rack.devices} holds={d.rack.holds} {ownHold} space={d.thing.home_space} editor={edit} hrefOf={(r) => thingHref(r.id)} />
+          <RackView
+            racks={[d.record]}
+            devices={d.rack.devices}
+            holds={d.rack.holds}
+            marks={d.rack.compare.marks}
+            was={d.rack.compare.was}
+            {ownHold}
+            space={d.thing.home_space}
+            editor={edit}
+            hrefOf={(r) => thingHref(r.id)}
+          />
         </section>
       {/if}
       {#if d.ports && d.cable}

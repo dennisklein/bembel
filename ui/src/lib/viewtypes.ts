@@ -16,6 +16,12 @@ export const NAMED_PARTS: Record<ViewType, string[]> = {
   graph: ['graph.node', 'graph.edge', 'graph.edge-table'],
 };
 
+/**
+ * The `fields` of a device query for the rack view: the values that a
+ * device takes from its type when it does not set them.
+ */
+export const RACK_DEVICE_FIELDS = ['physical/device.height', 'physical/device.full-depth'];
+
 /** Parts that a style can never change. */
 export const LOCKED_PARTS = ['conflict', 'finding', 'compare', 'change', 'focus-ring', 'context-bar'];
 
