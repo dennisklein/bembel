@@ -108,20 +108,25 @@ A database error gives `503 server.unavailable` from the server, not from the pr
 
 ## Scaling and workers
 
-Each replica runs the contract and all workers as tokio tasks. No replica is a leader.
+Each replica runs the contract and all workers as tokio tasks. No replica is a leader. Each worker takes the lease with its name at each run; only the replica that holds the lease does the run.
 
 | Worker | Unit of work | Coordination | Interval |
 |---|---|---|---|
+| Export builder | Each export target with a change since its last build and the trigger `join` | Lease `export-builder`, and a lease `export:<space>/<target>` for each build | 30 s |
+| Outbox reader | Committed outbox rows of joins, in batches of 500, for the export builder | Lease `outbox`, `FOR UPDATE SKIP LOCKED` | 5 s |
+| Rule runner | Full run of main of each space whose last full run is 24 hours old or older | Lease `rules.full_run` | Checks each hour; each space once a day |
+| Drift sweep | Drift that became due or ended | Lease `drift.sweep` | 60 s |
+| Partition keeper | New `audit` and `observation` partitions; drop of partitions older than `audit.retention`, `audit.access_retention` and `observations.retention` | Lease `partitions` | 1 hour |
+| Reaper | Holds, sessions, tokens, idempotency keys, outbox rows, lost long-running operations, agent branches; the gauges of open branches and active holds | Lease `reaper`; `FOR UPDATE SKIP LOCKED`, 500 rows | 60 s |
 | Webhook sender (Later) | Events per webhook | `FOR UPDATE SKIP LOCKED` on the cursor row of the webhook | At once, poll 5 s |
-| Export builder | One export target | Lease `export:<space>/<target>` | After a join; poll 30 s |
 | Adapter runner (Later) | One adapter | Lease `adapter:<name>` | Trigger or poll interval |
 | Projector (Later) | Event logs of all spaces | Lease `projector` | At once, poll 5 s |
-| Rule runner | Full run of one space | Lease `rules:<space>` | Nightly |
-| Drift sweep | Drift of one space that became due or ended | Lease `drift.sweep` | 60 s |
-| Reaper | Holds, idempotency keys, sessions, outbox rows, observation partitions, audit partitions, agent branches; later inbox rows and chat turns | `FOR UPDATE SKIP LOCKED`, 500 rows | 60 s |
 
-- A lease is a row in `job_lease` with a holder, a `generation` and an end time (TTL 2 minutes) in database time. The holder renews it every 30 s.
-- Each take raises `generation`. Each write of the holder checks holder and generation in the same transaction.
+The reaper (Later) also removes old inbox rows and chat turns.
+
+- A lease is a row in `job_lease` with a holder, a `generation` and an end time in database time. It lives 2 minutes, or one period and 30 s for a worker with a longer period. The holder renews it at each run.
+- Each take by a new holder raises `generation`. At `SIGTERM` the replica gives its leases back.
+- (Later) Each write of the holder checks holder and generation in the same transaction.
 - Scale the Deployment by load. Two replicas are enough for most departments.
 - Replicas add read capacity. Writes of one space serialise.
 - Each replica has a pool of `db.max_conns` (20) and one connection for `LISTEN`. Rule: `replicas × (db.max_conns + 1) + 10 ≤ max_connections`.
