@@ -57,11 +57,11 @@ rrule = "0.14.0"
 rust-embed = { version = "8.14.0", features = ["mime-guess"] }
 schemars = { version = "1.2.3", features = ["chrono04", "uuid1"] }
 serde = { version = "1.0.229", features = ["derive"] }
+serde-saphyr = { version = "3.0.0", default-features = false, features = ["deserialize", "serialize"] }
 serde_json = { version = "1.0.156", features = ["preserve_order"] }
 serde_json_canonicalizer = "0.4.1"
 serde_path_to_error = "0.1.20"
 serde_urlencoded = "0.7.1"
-serde_yaml_ng = "0.10.0"
 sha2 = "0.11.3"
 sqlx = { version = "0.9.1", default-features = false, features = ["chrono", "derive", "ipnet", "json", "macros", "migrate", "postgres", "runtime-tokio", "tls-rustls-ring-webpki", "uuid"] }
 tar = { version = "0.4.46", default-features = false }

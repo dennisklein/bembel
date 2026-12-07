@@ -359,7 +359,7 @@ mod tests {
     }
 
     fn def(yaml: &str) -> FieldDef {
-        serde_yaml_ng::from_str(yaml).unwrap()
+        crate::yaml::from_str(yaml).unwrap()
     }
 
     fn check(yaml: &str, value: Value) -> Result<Value, String> {

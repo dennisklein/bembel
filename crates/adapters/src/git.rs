@@ -164,7 +164,7 @@ pub fn content(row: &GitRow, format: GitFormat) -> Result<Vec<u8>, String> {
     let doc = sorted(&Value::Object(doc));
     let mut text = match format {
         GitFormat::Json => serde_json::to_string_pretty(&doc).map_err(|e| e.to_string())?,
-        GitFormat::Yaml => serde_yaml_ng::to_string(&doc).map_err(|e| e.to_string())?,
+        GitFormat::Yaml => bembel_core::yaml::to_string(&doc).map_err(|e| e.to_string())?,
     };
     if !text.ends_with('\n') {
         text.push('\n');
@@ -258,7 +258,7 @@ mod tests {
     use serde_json::json;
 
     fn declaration() -> TargetDeclaration {
-        serde_yaml_ng::from_str(
+        bembel_core::yaml::from_str(
             r#"
 kind: git
 query: cluster-hosts@7
@@ -447,7 +447,7 @@ max_deletes: 1
     #[test]
     fn declaration_checks() {
         let check = |yaml: &str| {
-            let d: TargetDeclaration = serde_yaml_ng::from_str(yaml).unwrap();
+            let d: TargetDeclaration = bembel_core::yaml::from_str(yaml).unwrap();
             assert_eq!(d.kind, TargetKind::Git);
             check_declaration(&d).map_err(|(member, _)| member)
         };

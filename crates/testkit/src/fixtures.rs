@@ -46,7 +46,7 @@ fields:
 
 /// Parses a YAML declaration. Panics on bad text.
 pub fn declaration(yaml: &str) -> Declaration {
-    serde_yaml_ng::from_str(yaml).expect("declaration")
+    bembel_core::yaml::from_str(yaml).expect("declaration")
 }
 
 /// An active word at release 1, revision 1, from a YAML declaration.

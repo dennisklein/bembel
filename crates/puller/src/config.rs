@@ -148,7 +148,7 @@ impl Config {
 
     pub fn parse(text: &str) -> Result<Self, String> {
         let config: Self =
-            serde_yaml_ng::from_str(text).map_err(|e| format!("the configuration: {e}"))?;
+            bembel_core::yaml::from_str(text).map_err(|e| format!("the configuration: {e}"))?;
         config.check()?;
         Ok(config)
     }

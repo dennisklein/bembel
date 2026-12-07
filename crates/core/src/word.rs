@@ -399,7 +399,7 @@ mod tests {
     use crate::field::{FieldType, Mode};
 
     fn parse(yaml: &str) -> Declaration {
-        serde_yaml_ng::from_str(yaml).unwrap()
+        crate::yaml::from_str(yaml).unwrap()
     }
 
     #[test]
@@ -527,11 +527,11 @@ values:
     #[test]
     fn unknown_members_and_types_are_refused() {
         let bad = "{word: kind, name: config/host, description: x, colour: red}";
-        assert!(serde_yaml_ng::from_str::<Declaration>(bad).is_err());
+        assert!(crate::yaml::from_str::<Declaration>(bad).is_err());
         let bad = "{word: view, name: config/host, description: x}";
-        assert!(serde_yaml_ng::from_str::<Declaration>(bad).is_err());
+        assert!(crate::yaml::from_str::<Declaration>(bad).is_err());
         let bad = "{word: kind, name: host, description: x}";
-        assert!(serde_yaml_ng::from_str::<Declaration>(bad).is_err());
+        assert!(crate::yaml::from_str::<Declaration>(bad).is_err());
     }
 
     #[test]

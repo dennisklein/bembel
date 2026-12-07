@@ -298,7 +298,7 @@ mod tests {
 
     #[test]
     fn field_definition_from_yaml() {
-        let def: FieldDef = serde_yaml_ng::from_str(
+        let def: FieldDef = crate::yaml::from_str(
             "{type: enum, list: facility/airflow, from: type, label: {en: Airflow, de: Luftstrom}}",
         )
         .unwrap();
@@ -312,7 +312,7 @@ mod tests {
 
     #[test]
     fn observed_and_drift() {
-        let def: FieldDef = serde_yaml_ng::from_str(
+        let def: FieldDef = crate::yaml::from_str(
             "{type: string, mode: both, sources: [ansible, chef], drift: {level: warning, task: true}}",
         )
         .unwrap();
@@ -320,22 +320,22 @@ mod tests {
         assert!(def.drift.as_ref().unwrap().task);
         assert!(def.is_writable());
         let observed: FieldDef =
-            serde_yaml_ng::from_str("{type: string, mode: observed, sources: [ansible]}").unwrap();
+            crate::yaml::from_str("{type: string, mode: observed, sources: [ansible]}").unwrap();
         assert!(!observed.is_writable());
     }
 
     #[test]
     fn unknown_properties_are_refused() {
-        assert!(serde_yaml_ng::from_str::<FieldDef>("{type: string, colour: red}").is_err());
-        assert!(serde_yaml_ng::from_str::<FieldDef>("{type: money}").is_err());
+        assert!(crate::yaml::from_str::<FieldDef>("{type: string, colour: red}").is_err());
+        assert!(crate::yaml::from_str::<FieldDef>("{type: money}").is_err());
     }
 
     #[test]
     fn max_is_a_number_or_none() {
         let end: FieldDef =
-            serde_yaml_ng::from_str("{type: ref, target: config/host, end: a, max: none}").unwrap();
+            crate::yaml::from_str("{type: ref, target: config/host, end: a, max: none}").unwrap();
         assert_eq!(end.max, Some(Max::None));
-        let int: FieldDef = serde_yaml_ng::from_str("{type: integer, min: 1, max: 4094}").unwrap();
+        let int: FieldDef = crate::yaml::from_str("{type: integer, min: 1, max: 4094}").unwrap();
         assert_eq!(int.max, Some(Max::N(4094)));
         assert_eq!(serde_json::to_value(Max::None).unwrap(), "none");
         assert!(serde_json::from_str::<Max>("\"all\"").is_err());

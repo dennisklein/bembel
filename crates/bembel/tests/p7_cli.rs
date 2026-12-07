@@ -117,7 +117,9 @@ async fn calls_and_exit_codes(pool: PgPool) {
     let document: Value = serde_json::from_slice(&output.stdout).expect("JSON");
     assert_eq!(document["openapi"], "3.1.0");
     let output = bembel(&["openapi", "get", "--url", url, "-o", "yaml"]).await;
-    assert!(String::from_utf8_lossy(&output.stdout).contains("openapi: 3.1.0"));
+    let text = String::from_utf8_lossy(&output.stdout);
+    let document: Value = bembel_core::yaml::from_str(&text).expect("YAML");
+    assert_eq!(document["openapi"], "3.1.0");
 
     // 5: no such object.
     let op = format!("op_{}", Ulid::from_parts(1_893_456_000_000, 99));

@@ -23,6 +23,7 @@ pub mod time;
 pub mod units;
 pub mod value;
 pub mod word;
+pub mod yaml;
 
 pub use access::{
     Actor, AuthKind, Origin, Permission, Role, Scope, SubjectId, SubjectKind, TokenKind,

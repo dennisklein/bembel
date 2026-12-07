@@ -11,7 +11,7 @@ use std::collections::BTreeSet;
 use std::fmt;
 use std::path::{Path, PathBuf};
 
-use serde_yaml_ng::Value;
+use serde_json::Value;
 
 /// The prefix of the names that Bembel owns.
 pub const PREFIX: &str = "bembel_";
@@ -87,18 +87,17 @@ fn is_yaml(path: &Path) -> bool {
 
 fn names(value: &Value) -> Vec<String> {
     match value {
-        Value::Mapping(map) => map
+        Value::Object(map) => map
             .keys()
-            .filter_map(Value::as_str)
             .filter(|k| k.starts_with(PREFIX))
-            .map(str::to_owned)
+            .cloned()
             .collect(),
         _ => Vec::new(),
     }
 }
 
 fn get<'v>(value: &'v Value, key: &str) -> Option<&'v Value> {
-    value.as_mapping()?.get(key)
+    value.as_object()?.get(key)
 }
 
 /// The kind of a file by its place in the tree.
@@ -178,7 +177,7 @@ impl Checker {
 
     /// Checks a list of tasks, blocks included.
     fn tasks(&mut self, path: &Path, text: &str, tasks: &Value) {
-        let Some(list) = tasks.as_sequence() else {
+        let Some(list) = tasks.as_array() else {
             return;
         };
         for task in list {
@@ -239,13 +238,11 @@ impl Checker {
             if let Some(vars) = get(play, "vars") {
                 self.vars(path, text, vars, Level::Error, "play vars");
             }
-            if let Some(files) = get(play, "vars_files").and_then(Value::as_sequence) {
+            if let Some(files) = get(play, "vars_files").and_then(Value::as_array) {
                 for file in files {
                     let names: Vec<&str> = match file {
                         Value::String(s) => vec![s.as_str()],
-                        Value::Sequence(options) => {
-                            options.iter().filter_map(Value::as_str).collect()
-                        }
+                        Value::Array(options) => options.iter().filter_map(Value::as_str).collect(),
                         _ => Vec::new(),
                     };
                     for name in names {
@@ -263,14 +260,14 @@ impl Checker {
 
     /// A YAML inventory: hosts and groups with `vars` and `children`.
     fn inventory(&mut self, path: &Path, text: &str, group: &Value) {
-        let Some(map) = group.as_mapping() else {
+        let Some(map) = group.as_object() else {
             return;
         };
         for (_, body) in map {
             if let Some(vars) = get(body, "vars") {
                 self.vars(path, text, vars, Level::Error, "a static inventory");
             }
-            if let Some(hosts) = get(body, "hosts").and_then(Value::as_mapping) {
+            if let Some(hosts) = get(body, "hosts").and_then(Value::as_object) {
                 for host_vars in hosts.values() {
                     self.vars(path, text, host_vars, Level::Error, "a static inventory");
                 }
@@ -323,8 +320,8 @@ impl Checker {
                 || matches!(kind, FileKind::HostVars | FileKind::GroupVars)
             {
                 // `host_vars/<host>` and INI inventories have no extension.
-                if let Ok(value) = serde_yaml_ng::from_str::<Value>(&text)
-                    && value.is_mapping()
+                if let Ok(value) = bembel_core::yaml::from_str::<Value>(&text)
+                    && value.is_object()
                     && kind != FileKind::Inventory
                 {
                     self.vars_file(path, &text, &value, kind);
@@ -334,7 +331,7 @@ impl Checker {
             }
             return;
         }
-        let value: Value = match serde_yaml_ng::from_str(&text) {
+        let value: Value = match bembel_core::yaml::from_str(&text) {
             Ok(value) => value,
             Err(e) => {
                 self.report
@@ -353,14 +350,14 @@ impl Checker {
             FileKind::Tasks => self.tasks(path, &text, &value),
             FileKind::Inventory => self.inventory(path, &text, &value),
             FileKind::Other => match &value {
-                Value::Sequence(plays)
+                Value::Array(plays)
                     if plays.iter().any(|p| {
                         get(p, "hosts").is_some() || get(p, "import_playbook").is_some()
                     }) =>
                 {
                     self.playbook(path, &text, plays);
                 }
-                Value::Mapping(_) if get(&value, "all").is_some() => {
+                Value::Object(_) if get(&value, "all").is_some() => {
                     self.inventory(path, &text, &value);
                 }
                 _ => {}
@@ -421,7 +418,7 @@ pub fn check(paths: &[PathBuf]) -> Report {
     let named: Vec<PathBuf> = std::mem::take(&mut checker.var_files).into_iter().collect();
     for path in named {
         if let Ok(text) = std::fs::read_to_string(&path)
-            && let Ok(value) = serde_yaml_ng::from_str::<Value>(&text)
+            && let Ok(value) = bembel_core::yaml::from_str::<Value>(&text)
         {
             let place = if classify(&path) == FileKind::RoleVars {
                 "role vars/"

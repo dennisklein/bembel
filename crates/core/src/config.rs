@@ -372,7 +372,7 @@ impl Config {
         let mut tree: Value = if text.trim().is_empty() {
             Value::Object(Default::default())
         } else {
-            serde_yaml_ng::from_str(text).map_err(|e| ConfigError::Parse(e.to_string()))?
+            crate::yaml::from_str(text).map_err(|e| ConfigError::Parse(e.to_string()))?
         };
         if !tree.is_object() {
             return Err(ConfigError::Parse("the file must hold a map".into()));
@@ -389,7 +389,7 @@ impl Config {
                 continue;
             }
             let parsed: Value =
-                serde_yaml_ng::from_str(&value).unwrap_or(Value::String(value.clone()));
+                crate::yaml::from_str(&value).unwrap_or(Value::String(value.clone()));
             let mut node = &mut tree;
             for key in &path[..path.len() - 1] {
                 node = &mut node[key.as_str()];

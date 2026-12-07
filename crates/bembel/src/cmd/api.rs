@@ -284,7 +284,7 @@ pub fn render(value: &Value, output: Output) -> String {
             text.push('\n');
             text
         }
-        Output::Yaml => serde_yaml_ng::to_string(value).unwrap_or_default(),
+        Output::Yaml => bembel_core::yaml::to_string(value).unwrap_or_default(),
         Output::Table => table(value),
     }
 }

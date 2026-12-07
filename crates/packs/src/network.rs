@@ -67,7 +67,7 @@ impl Pack for Network {
     }
 
     fn words(&self) -> Vec<Declaration> {
-        serde_yaml_ng::from_str(WORDS).unwrap_or_else(|e| unreachable!("pack words: {e}"))
+        bembel_core::yaml::from_str(WORDS).unwrap_or_else(|e| unreachable!("pack words: {e}"))
     }
 
     fn field_types(&self) -> &'static [FieldType] {

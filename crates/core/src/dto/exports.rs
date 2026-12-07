@@ -462,7 +462,7 @@ path: "{host.fqdn}.yaml"
 max_deletes: 5
 gate: config/ready-to-provision
 "#;
-        let declaration: TargetDeclaration = serde_yaml_ng::from_str(yaml).unwrap();
+        let declaration: TargetDeclaration = crate::yaml::from_str(yaml).unwrap();
         assert_eq!(declaration.kind, TargetKind::Git);
         assert_eq!(declaration.max_deletes(), 5);
         assert_eq!(declaration.format(), GitFormat::Yaml);

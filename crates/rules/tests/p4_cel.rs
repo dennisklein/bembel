@@ -78,7 +78,7 @@ impl Words {
         let words = WORDS
             .iter()
             .map(|yaml| {
-                let declaration: Declaration = serde_yaml_ng::from_str(yaml).unwrap();
+                let declaration: Declaration = bembel_core::yaml::from_str(yaml).unwrap();
                 Word {
                     name: declaration.name().clone(),
                     wtype: declaration.word_type(),

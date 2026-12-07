@@ -377,7 +377,7 @@ mod tests {
     use super::*;
 
     fn word(yaml: &str) -> Word {
-        let declaration: Declaration = serde_yaml_ng_free(yaml);
+        let declaration: Declaration = declaration(yaml);
         Word {
             name: declaration.name().clone(),
             wtype: declaration.word_type(),
@@ -391,7 +391,7 @@ mod tests {
     }
 
     // JSON is enough here; the engine has no YAML reader.
-    fn serde_yaml_ng_free(json: &str) -> Declaration {
+    fn declaration(json: &str) -> Declaration {
         serde_json::from_str(json).unwrap()
     }
 

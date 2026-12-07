@@ -43,7 +43,7 @@ pub struct Scenario {
 
 impl Scenario {
     pub fn from_yaml(text: &str) -> Result<Self, String> {
-        serde_yaml_ng::from_str(text).map_err(|e| e.to_string())
+        bembel_core::yaml::from_str(text).map_err(|e| e.to_string())
     }
 
     pub fn load(path: &Path) -> Result<Self, String> {

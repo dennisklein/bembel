@@ -150,7 +150,7 @@ fn reserved() -> String {
 
 /// Reads a map file.
 pub fn read_map(text: &str) -> Result<MapFile, String> {
-    serde_yaml_ng::from_str(text).map_err(|e| format!("the map file: {e}"))
+    bembel_core::yaml::from_str(text).map_err(|e| format!("the map file: {e}"))
 }
 
 /// The two command files and the problems of the rows that stay out.

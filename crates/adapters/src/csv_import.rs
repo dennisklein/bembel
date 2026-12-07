@@ -145,17 +145,27 @@ pub struct FileMap {
 }
 
 fn columns<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<(String, ColumnSpec)>, D::Error> {
-    let map: serde_yaml_ng::Mapping = Deserialize::deserialize(d)?;
-    let mut out = Vec::new();
-    for (name, form) in map {
-        let name = name
-            .as_str()
-            .ok_or_else(|| serde::de::Error::custom("a column name is text"))?
-            .to_owned();
-        let form: ColumnForm = serde_yaml_ng::from_value(form).map_err(serde::de::Error::custom)?;
-        out.push((name, form.into()));
+    /// Keeps the columns in the order of the file.
+    struct Columns;
+    impl<'de> serde::de::Visitor<'de> for Columns {
+        type Value = Vec<(String, ColumnSpec)>;
+
+        fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+            f.write_str("a map from column names to columns")
+        }
+
+        fn visit_map<A: serde::de::MapAccess<'de>>(
+            self,
+            mut map: A,
+        ) -> Result<Self::Value, A::Error> {
+            let mut out = Vec::new();
+            while let Some((name, form)) = map.next_entry::<String, ColumnForm>()? {
+                out.push((name, form.into()));
+            }
+            Ok(out)
+        }
     }
-    Ok(out)
+    d.deserialize_map(Columns)
 }
 
 /// The map file: one map for each file name.
@@ -163,7 +173,7 @@ pub type MapFile = BTreeMap<String, FileMap>;
 
 /// Reads a map file.
 pub fn read_map(text: &str) -> Result<MapFile, String> {
-    serde_yaml_ng::from_str(text).map_err(|e| format!("the map file: {e}"))
+    bembel_core::yaml::from_str(text).map_err(|e| format!("the map file: {e}"))
 }
 
 /// The result of an import: the command file and the problems of the
