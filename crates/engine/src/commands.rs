@@ -146,6 +146,10 @@ impl Batch {
 /// The access checks of a batch: `space.read`, the writer rule of the
 /// branch, the permission of each command and, on main, the direct-main
 /// policy. It returns the kinds of the policy on main.
+///
+/// A branch needs `branch.write`; main needs `main.write` in its place.
+/// Word ops also need `word.write`. The `PerCommand` rule of the registry
+/// asks for the same permissions.
 async fn admit(cx: &mut WriteCx<'_>, commands: &[Command]) -> Result<Option<Vec<WordRef>>> {
     let access = cx.engine.access.clone();
     let space = cx.space_name.clone();
@@ -158,12 +162,13 @@ async fn admit(cx: &mut WriteCx<'_>, commands: &[Command]) -> Result<Option<Vec<
     if !cx.on_main() {
         check_branch(cx).await?;
     }
-    let mut needs = vec![Permission::BranchWrite];
+    let mut needs = vec![if cx.on_main() {
+        Permission::MainWrite
+    } else {
+        Permission::BranchWrite
+    }];
     if commands.iter().any(Command::is_word_op) {
         needs.push(Permission::WordWrite);
-    }
-    if cx.on_main() {
-        needs.push(Permission::MainWrite);
     }
     for permission in needs {
         if access

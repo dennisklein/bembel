@@ -17,7 +17,7 @@ Each operation is one entry in `crates/contract`. The entry is the one descripti
 | `method`, `route` | HTTP method and path template. |
 | `path`, `query`, `body`, `headers` | The request parts. `path`, `query` and `body` are Rust types with `serde` and `schemars`, which give the JSON Schema; the body is JSON or `multipart/form-data`. `headers` come from a fixed set: `Idempotency-Key`, `If-Match`, `If-None-Match`. |
 | `response` | `Json(T)`, `Bytes(media)` or `Empty(status)`. `Sse(T)` is Later. |
-| `access` | A closed enum: `Space(perm, from)` with `from` = path, query, a body pointer or a stored object; `EachSpace(perm, pointer)` for each space of a body array; `Filter(perm)` drops unreadable spaces from the result; `Own(object)` for own objects; `AnyOf(list)`; `PerCommand` (`branch.write`, plus `word.write` for word ops, plus `main.write` on main). |
+| `access` | A closed enum: `Space(perm, from)` with `from` = path, query, a body pointer or a stored object; `EachSpace(perm, pointer)` for each space of a body array; `Filter(perm)` drops unreadable spaces from the result; `Own(object)` for own objects; `AnyOf(list)`; `PerCommand` (`branch.write` on a branch or `main.write` on main, plus `word.write` for word ops). |
 | `auth` | The accepted [authenticators](/bembel/design/access/#authenticators). `session` marks operations that need a browser or CLI session. |
 | `idempotency` | `required`, `optional` or `none`. |
 | `timeout` | The call limit, default 30 s. A write transaction runs `SET LOCAL statement_timeout` with it. |

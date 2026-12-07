@@ -100,8 +100,8 @@ pub enum Access {
     /// Own objects of the actor, with no grant. Names the object type.
     Own(&'static str),
     AnyOf(&'static [Access]),
-    /// `branch.write`, plus `word.write` for word ops, plus `main.write`
-    /// on main.
+    /// `branch.write` on a branch or `main.write` on main, plus
+    /// `word.write` for word ops.
     PerCommand,
 }
 

@@ -32,7 +32,7 @@ This page follows the operation registry. The [contract](/bembel/design/contract
 
 | Operation | Method and path | Input | Output | Access | Key |
 |---|---|---|---|---|---|
-| `commands.submit` | `POST /v1/spaces/{space}/branches/{branch}/commands` | `commands[]`, `dry_run` | `{events, findings, head}` | `branch.write`; plus `word.write` for word ops; `main.write` when `{branch}` is `main` | required; none with `dry_run` |
+| `commands.submit` | `POST /v1/spaces/{space}/branches/{branch}/commands` | `commands[]`, `dry_run` | `{events, findings, head}` | `branch.write`, or `main.write` when `{branch}` is `main`; plus `word.write` for word ops | required; none with `dry_run` |
 
 The command ops are listed in [branch and join](/bembel/design/branch-and-join/#command-catalogue).
 
