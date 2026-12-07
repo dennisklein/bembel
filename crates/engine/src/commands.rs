@@ -30,6 +30,7 @@ use uuid::Uuid;
 
 use crate::branches;
 use crate::engine::Engine;
+use crate::findings;
 use crate::pack::{RecordChange, RecordState};
 use crate::patch::{self, Fields};
 use crate::project;
@@ -85,7 +86,19 @@ impl Engine {
                 // The run reads the command to choose its time limit.
                 let findings = rules_run::run(cx, &Impact::of(cx)).await;
                 cx.command = None;
-                let findings = findings?;
+                let mut findings = findings?;
+                if cx.actor.is_agent() {
+                    let (space, branches) = (cx.space.id, [cx.branch.id, cx.main]);
+                    let sets = [&*cx.words];
+                    findings::redact_findings(
+                        cx.conn,
+                        space,
+                        &branches,
+                        &sets,
+                        &mut findings.added,
+                    )
+                    .await?;
+                }
                 if cx.on_main() {
                     if let Some(problem) = rules_run::stop_problem(&findings) {
                         return Err(problem);

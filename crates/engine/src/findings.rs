@@ -9,11 +9,15 @@ use std::collections::{BTreeMap, BTreeSet};
 use bembel_core::dto::rules::FindingsQuery;
 use bembel_core::id::{SpaceName, ThingId, Ulid, to_uuid};
 use bembel_core::record::{Finding, FindingKey, FindingsDelta, Level, finding_rule};
-use bembel_core::{Actor, BranchSel, Page, PageParams, Problem, Result};
+use bembel_core::value::REDACTED;
+use bembel_core::{Actor, BranchSel, Page, PageParams, Problem, Result, Values};
 use bembel_store::{Conn, DbResultExt};
+use serde_json::Value;
 use uuid::Uuid;
 
 use crate::engine::Engine;
+use crate::read::is_redacted;
+use crate::wordset::WordSet;
 
 /// Findings that other code than the rule run makes and clears.
 pub const NOT_OWNED: [&str; 3] = [
@@ -57,6 +61,94 @@ fn finding_of(row: &Row) -> Result<Finding> {
 
 fn not_owned() -> Vec<String> {
     NOT_OWNED.iter().map(|s| (*s).to_owned()).collect()
+}
+
+/// The forms in which a message can show a value: a string as it is and
+/// in its JSON form, another value in its JSON form.
+pub(crate) fn value_texts(value: &Value) -> Vec<String> {
+    match value {
+        Value::String(text) => {
+            let json = value.to_string();
+            let quoted = json[1..json.len() - 1].to_owned();
+            vec![text.clone(), quoted]
+        }
+        other => vec![other.to_string()],
+    }
+}
+
+/// The texts of the `sensitive` and `secret-ref` values of a value map. A
+/// field counts when one of the word sets marks it.
+pub(crate) fn hidden_texts(values: &Values, sets: &[&WordSet], out: &mut BTreeSet<String>) {
+    for (path, value) in values {
+        if sets.iter().any(|words| is_redacted(words, path)) {
+            out.extend(value_texts(value));
+        }
+    }
+}
+
+/// The texts of the `sensitive` and `secret-ref` values of records, as
+/// the branches hold them.
+pub(crate) async fn record_texts(
+    conn: &mut Conn,
+    space: i16,
+    branches: &[Uuid],
+    things: &[Uuid],
+    sets: &[&WordSet],
+) -> Result<BTreeSet<String>> {
+    let mut texts = BTreeSet::new();
+    if things.is_empty() {
+        return Ok(texts);
+    }
+    let rows: Vec<Value> = sqlx::query_scalar(
+        "SELECT vals FROM record WHERE space = $1 AND branch = ANY($2) AND thing = ANY($3)",
+    )
+    .bind(space)
+    .bind(branches)
+    .bind(things)
+    .fetch_all(conn)
+    .await
+    .db()?;
+    for row in rows {
+        let values: Values = serde_json::from_value(row).map_err(Problem::internal)?;
+        hidden_texts(&values, sets, &mut texts);
+    }
+    Ok(texts)
+}
+
+/// Replaces each hidden text in the messages with `"[redacted]"`. A message
+/// of a rule can quote a value: an evaluation error (`rule.error`) quotes
+/// the values that it could not use.
+pub(crate) fn redact_messages<'a>(
+    messages: impl IntoIterator<Item = &'a mut String>,
+    hidden: BTreeSet<String>,
+) {
+    // The longest text first, so that a text inside another one does not
+    // leave a part of the other.
+    let mut hidden: Vec<String> = hidden.into_iter().filter(|t| !t.is_empty()).collect();
+    hidden.sort_by_key(|text| std::cmp::Reverse(text.len()));
+    for message in messages {
+        for text in &hidden {
+            if message.contains(text.as_str()) {
+                *message = message.replace(text.as_str(), REDACTED);
+            }
+        }
+    }
+}
+
+/// Redacts the messages of findings for an agent: the `sensitive` and
+/// `secret-ref` values of the records of the findings, as the branch and
+/// main hold them, give `"[redacted]"`.
+pub(crate) async fn redact_findings(
+    conn: &mut Conn,
+    space: i16,
+    branches: &[Uuid],
+    sets: &[&WordSet],
+    findings: &mut [Finding],
+) -> Result<()> {
+    let things: Vec<Uuid> = findings.iter().map(|f| f.thing.uuid()).collect();
+    let texts = record_texts(conn, space, branches, &things, sets).await?;
+    redact_messages(findings.iter_mut().map(|f| &mut f.message), texts);
+    Ok(())
 }
 
 /// The things of `things` that the branch checked before.
@@ -289,9 +381,11 @@ fn digest(text: &str) -> String {
 
 impl Engine {
     /// `findings.list`: the findings that a branch sees, by thing and rule.
+    /// An agent gets `[redacted]` for the `sensitive` and `secret-ref`
+    /// values in the messages.
     pub async fn findings_list(
         &self,
-        _actor: &Actor,
+        actor: &Actor,
         space: &SpaceName,
         query: &FindingsQuery,
     ) -> Result<Page<Finding>> {
@@ -360,7 +454,16 @@ impl Engine {
         .db()?;
         let more = rows.len() > size as usize;
         let rows = &rows[..rows.len().min(size as usize)];
-        let items = rows.iter().map(finding_of).collect::<Result<Vec<_>>>()?;
+        let mut items = rows.iter().map(finding_of).collect::<Result<Vec<_>>>()?;
+        if actor.is_agent() && !items.is_empty() {
+            // The words of the branch, and of main for the findings of main.
+            let (id, name) = (space_row.id, space);
+            let words = WordSet::load(&mut conn, name, id, branch_row.id, main).await?;
+            let main_words = WordSet::load(&mut conn, name, id, main, main).await?;
+            let sets = [&words, &main_words];
+            let branches = [branch_row.id, main];
+            redact_findings(&mut conn, id, &branches, &sets, &mut items).await?;
+        }
         let next_page_token = match (more, rows.last()) {
             (true, Some(last)) => Some(token(&filter, &[&last.0.to_string(), &last.2])),
             _ => None,

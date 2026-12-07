@@ -16,10 +16,10 @@ use bembel_core::event::EventType;
 use bembel_core::id::{
     BranchId, FieldPath, SpaceName, ThingId, Ulid, WordName, from_uuid, to_uuid,
 };
-use bembel_core::record::{Finding, FindingsDelta, ThingState};
+use bembel_core::record::{FindingsDelta, ThingState};
 use bembel_core::value::REDACTED;
 use bembel_core::word::{Declaration, KindDecl, Word, WordState, WordType};
-use bembel_core::{Actor, BranchSel, Code, Permission, Problem, Result, Timestamp, Values};
+use bembel_core::{Actor, BranchSel, Code, Permission, Problem, Result, Timestamp};
 use bembel_store::state::{self, BranchRow, RecordRow, WordRow};
 use bembel_store::{Conn, DbResultExt, Pool};
 use serde_json::{Value, json};
@@ -29,6 +29,7 @@ use uuid::Uuid;
 
 use crate::branches::{self, not_main, state_of, wrong_state};
 use crate::engine::Engine;
+use crate::findings;
 use crate::merge::{
     self, Lookups, Merged, RecordInput, RecordMerge, ThingLook, WordMerge, WordSides,
 };
@@ -916,7 +917,7 @@ async fn apply_record(
 fn redact_result(result: &mut ForecastResult, sets: &[&WordSet], mut hidden: BTreeSet<String>) {
     let marked = |path: &FieldPath| sets.iter().any(|words| is_redacted(words, path));
     for record in &mut result.records {
-        hidden_texts(&record.values, sets, &mut hidden);
+        findings::hidden_texts(&record.values, sets, &mut hidden);
         sets.iter()
             .for_each(|words| redact_values(words, &mut record.values));
     }
@@ -930,65 +931,15 @@ fn redact_result(result: &mut ForecastResult, sets: &[&WordSet], mut hidden: BTr
         if hidden_path {
             let sides = [&mut conflict.base, &mut conflict.ours, &mut conflict.theirs];
             for value in sides.into_iter().flatten() {
-                hidden.extend(value_texts(value));
+                hidden.extend(findings::value_texts(value));
                 *value = Value::String(REDACTED.into());
             }
         }
     }
-    // The longest text first, so that a text inside another one does not
-    // leave a part of the other.
-    let mut hidden: Vec<String> = hidden.into_iter().filter(|t| !t.is_empty()).collect();
-    hidden.sort_by_key(|text| std::cmp::Reverse(text.len()));
-    for finding in &mut result.findings.new {
-        for text in &hidden {
-            if finding.message.contains(text.as_str()) {
-                finding.message = finding.message.replace(text.as_str(), REDACTED);
-            }
-        }
-    }
-}
-
-/// The texts of the `sensitive` and `secret-ref` values of a value map.
-fn hidden_texts(values: &Values, sets: &[&WordSet], out: &mut BTreeSet<String>) {
-    for (path, value) in values {
-        if sets.iter().any(|words| is_redacted(words, path)) {
-            out.extend(value_texts(value));
-        }
-    }
-}
-
-/// The forms in which a message can show a value: a string as it is and
-/// in its JSON form, another value in its JSON form.
-fn value_texts(value: &Value) -> Vec<String> {
-    match value {
-        Value::String(text) => {
-            let json = value.to_string();
-            let quoted = json[1..json.len() - 1].to_owned();
-            vec![text.clone(), quoted]
-        }
-        other => vec![other.to_string()],
-    }
-}
-
-/// The texts of the `sensitive` and `secret-ref` values of the records of
-/// the new findings, as main holds them in the transaction of a forecast.
-async fn finding_texts(
-    conn: &mut Conn,
-    space: i16,
-    main: Uuid,
-    findings: &[Finding],
-    sets: &[&WordSet],
-) -> Result<BTreeSet<String>> {
-    let mut texts = BTreeSet::new();
-    let things: BTreeSet<Uuid> = findings.iter().map(|f| f.thing.uuid()).collect();
-    for thing in things {
-        let Some(row) = state::record(conn, space, main, thing).await.db()? else {
-            continue;
-        };
-        let values: Values = serde_json::from_value(row.vals).map_err(Problem::internal)?;
-        hidden_texts(&values, sets, &mut texts);
-    }
-    Ok(texts)
+    findings::redact_messages(
+        result.findings.new.iter_mut().map(|f| &mut f.message),
+        hidden,
+    );
 }
 
 /// A stored forecast.
@@ -1109,8 +1060,10 @@ impl Engine {
                                 .await?;
                         let sets = [&*cx.words, &ours];
                         let (space, main) = (cx.space.id, cx.main);
+                        let things: Vec<Uuid> =
+                            shown.findings.new.iter().map(|f| f.thing.uuid()).collect();
                         let texts =
-                            finding_texts(cx.conn, space, main, &shown.findings.new, &sets).await?;
+                            findings::record_texts(cx.conn, space, &[main], &things, &sets).await?;
                         redact_result(&mut shown, &sets, texts);
                     }
                     Ok((row.id, steps, shown, cx.now()))

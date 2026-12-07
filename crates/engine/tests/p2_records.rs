@@ -1314,3 +1314,86 @@ async fn agents_get_redacted_finding_messages_in_forecasts(pool: PgPool) {
     assert_eq!(messages(&shown).len(), messages(&real).len());
     assert_eq!(real.hash, shown.hash);
 }
+
+#[sqlx::test(migrator = "bembel_store::MIGRATOR")]
+async fn agents_get_redacted_finding_messages_in_lists_and_answers(pool: PgPool) {
+    use bembel_core::dto::rules::FindingsQuery;
+    let mut w = world(pool).await;
+    let cel = bembel_engine::Engine::new(w.pool.clone(), Default::default(), Default::default());
+    w.engine = w.engine.clone().with_rules(cel.rules);
+    w.seed_words(&lab(), &[TOKEN_RULE]).await;
+    let agent = w.agent(&w.person).await;
+    let branch = w.branch(&w.lab, &agent).await;
+    let create = |token: &str| {
+        json!([{"op": "record.create", "kind": "lab/device",
+                "set": {"lab/device.name": "n", "lab/device.token": token}}])
+    };
+    let messages = |findings: &[bembel_core::record::Finding]| -> Vec<String> {
+        findings.iter().map(|f| f.message.clone()).collect()
+    };
+
+    // The answer of a command of an agent.
+    let answer = w
+        .submit(&agent, &lab(), &branch, create("vault://kv/secret"))
+        .await
+        .unwrap();
+    let shown = messages(&answer.findings.added);
+    assert!(
+        shown
+            .iter()
+            .any(|m| m.contains("lab/token-known") && m.contains("[redacted]")),
+        "{shown:?}"
+    );
+    assert!(
+        !shown.iter().any(|m| m.contains("vault://kv/secret")),
+        "{shown:?}"
+    );
+
+    // `findings.list` of the branch: the person sees the value; the agent
+    // does not.
+    let query = FindingsQuery {
+        branch: Some(branch),
+        ..FindingsQuery::default()
+    };
+    let real = w
+        .engine
+        .findings_list(&w.person, &lab(), &query)
+        .await
+        .unwrap();
+    assert!(
+        messages(&real.items)
+            .iter()
+            .any(|m| m.contains("vault://kv/secret")),
+        "{:?}",
+        messages(&real.items)
+    );
+    let page = w
+        .engine
+        .findings_list(&agent, &lab(), &query)
+        .await
+        .unwrap();
+    let listed = messages(&page.items);
+    assert_eq!(listed.len(), real.items.len());
+    assert!(
+        !listed.iter().any(|m| m.contains("vault://kv/secret")),
+        "{listed:?}"
+    );
+    assert!(
+        listed.iter().any(|m| m.contains("[redacted]")),
+        "{listed:?}"
+    );
+
+    // A person gets the value in the answer of a command.
+    let mine = w.branch(&w.lab, &w.person).await;
+    let answer = w
+        .submit(&w.person, &lab(), &mine, create("vault://kv/other"))
+        .await
+        .unwrap();
+    assert!(
+        messages(&answer.findings.added)
+            .iter()
+            .any(|m| m.contains("vault://kv/other")),
+        "{:?}",
+        messages(&answer.findings.added)
+    );
+}
