@@ -84,6 +84,8 @@ fn new_call_id(state: &AppState) -> String {
 #[derive(Default)]
 struct Outcome {
     actor: Option<Actor>,
+    /// The JSON body, for the audit log.
+    body: Option<serde_json::Value>,
     replayed: bool,
 }
 
@@ -138,7 +140,7 @@ pub async fn execute(
         call: CallInfo {
             path: &path,
             query: query.as_deref(),
-            body: None,
+            body: outcome.body.as_ref(),
         },
         status,
         problem: failure,
@@ -224,17 +226,18 @@ async fn call(
         }
         _ => (bytes::Bytes::new(), None),
     };
-    let json = match operation.body {
+    outcome.body = match operation.body {
         Body::Json(_) => Some(
             serde_json::from_slice::<serde_json::Value>(&bytes)
                 .map_err(|e| Problem::invalid_request(format!("body: {e}")))?,
         ),
         _ => None,
     };
+    let json = outcome.body.as_ref();
     let info = CallInfo {
         path,
         query,
-        body: json.as_ref(),
+        body: json,
     };
     state
         .authz
@@ -244,16 +247,11 @@ async fn call(
     let Some(handler) = handler else {
         return Err(Problem::not_implemented(operation.name));
     };
-    let claim = match idempotency::key_of(&operation, &parts.headers, json.as_ref())? {
+    let claim = match idempotency::key_of(&operation, &parts.headers, json)? {
         None => None,
         Some(key) => {
-            let fingerprint = idempotency::fingerprint(
-                &operation,
-                instance,
-                query,
-                &parts.headers,
-                json.as_ref(),
-            );
+            let fingerprint =
+                idempotency::fingerprint(&operation, instance, query, &parts.headers, json);
             match idempotency::begin(state, &actor, &operation, &key, &fingerprint).await? {
                 Begin::Run(claim) => Some(claim),
                 Begin::Replay(answer) => {

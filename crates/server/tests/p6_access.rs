@@ -552,7 +552,11 @@ async fn audit_rows_for_allowed_and_refused_calls(pool: PgPool) {
     .fetch_one(&mut *c)
     .await
     .unwrap();
-    assert_eq!((actor, space, origin.as_str()), (w.bob.uuid(), None, "cli"));
+    // The body names the space.
+    assert_eq!(
+        (actor, space, origin.as_str()),
+        (w.bob.uuid(), Some(w.net), "cli")
+    );
     assert_eq!(detail["code"], "permission.denied");
 
     // audit.list needs a reason and leaves a row with it.

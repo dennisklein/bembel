@@ -193,7 +193,14 @@ impl AuditLog for DbAudit {
         {
             detail["reason"] = json!(reason);
         }
-        let space_name = entry.call.path_param("space");
+        // The path names the space, or the member `space` of the body.
+        let space_name = entry.call.path_param("space").or_else(|| {
+            entry
+                .call
+                .body
+                .and_then(|body| body.get("space"))
+                .and_then(|space| space.as_str())
+        });
         let target: Vec<&str> = entry
             .call
             .path
