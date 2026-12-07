@@ -191,6 +191,14 @@ pub trait Pack: Send + Sync + 'static {
         Ok(Vec::new())
     }
 
+    /// The other things whose findings of the pack a change of the
+    /// `changed` records can alter, for example the rack that a device
+    /// left. The rule run checks them as well, so that a finding that no
+    /// longer holds clears.
+    async fn affected(&self, _cx: &mut WriteCx<'_>, _changed: &[Ulid]) -> Result<Vec<Ulid>> {
+        Ok(Vec::new())
+    }
+
     /// Loads what the functions of the pack read into the snapshot.
     async fn load_snapshot(
         &self,

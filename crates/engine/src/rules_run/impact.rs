@@ -146,10 +146,16 @@ pub(crate) async fn targets(
         }
         return Ok(out);
     }
-    // Changed words: all records of the kinds they touch.
+    // Changed words: all records of the kinds they touch. A removed or
+    // changed rule also clears its findings on the records that it no
+    // longer runs for, for example after a change of `on`.
     let mut kinds: BTreeSet<WordName> = BTreeSet::new();
     for name in &impact.words {
-        if scope.words.get(name).is_none() {
+        let rule_or_gone = scope
+            .words
+            .get(name)
+            .is_none_or(|w| matches!(w.declaration, Declaration::Rule(_)));
+        if rule_or_gone {
             for thing in things_with_rule(conn, scope, name).await? {
                 out.things.insert(from_uuid(thing));
             }

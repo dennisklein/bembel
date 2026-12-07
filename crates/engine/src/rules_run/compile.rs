@@ -24,6 +24,9 @@ pub(crate) struct Rule {
     pub level: Level,
     /// The kinds whose records the rule runs for.
     pub kinds: BTreeSet<WordName>,
+    /// True when a kind that the rule reads has fields with `from`: their
+    /// values come from the record that a `ref` field names, one more hop.
+    pub derives: bool,
 }
 
 impl Rule {
@@ -40,6 +43,8 @@ impl Rule {
     }
 
     /// The hops that the impact set must follow back from a changed record.
+    /// A field with `from` adds one hop: a change of its source record
+    /// changes the value.
     pub fn hops(&self) -> u8 {
         self.calls()
             .map(|call| {
@@ -51,6 +56,7 @@ impl Rule {
             })
             .max()
             .unwrap_or(0)
+            .saturating_add(u8::from(self.derives))
             .min(3)
     }
 
@@ -147,14 +153,25 @@ pub(crate) fn rule(
     if (cross_space || on_branch) && level == Level::Stop {
         level = Level::Warning;
     }
+    let kinds = kinds_of(words, &decl.on);
+    let read = check_expr
+        .reads
+        .iter()
+        .chain(when.iter().flat_map(|w| w.reads.iter()))
+        .map(|kind| &kind.name);
+    let derives = kinds
+        .iter()
+        .chain(read)
+        .any(|kind| words.fields_of(kind).values().any(|def| def.from.is_some()));
     Ok(Rule {
         name: word.name.clone(),
         key: format!("{}@{}", word.name, word.release),
-        kinds: kinds_of(words, &decl.on),
+        kinds,
         decl: decl.clone(),
         when,
         check: check_expr,
         level,
+        derives,
     })
 }
 

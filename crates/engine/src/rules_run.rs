@@ -342,6 +342,14 @@ pub async fn run(cx: &mut WriteCx<'_>, impact: &Impact) -> Result<FindingsDelta>
     };
     let first_seq = cx.events.first().map(|e| e.seq);
     let now = cx.now();
+    let packs: Vec<_> = cx.engine.packs.of_space(&cx.space.packs).cloned().collect();
+    let mut affected: BTreeSet<Ulid> = BTreeSet::new();
+    if !impact.full && !impact.things.is_empty() {
+        let changed: Vec<Ulid> = impact.things.iter().copied().collect();
+        for pack in &packs {
+            affected.extend(pack.affected(cx, &changed).await?);
+        }
+    }
     let (mut found, checked, gone) = {
         let scope = Scope::new(
             cx.engine,
@@ -358,7 +366,12 @@ pub async fn run(cx: &mut WriteCx<'_>, impact: &Impact) -> Result<FindingsDelta>
             scope.space_name,
             &overlay,
         ));
-        let targets = impact::targets(cx.conn, &scope, &rules, impact, first_seq).await?;
+        let mut targets = impact::targets(cx.conn, &scope, &rules, impact, first_seq).await?;
+        targets.things.extend(
+            affected
+                .iter()
+                .filter(|thing| !targets.gone.contains(*thing)),
+        );
         let calls = rules
             .iter()
             .flat_map(Rule::calls)
@@ -401,7 +414,6 @@ pub async fn run(cx: &mut WriteCx<'_>, impact: &Impact) -> Result<FindingsDelta>
         (found, targets.things, targets.gone)
     };
     let things: Vec<Ulid> = checked.iter().copied().collect();
-    let packs: Vec<_> = cx.engine.packs.of_space(&cx.space.packs).cloned().collect();
     for pack in packs {
         for finding in pack.findings(cx, &things).await? {
             found.push(NewFinding {
