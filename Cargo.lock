@@ -332,6 +332,7 @@ dependencies = [
  "base64 0.23.1",
  "bembel-core",
  "bembel-engine",
+ "bembel-rules",
  "bembel-store",
  "bembel-testkit",
  "chrono",

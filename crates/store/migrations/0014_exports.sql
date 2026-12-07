@@ -26,6 +26,7 @@ CREATE TABLE export_build (
   signature   bytea,                      -- Ed25519 over manifest.json
   bundle      bytea,                      -- bundle.tar
   report      jsonb NOT NULL DEFAULT '{}',-- held-back records, failed zones
+  paths       jsonb NOT NULL DEFAULT '{}',-- git: the thing of each file, by path
   created_at  timestamptz NOT NULL DEFAULT now(),
   FOREIGN KEY (space, target) REFERENCES export_target ON DELETE CASCADE,
   UNIQUE (space, target, generation)
@@ -44,6 +45,7 @@ CREATE TABLE export_report (
   FOREIGN KEY (space, target) REFERENCES export_target ON DELETE CASCADE
 );
 CREATE INDEX export_report_build ON export_report (build);
+CREATE INDEX export_build_target ON export_build (space, target, generation DESC) WHERE state = 'built';
 
 -- The highest serial of each zone that a build made or a puller served.
 CREATE TABLE export_serial (
@@ -52,7 +54,7 @@ CREATE TABLE export_serial (
   view    text NOT NULL,
   zone    text NOT NULL,
   serial  bigint NOT NULL,
-  body_hash bytea NOT NULL,               -- the serial goes up only when the zone body changes
+  body_hash bytea,                        -- the serial goes up only when the zone body changes; NULL: unknown
   PRIMARY KEY (space, target, view, zone),
   FOREIGN KEY (space, target) REFERENCES export_target ON DELETE CASCADE
 );

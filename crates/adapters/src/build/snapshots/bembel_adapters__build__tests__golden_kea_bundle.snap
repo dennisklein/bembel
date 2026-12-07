@@ -1,0 +1,40 @@
+---
+source: crates/adapters/src/build/tests.rs
+expression: "golden(TargetKind::KeaDhcp4, &rendered)"
+---
+==> subnet4.json
+[
+  {
+    "id": 7,
+    "subnet": "192.0.2.0/24",
+    "pools": [],
+    "option-data": [],
+    "reservations": [
+      {
+        "hw-address": "00:00:5e:00:53:22",
+        "ip-address": "192.0.2.17",
+        "hostname": "cn-017.example.org"
+      }
+    ]
+  },
+  {
+    "id": 42,
+    "subnet": "198.51.100.0/24",
+    "pools": [
+      {
+        "pool": "198.51.100.100 - 198.51.100.199"
+      }
+    ],
+    "option-data": [
+      {
+        "name": "routers",
+        "data": "198.51.100.1"
+      }
+    ],
+    "reservations": []
+  }
+]
+==> manifest.json
+{"build":"build_01JF5B2X9Q8M2Q9W4X6Y1B0C3D","bundle_sha256":"8b5be6602908141a56bbcfe52c0770ff0f4e8b8ad5cde2bab6f5bb79e1a54db4","files":{"subnet4.json":"053d0e68b5b23244032c7006758dfdcfd5351968f8c0365d9683a1e6c90b0be4"},"format":1,"generation":12,"instance":"dc1","key_id":"test-1","kind":"kea-dhcp4","snapshot":{"net":48213},"space":"net","target":"dhcp-a"}
+==> manifest.json.sig
+50183dfa8c527b37639199e64f62aca1ba40f57b6fd6e1f9cb116dd11afc5d3590070a892dabf55e66eb222ff97b408d9629b551abac900cd2781833b2bdac01

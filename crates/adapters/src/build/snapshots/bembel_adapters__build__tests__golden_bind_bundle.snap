@@ -1,0 +1,52 @@
+---
+source: crates/adapters/src/build/tests.rs
+expression: "golden(TargetKind::Bind, &rendered)"
+---
+==> zones/default.conf
+// Bembel export dns-primary: zones of view default. Do not edit.
+zone "2.0.192.in-addr.arpa" {
+	type primary;
+	file "/var/lib/bembel/bind/current/zones/default/2.0.192.in-addr.arpa.zone";
+};
+zone "example.org" {
+	type primary;
+	file "/var/lib/bembel/bind/current/zones/default/example.org.zone";
+};
+==> zones/default/2.0.192.in-addr.arpa.zone
+; Bembel export dns-primary: zone 2.0.192.in-addr.arpa, view default. Do not edit.
+$ORIGIN 2.0.192.in-addr.arpa.
+$TTL 3600
+@	3600	IN	SOA	ns1.example.org. hostmaster.example.org. 2026120700 3600 900 604800 300
+@	3600	IN	NS	ns1.example.org.
+17	3600	IN	PTR	cn-017.example.org.
+53	3600	IN	PTR	ns1.example.org.
+==> zones/default/example.org.zone
+; Bembel export dns-primary: zone example.org, view default. Do not edit.
+$ORIGIN example.org.
+$TTL 3600
+@	3600	IN	SOA	ns1.example.org. hostmaster.example.org. 2026120700 3600 900 604800 300
+@	3600	IN	NS	ns1.example.org.
+_kerberos	300	IN	TXT	"EXAMPLE.ORG"
+cn-017	3600	IN	A	192.0.2.17
+cn-017	3600	IN	AAAA	2001:db8:4200::17
+ns1	3600	IN	A	192.0.2.53
+==> zones/internal.conf
+// Bembel export dns-primary: zones of view internal. Do not edit.
+zone "example.org" {
+	type primary;
+	file "/var/lib/bembel/bind/current/zones/internal/example.org.zone";
+};
+==> zones/internal/example.org.zone
+; Bembel export dns-primary: zone example.org, view internal. Do not edit.
+$ORIGIN example.org.
+$TTL 3600
+@	3600	IN	SOA	ns1.example.org. hostmaster.example.org. 2026120700 3600 900 604800 300
+@	3600	IN	NS	ns1.example.org.
+_kerberos	300	IN	TXT	"EXAMPLE.ORG"
+cn-017	3600	IN	A	192.0.2.17
+cn-017	3600	IN	AAAA	2001:db8:4200::17
+ns1	3600	IN	A	192.0.2.53
+==> manifest.json
+{"build":"build_01JF5B2X9Q8M2Q9W4X6Y1B0C3D","bundle_sha256":"e2e1b1d4d965e579a36c6a0499630a4894bbbbb98f736330c65220124a347ccf","files":{"zones/default.conf":"6cfaf5dd449dcec9a7a068f7ef42e7fd963054878a07c0b8fd10dbd59dfa2b44","zones/default/2.0.192.in-addr.arpa.zone":"93d77494e41f402951970bd27e5145b577fcc6fa180a1f043ddbcc470f8631fd","zones/default/example.org.zone":"3a6e0d70b5a4512020f2f193d34767467f80d4c6f1e4610dca766681c1894d63","zones/internal.conf":"28ea66f11f67d68ed037c2c774ae5a320e5b8b343ca875dfc0b66c22840aa3e6","zones/internal/example.org.zone":"2c5a2492c9dd2c9d4fe0984f498d689d292886d49a442589512cf0d60feb7c63"},"format":1,"generation":12,"instance":"dc1","key_id":"test-1","kind":"bind","serials":{"default/2.0.192.in-addr.arpa":2026120700,"default/example.org":2026120700,"internal/example.org":2026120700},"snapshot":{"net":48213},"space":"net","target":"dns-primary"}
+==> manifest.json.sig
+43db9164c455e51bb78f2faf83baba873c5d885287b3fa00857abcc3349ee01fea5b18a0d16134079e8c91b53af6ae319fc38c1259c9c2c2f6bfffd2a857be07
