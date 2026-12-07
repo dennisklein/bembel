@@ -1,0 +1,3 @@
+plugins/callback/facts.py validate-modules:missing-gplv3-license
+plugins/inventory/inventory.py validate-modules:missing-gplv3-license
+scripts/bembel-inventory shebang

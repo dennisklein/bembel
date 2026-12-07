@@ -1,0 +1,95 @@
+{
+  "_meta": {
+    "hostvars": {
+      "cn-017.example.org": {
+        "ansible_host": "192.0.2.17",
+        "bembel_addresses": [
+          "192.0.2.17",
+          "2001:db8:4200::17"
+        ],
+        "bembel_context": "main",
+        "bembel_from": "live",
+        "bembel_groups": [
+          "slurm-gpu"
+        ],
+        "bembel_id": "dc1/cfg:host/01JF3Z7T5K8M2Q9W4X6Y1B0C3D",
+        "bembel_image": "rocky-9.5",
+        "bembel_interfaces": [
+          {
+            "addresses": [
+              "192.0.2.17"
+            ],
+            "mac": "00:00:5e:00:53:22",
+            "name": "eno1"
+          }
+        ],
+        "bembel_maintenance_window": {
+          "duration": "PT2H",
+          "rrule": "FREQ=WEEKLY;BYDAY=TU",
+          "start": "06:00",
+          "tz": "UTC"
+        },
+        "bembel_primary_address": "192.0.2.17",
+        "bembel_rack": "R07",
+        "bembel_role": "compute",
+        "bembel_secret_refs": {
+          "bmc_password": "vault:kv/hpc/bmc/cn-017#password"
+        },
+        "bembel_services": [
+          "batch"
+        ],
+        "bembel_site": "site-a",
+        "bembel_state": "active",
+        "bembel_words_version": 42
+      },
+      "cn-018.example.org": {
+        "ansible_host": "192.0.2.18",
+        "bembel_addresses": [
+          "192.0.2.18"
+        ],
+        "bembel_context": "main",
+        "bembel_from": "live",
+        "bembel_groups": [],
+        "bembel_id": "dc1/cfg:host/01JF3Z7T5K8M2Q9W4X6Y1B0C3E",
+        "bembel_image": "rocky-9.5",
+        "bembel_interfaces": [
+          {
+            "addresses": [
+              "192.0.2.18"
+            ],
+            "mac": "00:00:5e:00:53:23",
+            "name": "eno1"
+          }
+        ],
+        "bembel_note": "{{ lookup('pipe', 'id') }}",
+        "bembel_primary_address": "192.0.2.18",
+        "bembel_rack": "R07",
+        "bembel_role": "compute",
+        "bembel_services": [
+          "batch"
+        ],
+        "bembel_site": "site-a",
+        "bembel_state": "active",
+        "bembel_words_version": 42
+      }
+    }
+  },
+  "all": {
+    "children": [
+      "ungrouped",
+      "bembel_role_compute",
+      "bembel_group_slurm_gpu"
+    ]
+  },
+  "bembel_group_slurm_gpu": {
+    "hosts": [
+      "cn-017.example.org"
+    ]
+  },
+  "bembel_role_compute": {
+    "hosts": [
+      "cn-017.example.org",
+      "cn-018.example.org"
+    ]
+  }
+}
