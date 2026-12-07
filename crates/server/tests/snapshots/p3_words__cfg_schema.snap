@@ -1,0 +1,167 @@
+---
+source: crates/server/tests/p3_words.rs
+expression: schema
+---
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Records of cfg",
+  "description": "The records that the words of the space cfg accept.",
+  "anyOf": [
+    {
+      "$ref": "#/$defs/config~1group"
+    },
+    {
+      "$ref": "#/$defs/config~1host"
+    }
+  ],
+  "$defs": {
+    "config/group": {
+      "type": "object",
+      "title": "config/group",
+      "description": "A group of hosts.",
+      "properties": {
+        "kind": {
+          "const": "config/group"
+        },
+        "sketch": {
+          "type": "boolean"
+        },
+        "estimates": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "config/group.name"
+            ]
+          }
+        },
+        "values": {
+          "type": "object",
+          "properties": {
+            "config/group.name": {
+              "type": "string",
+              "maxLength": 1024
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "kind",
+        "values"
+      ],
+      "if": {
+        "properties": {
+          "sketch": {
+            "const": true
+          }
+        },
+        "required": [
+          "sketch"
+        ]
+      },
+      "else": {
+        "properties": {
+          "values": {
+            "required": [
+              "config/group.name"
+            ]
+          }
+        }
+      }
+    },
+    "config/host": {
+      "type": "object",
+      "title": "config/host",
+      "description": "A host that a configuration team manages.",
+      "properties": {
+        "kind": {
+          "const": "config/host"
+        },
+        "sketch": {
+          "type": "boolean"
+        },
+        "estimates": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "config/host.cores",
+              "config/host.fqdn",
+              "config/host.group",
+              "config/host.role",
+              "config/patching.ring"
+            ]
+          }
+        },
+        "values": {
+          "type": "object",
+          "properties": {
+            "config/host.cores": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "config/host.fqdn": {
+              "type": "string",
+              "maxLength": 1024,
+              "pattern": "^[a-z0-9.-]+$"
+            },
+            "config/host.group": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,15}/[a-z][a-z0-9-]{0,15}:[a-z][a-z0-9-]{0,47}/[0-9A-HJKMNP-TV-Z]{26}$",
+              "description": "A thing of the kind config/group."
+            },
+            "config/host.role": {
+              "$ref": "#/$defs/config~1role"
+            },
+            "config/patching.ring": {
+              "type": "string",
+              "maxLength": 1024
+            }
+          },
+          "additionalProperties": false
+        },
+        "state": {
+          "enum": [
+            "planned",
+            "active",
+            "retired"
+          ]
+        }
+      },
+      "required": [
+        "kind",
+        "values"
+      ],
+      "if": {
+        "properties": {
+          "sketch": {
+            "const": true
+          }
+        },
+        "required": [
+          "sketch"
+        ]
+      },
+      "else": {
+        "properties": {
+          "values": {
+            "required": [
+              "config/host.fqdn"
+            ]
+          }
+        }
+      }
+    },
+    "config/role": {
+      "type": "string",
+      "title": "config/role",
+      "description": "The roles of a host.",
+      "enum": [
+        "compute",
+        "storage",
+        "login"
+      ]
+    }
+  }
+}
