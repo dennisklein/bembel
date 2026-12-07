@@ -6,7 +6,7 @@ use std::future::Future;
 use std::sync::Arc;
 
 use bembel_contract::Operation;
-use bembel_core::{Actor, Code, Problem, Result};
+use bembel_core::{Actor, Problem, Result};
 use bytes::Bytes;
 use futures::future::BoxFuture;
 use http::{HeaderMap, HeaderName, HeaderValue};
@@ -59,14 +59,9 @@ impl Call {
     }
 
     /// The typed JSON body. Bad JSON gives `400`; a body of the wrong shape
-    /// gives `422`.
+    /// gives `422`; see [`decode`].
     pub fn json<T: DeserializeOwned>(&self) -> Result<T> {
-        serde_json::from_slice(&self.body).map_err(|e| match e.classify() {
-            serde_json::error::Category::Data => {
-                Problem::new(Code::ValidationFailed).detail(e.to_string())
-            }
-            _ => Problem::invalid_request(format!("body: {e}")),
-        })
+        decode(&self.body)
     }
 
     /// A header value as text.
@@ -100,6 +95,59 @@ impl Call {
             shape(&value)
         }
     }
+}
+
+/// Decodes a JSON body. Bad JSON gives `400 request.invalid`. A body of the
+/// wrong shape gives `422 validation.failed` with `errors[]`: the JSON
+/// pointer of the member and the message. A pointer into `commands` also
+/// gives `command_index`.
+pub fn decode<T: DeserializeOwned>(bytes: &[u8]) -> Result<T> {
+    let mut de = serde_json::Deserializer::from_slice(bytes);
+    let value = serde_path_to_error::deserialize(&mut de).map_err(|error| {
+        let pointer = pointer_of(error.path());
+        let inner = error.into_inner();
+        if inner.classify() != serde_json::error::Category::Data {
+            return Problem::invalid_request(format!("body: {inner}"));
+        }
+        let text = inner.to_string();
+        let place = format!(" at line {} column {}", inner.line(), inner.column());
+        let message = text.strip_suffix(&place).unwrap_or(&text);
+        let problem = Problem::validation(pointer.clone(), message);
+        match command_index(&pointer) {
+            Some(index) => problem.at_command(index),
+            None => problem,
+        }
+    })?;
+    de.end()
+        .map_err(|e| Problem::invalid_request(format!("body: {e}")))?;
+    Ok(value)
+}
+
+/// The JSON pointer of a path of the decoder. It ends at an unknown part.
+fn pointer_of(path: &serde_path_to_error::Path) -> String {
+    use serde_path_to_error::Segment;
+    let mut pointer = String::new();
+    for segment in path.iter() {
+        let token = match segment {
+            Segment::Seq { index } => index.to_string(),
+            Segment::Map { key } => key.replace('~', "~0").replace('/', "~1"),
+            Segment::Enum { variant } => variant.replace('~', "~0").replace('/', "~1"),
+            Segment::Unknown => break,
+        };
+        pointer.push('/');
+        pointer.push_str(&token);
+    }
+    pointer
+}
+
+/// The index of a command of a batch: `/commands/<n>/...`.
+fn command_index(pointer: &str) -> Option<usize> {
+    pointer
+        .strip_prefix("/commands/")?
+        .split('/')
+        .next()?
+        .parse()
+        .ok()
 }
 
 /// The answer of a handler.
@@ -181,5 +229,63 @@ where
     Route {
         operation,
         handler: Arc::new(move |call| Box::pin(handler(call))),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use bembel_core::dto::branches::ApproveRequest;
+    use bembel_core::{Code, CommandBatch};
+    use serde_json::json;
+
+    use super::*;
+
+    fn refusal<T: DeserializeOwned + std::fmt::Debug>(body: Value) -> Problem {
+        decode::<T>(body.to_string().as_bytes()).expect_err("a refusal")
+    }
+
+    #[test]
+    fn a_wrong_shape_names_its_pointer() {
+        let problem = refusal::<ApproveRequest>(json!({"forecast_hash": 7}));
+        assert_eq!(problem.code, Code::ValidationFailed);
+        assert_eq!(problem.extra["errors"][0]["pointer"], "/forecast_hash");
+        let message = problem.extra["errors"][0]["message"].as_str().unwrap();
+        assert!(message.starts_with("invalid type"), "{message}");
+        assert!(!message.contains("line"), "{message}");
+        assert!(problem.extra.get("command_index").is_none());
+
+        let problem = refusal::<ApproveRequest>(json!({}));
+        assert_eq!(problem.extra["errors"][0]["pointer"], "");
+        assert!(
+            problem.extra["errors"][0]["message"]
+                .as_str()
+                .unwrap()
+                .contains("forecast_hash")
+        );
+
+        // The failing command of a batch.
+        let problem = refusal::<CommandBatch>(json!({"commands": [
+            {"op": "record.create", "kind": "lab/rack"},
+            {"op": "record.create", "kind": "lab/rack", "set": 5}
+        ]}));
+        assert_eq!(problem.code, Code::ValidationFailed);
+        let pointer = problem.extra["errors"][0]["pointer"].as_str().unwrap();
+        assert!(pointer.starts_with("/commands/1"), "{pointer}");
+        assert_eq!(problem.extra["command_index"], 1);
+        let problem = refusal::<CommandBatch>(json!({"commands": [{"kind": "lab/rack"}]}));
+        assert_eq!(problem.extra["command_index"], 0);
+
+        // A key with `/` and `~` in a pointer.
+        let problem = refusal::<std::collections::BTreeMap<String, u8>>(json!({"a/b~c": "x"}));
+        assert_eq!(problem.extra["errors"][0]["pointer"], "/a~1b~0c");
+    }
+
+    #[test]
+    fn bad_json_is_a_bad_request() {
+        for bytes in [&b"{"[..], b"{} x", b"not json"] {
+            let problem = decode::<Value>(bytes).expect_err("a refusal");
+            assert_eq!(problem.code, Code::RequestInvalid, "{bytes:?}");
+        }
+        assert_eq!(decode::<Value>(b" {} ").unwrap(), json!({}));
     }
 }
