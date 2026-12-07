@@ -583,6 +583,35 @@ mod tests {
         assert!(config.auth.allow_http_issuer);
     }
 
+    /// A local run needs no file: an http issuer and an http public URL
+    /// on localhost come from the environment.
+    #[test]
+    fn a_local_run_from_the_environment() {
+        let config = Config::from_yaml(
+            "",
+            env(&[
+                ("BEMBEL_PUBLIC_URL", "http://localhost:8080"),
+                ("BEMBEL_AUTH__ISSUER", "http://localhost:8180/realms/bembel"),
+                ("BEMBEL_AUTH__ALLOW_HTTP_ISSUER", "true"),
+                ("BEMBEL_AUTH__CLIENT_ID", "bembel-dev"),
+                ("BEMBEL_AUTH__CLIENT_SECRET_FILE", "/tmp/client-secret"),
+                ("BEMBEL_AUTH__SESSION_KEY_FILE", "/tmp/session-key"),
+            ]),
+        )
+        .unwrap();
+        assert_eq!(config.public_url, "http://localhost:8080");
+        assert_eq!(config.auth.issuer, "http://localhost:8180/realms/bembel");
+        assert_eq!(config.auth.client_id, "bembel-dev");
+        assert_eq!(config.auth.session_key_file, "/tmp/session-key");
+        assert!(config.check().is_ok());
+        // Without the switch the http issuer is refused.
+        let refused = Config::from_yaml(
+            "",
+            env(&[("BEMBEL_AUTH__ISSUER", "http://localhost:8180/realms/bembel")]),
+        );
+        assert!(refused.is_err());
+    }
+
     #[test]
     fn bad_files_are_refused() {
         assert!(Config::from_yaml("colour: red", env(&[])).is_err());
