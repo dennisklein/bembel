@@ -296,6 +296,8 @@ name = "bembel"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "axum",
+ "base64 0.23.1",
  "bembel-adapters",
  "bembel-contract",
  "bembel-core",
@@ -308,6 +310,7 @@ dependencies = [
  "bembel-testkit",
  "chrono",
  "clap",
+ "hex",
  "humantime",
  "reqwest",
  "rust-embed",
