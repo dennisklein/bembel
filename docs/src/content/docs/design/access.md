@@ -26,7 +26,7 @@ Every client passes one access check in the engine: the web UI, the CLI, MCP, th
 | Client | Flow | Result |
 |---|---|---|
 | Browser | Authorization code with PKCE. The server is a confidential client and the backend of the UI. | Cookie `bembel_session`: `HttpOnly`, `Secure`, `SameSite=Lax`. The tokens stay on the server, encrypted with AES-256-GCM. |
-| CLI | Device authorization grant (RFC 8628). Public client. | A CLI session. Its refresh token is in the configuration directory of the CLI, file mode `0600`. It has the scopes of a browser session. |
+| CLI | Device authorization grant (RFC 8628) with PKCE. `bembel login` starts it through the server; the server is the confidential client. | A CLI session. The CLI keeps only the session secret, in `session.json` in its configuration directory, file mode `0600`. The tokens stay on the server. The session has the scopes of a browser session. |
 
 - A browser write call needs the header `X-Bembel-Csrf` with the value from `me.get`. The server also checks `Origin`.
 - A session ends after 8 hours idle or 24 hours in total. Logout deletes the session and calls the end-session endpoint of the provider.
