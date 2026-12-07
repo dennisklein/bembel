@@ -53,7 +53,8 @@ fn known(cx: &WriteCx<'_>, at: &str, name: &WordName) -> Result<Word> {
     })
 }
 
-fn breaking(at: &str, name: &WordName, items: &[ChangeItem]) -> Problem {
+/// `422 word.breaking` with the pointer of each breaking change under `at`.
+pub(crate) fn breaking(at: &str, name: &WordName, items: &[ChangeItem]) -> Problem {
     let first = items.first().map_or("", |i| i.reason.as_str());
     let changes: Vec<Value> = items
         .iter()

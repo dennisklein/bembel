@@ -233,6 +233,7 @@ impl Engine {
             events: Vec::new(),
             touched: BTreeSet::new(),
             words_touched: BTreeSet::new(),
+            join: None,
         };
         for mut word in words {
             let payload = changed_payload(&word, false)?;

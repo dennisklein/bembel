@@ -271,9 +271,32 @@ impl WordSet {
 
     /// The fields of a kind with the fields of its aspects, by path.
     pub fn fields_of(&self, kind: &WordName) -> BTreeMap<FieldPath, &FieldDef> {
+        let aspects = self.aspects_of(&WordRef::local(kind.clone()));
+        self.fields_with(kind, aspects)
+    }
+
+    /// The fields of a kind with the fields of all aspects that apply to it,
+    /// also of retired aspects. A record can hold values of an aspect until
+    /// the join that retires the aspect removes them.
+    pub fn all_fields_of(&self, kind: &WordName) -> BTreeMap<FieldPath, &FieldDef> {
+        let aspects = self
+            .words
+            .values()
+            .filter(|w| match &w.declaration {
+                Declaration::Aspect(aspect) => aspect.applies_to.iter().any(|k| k.name == *kind),
+                _ => false,
+            })
+            .collect();
+        self.fields_with(kind, aspects)
+    }
+
+    fn fields_with<'a>(
+        &'a self,
+        kind: &WordName,
+        aspects: Vec<&'a Word>,
+    ) -> BTreeMap<FieldPath, &'a FieldDef> {
         let mut fields = BTreeMap::new();
         let own = self.words.get(kind).into_iter();
-        let aspects = self.aspects_of(&WordRef::local(kind.clone()));
         for word in own.chain(aspects) {
             for (name, def) in word.declaration.fields().into_iter().flatten() {
                 if let Ok(path) = FieldPath::new(word.name.clone(), name) {

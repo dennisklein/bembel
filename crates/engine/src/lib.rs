@@ -50,4 +50,4 @@ pub use access::{Access, AllowAll, DenyAll};
 pub use engine::Engine;
 pub use pack::{HoldChange, Pack, PackRegistry, PoolRequest, RecordChange, RecordState};
 pub use wordset::WordSet;
-pub use write::{CommitHook, WriteCx, WriteFuture, with_commit_hook};
+pub use write::{CommitHook, JoinState, TxMode, WriteCx, WriteFuture, with_commit_hook};

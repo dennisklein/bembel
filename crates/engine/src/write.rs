@@ -6,7 +6,7 @@
 //! `design/contract#idempotency`.
 
 use std::any::Any;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
@@ -58,9 +58,20 @@ pub(crate) async fn before_commit<T: Any + Send + Sync>(conn: &mut Conn, value: 
     hook.before_commit(conn, value).await
 }
 
+/// The state of a join in its transaction on main.
+#[derive(Debug, Clone, Default)]
+pub struct JoinState {
+    /// The branch that joins.
+    pub branch: Uuid,
+    /// The main spans of integer pools that the join took away from their
+    /// holders before it writes the merged records: the size of each span
+    /// by holder, pool and pool name.
+    pub parked: BTreeMap<(Uuid, Uuid, String), i64>,
+}
+
 /// What the steps of one write transaction share. The transaction holds
 /// the sequence lock of the space. The caller builds it as a literal with
-/// empty `events`, `touched` and `words_touched`.
+/// empty `events`, `touched` and `words_touched`, and `join: None`.
 pub struct WriteCx<'a> {
     pub engine: &'a Engine,
     /// The connection of the transaction.
@@ -83,6 +94,8 @@ pub struct WriteCx<'a> {
     pub touched: BTreeSet<Ulid>,
     /// The words that the transaction changed.
     pub words_touched: BTreeSet<WordName>,
+    /// Set while the join steps write into main.
+    pub join: Option<JoinState>,
 }
 
 impl<'a> WriteCx<'a> {
@@ -153,6 +166,15 @@ impl<'a> WriteCx<'a> {
 pub type WriteFuture<'env, 'w, 'c, T> =
     Pin<Box<dyn Bounded<(&'c &'env (), &'w &'env ()), Output = Result<T>> + Send + 'c>>;
 
+/// How a write transaction ends and what it reads.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct TxMode {
+    /// Roll back and still return the value.
+    pub dry_run: bool,
+    /// Read all statements from one snapshot (`REPEATABLE READ`).
+    pub snapshot: bool,
+}
+
 impl Engine {
     /// Runs `body` in one write transaction on a branch: it takes the
     /// sequence lock of the space, loads the words of the branch, runs the
@@ -167,6 +189,22 @@ impl Engine {
         space: &SpaceName,
         branch: &BranchSel,
         dry_run: bool,
+        body: impl for<'c, 'w> FnMut(&'c mut WriteCx<'w>) -> WriteFuture<'env, 'w, 'c, T> + Send,
+    ) -> Result<T> {
+        let mode = TxMode {
+            dry_run,
+            snapshot: false,
+        };
+        self.write_with(actor, space, branch, mode, body).await
+    }
+
+    /// `write` with a mode.
+    pub async fn write_with<'env, T: Any + Send + Sync>(
+        &self,
+        actor: &Actor,
+        space: &SpaceName,
+        branch: &BranchSel,
+        mode: TxMode,
         mut body: impl for<'c, 'w> FnMut(&'c mut WriteCx<'w>) -> WriteFuture<'env, 'w, 'c, T> + Send,
     ) -> Result<T> {
         let mut attempt = 0;
@@ -174,7 +212,7 @@ impl Engine {
             attempt += 1;
             let mut tx = self.pool.begin().await.db()?;
             let result = self
-                .write_once(&mut tx, actor, space, branch, dry_run, &mut body)
+                .write_once(&mut tx, actor, space, branch, mode, &mut body)
                 .await;
             if let Some(value) = settle(tx, result, attempt).await? {
                 return Ok(value);
@@ -189,9 +227,15 @@ impl Engine {
         actor: &Actor,
         space: &SpaceName,
         branch: &BranchSel,
-        dry_run: bool,
+        mode: TxMode,
         body: &mut (impl for<'c, 'w> FnMut(&'c mut WriteCx<'w>) -> WriteFuture<'env, 'w, 'c, T> + Send),
     ) -> std::result::Result<Outcome<T>, TxError> {
+        if mode.snapshot {
+            // The first statement of the transaction.
+            sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
+                .execute(&mut *conn)
+                .await?;
+        }
         let space_row = self.space(conn, space).await?;
         let wait = self.config.limits.lock_wait;
         let mut lock = SeqLock::acquire(conn, space_row.id, wait).await?;
@@ -219,6 +263,7 @@ impl Engine {
             events: Vec::new(),
             touched: BTreeSet::new(),
             words_touched: BTreeSet::new(),
+            join: None,
         };
         let value = body(&mut cx).await?;
         let wrote = !cx.events.is_empty();
@@ -227,7 +272,7 @@ impl Engine {
         if wrote {
             state::set_branch_head(conn, branch_row.id, head, at).await?;
         }
-        if dry_run {
+        if mode.dry_run {
             return Ok(Outcome::Rollback(value));
         }
         before_commit(conn, &value).await?;

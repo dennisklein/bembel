@@ -66,6 +66,40 @@ pub async fn remove_record(
     Ok(())
 }
 
+/// The first phase of a join write: a record of main gives up its keys,
+/// unique values, edge ends, spans and pack rows. The record row stays; the
+/// second phase writes the merged state with `before: None`. The spans of
+/// integer pools keep their size in the join state of `cx`.
+pub(crate) async fn release(
+    cx: &mut WriteCx<'_>,
+    change: &RecordChange<'_>,
+    is_home: bool,
+) -> Result<()> {
+    let fields: Fields = cx
+        .words
+        .all_fields_of(&change.kind.name)
+        .into_iter()
+        .map(|(path, def)| (path, def.clone()))
+        .collect();
+    let holder = change.id.uuid();
+    for link in pool_links(&fields) {
+        let name = link.name.clone().unwrap_or_default();
+        let (space, branch) = (cx.space.id, cx.branch.id);
+        let spans = primitives::holder_spans(cx.conn, space, branch, holder, &name).await?;
+        if let Some(join) = cx.join.as_mut() {
+            for span in spans {
+                join.parked
+                    .insert((holder, span.pool, name.clone()), span.len());
+            }
+        }
+    }
+    let removal = RecordChange {
+        after: None,
+        ..*change
+    };
+    project(cx, &removal, is_home, &fields).await
+}
+
 async fn project(
     cx: &mut WriteCx<'_>,
     change: &RecordChange<'_>,
@@ -160,9 +194,9 @@ fn key_taken(what: &str, value: &str) -> Problem {
     Problem::new(Code::KeyTaken).detail(format!("the {what} {value:?} exists"))
 }
 
-/// A landscape key on a branch: no active key of another thing, no key of
-/// another thing that the branch proposes, no other record of the branch
-/// with the value.
+/// A landscape key on a branch: no active key of another thing that the
+/// branch does not change, no key of another thing that the branch
+/// proposes, no other record of the branch with the value.
 async fn check_key(
     cx: &mut WriteCx<'_>,
     key: &str,
@@ -173,7 +207,9 @@ async fn check_key(
     let text = canonical_text(value);
     let taken: Option<Uuid> = sqlx::query_scalar(
         "SELECT k.thing FROM thing_key k JOIN thing t ON t.ulid = k.thing \
-         WHERE k.name = $1 AND k.value = $2 AND k.thing <> $3 AND (k.active OR t.branch = $4) \
+         WHERE k.name = $1 AND k.value = $2 AND k.thing <> $3 AND (t.branch = $4 \
+           OR (k.active AND NOT EXISTS (SELECT 1 FROM record r WHERE r.space = $5 \
+             AND r.branch = $4 AND r.thing = k.thing AND r.is_home))) \
          UNION ALL \
          SELECT r.thing FROM record r WHERE r.space = $5 AND r.branch = $4 AND NOT r.deleted \
            AND r.thing <> $3 AND r.vals @> $6 \
@@ -424,13 +460,8 @@ async fn project_pools(
     change: &RecordChange<'_>,
     fields: &Fields,
 ) -> Result<()> {
-    let links: Vec<primitives::PoolLink> = fields
-        .iter()
-        .filter(|(_, d)| d.ty == FieldType::Integer)
-        .filter_map(|(path, def)| primitives::pool_link(path, def))
-        .collect();
     let holder = change.id.uuid();
-    for link in links {
+    for link in pool_links(fields) {
         let name = link.name.clone().unwrap_or_default();
         let after = pool_value(change.after, &link);
         if let Some((pool, _)) = &after
@@ -444,15 +475,22 @@ async fn project_pools(
         let size = match &after {
             Some((pool, lower)) => {
                 let pool = pool.uuid();
+                let brought = brought_size(cx, holder, pool, &name, *lower).await?;
                 if let [span] = current.as_slice()
                     && span.pool == pool
                     && span.lower == *lower
+                    && brought.is_none_or(|size| size == span.len())
                 {
                     continue;
                 }
-                match current.iter().find(|s| s.pool == pool) {
-                    Some(span) => span.len(),
-                    None => known_size(cx, holder, pool, &name, *lower).await?,
+                let had = current.iter().find(|s| s.pool == pool).map(Span::len);
+                let parked = cx
+                    .join
+                    .as_ref()
+                    .and_then(|j| j.parked.get(&(holder, pool, name.clone())).copied());
+                match brought.or(had).or(parked) {
+                    Some(size) => size,
+                    None => known_size(cx, holder, pool, &name).await?,
                 }
             }
             None if current.is_empty() => continue,
@@ -483,28 +521,58 @@ async fn project_pools(
     Ok(())
 }
 
-/// The size of a span that a holder takes for the first time on this
-/// branch: the size of its main span, or of a branch span that starts at
-/// the same number (the span that a join brings), else 1.
-async fn known_size(
+/// The integer pool fields of a kind.
+fn pool_links(fields: &Fields) -> Vec<primitives::PoolLink> {
+    fields
+        .iter()
+        .filter(|(_, d)| d.ty == FieldType::Integer)
+        .filter_map(|(path, def)| primitives::pool_link(path, def))
+        .collect()
+}
+
+/// In a join: the size of the span of the holder that the joining branch
+/// holds at `lower`. The branch can allocate a span of another size.
+async fn brought_size(
     cx: &mut WriteCx<'_>,
     holder: Uuid,
     pool: Uuid,
     name: &str,
     lower: i64,
-) -> Result<i64> {
-    let size: Option<i64> = sqlx::query_scalar(
+) -> Result<Option<i64>> {
+    let Some(branch) = cx.join.as_ref().map(|j| j.branch) else {
+        return Ok(None);
+    };
+    sqlx::query_scalar(
         "SELECT upper(span) - lower(span) FROM pool_span \
-         WHERE space = $1 AND holder = $2 AND pool = $3 AND pool_name = $4 AND NOT deleted \
-           AND ((on_main AND branch = $5) OR (NOT on_main AND lower(span) = $6)) \
-         ORDER BY on_main DESC LIMIT 1",
+         WHERE space = $1 AND branch = $2 AND NOT on_main AND holder = $3 AND pool = $4 \
+           AND pool_name = $5 AND lower(span) = $6 AND NOT deleted \
+         LIMIT 1",
     )
     .bind(cx.space.id)
+    .bind(branch)
     .bind(holder)
     .bind(pool)
     .bind(name)
-    .bind(cx.main)
     .bind(lower)
+    .fetch_optional(&mut *cx.conn)
+    .await
+    .db()
+}
+
+/// The size of a span that a holder takes for the first time on this
+/// branch: the size of its main span, else 1.
+async fn known_size(cx: &mut WriteCx<'_>, holder: Uuid, pool: Uuid, name: &str) -> Result<i64> {
+    let size: Option<i64> = sqlx::query_scalar(
+        "SELECT upper(span) - lower(span) FROM pool_span \
+         WHERE space = $1 AND branch = $2 AND on_main AND holder = $3 AND pool = $4 \
+           AND pool_name = $5 AND NOT deleted \
+         LIMIT 1",
+    )
+    .bind(cx.space.id)
+    .bind(cx.main)
+    .bind(holder)
+    .bind(pool)
+    .bind(name)
     .fetch_optional(&mut *cx.conn)
     .await
     .db()?;

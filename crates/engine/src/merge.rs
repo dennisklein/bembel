@@ -19,6 +19,7 @@ use bembel_rules::WordLookup;
 use serde_json::{Map, Value};
 use uuid::Uuid;
 
+use crate::declare::{self, Change};
 use crate::pack::RecordState;
 
 /// The three versions of one word of the overlay.
@@ -186,6 +187,29 @@ pub fn merge_word(name: &WordName, sides: &WordSides, used: bool) -> WordMerge {
             );
         }
     };
+    // Main never takes a breaking change; see `design/words#breaking-changes`.
+    if let Change::Breaking(items) = declare::classify(&theirs.declaration, &declaration) {
+        let at = |pointer: &str| word_path_get(&ours_json, pointer).cloned();
+        let conflicts = items
+            .into_iter()
+            .map(|item| Conflict {
+                detail: Some(format!("the merged word breaks main: {}", item.reason)),
+                ..word_conflict(
+                    ConflictType::WordBothChanged,
+                    name,
+                    &item.pointer,
+                    [
+                        base_json
+                            .as_ref()
+                            .and_then(|b| word_path_get(b, &item.pointer)),
+                        at(&item.pointer).as_ref(),
+                        word_path_get(&theirs_json, &item.pointer),
+                    ],
+                )
+            })
+            .collect();
+        return WordMerge::conflict(name, conflicts);
+    }
     // The life of a word only goes forward: take the later state.
     let mut state = pick(base.map(|b| b.state), ours.state, theirs.state, |o, t| {
         o.max(t)
@@ -744,9 +768,21 @@ pub struct Lookups {
     pub unique: BTreeMap<(FieldPath, String), Ulid>,
     /// Edges of main at an end: (edge kind, end) to the edges.
     pub ends: BTreeMap<(WordName, Ulid), BTreeSet<Ulid>>,
-    /// The registry state of each referenced thing, with the branch that
-    /// proposes it.
-    pub things: BTreeMap<Ulid, (ThingState, Option<Uuid>)>,
+    /// The registry row of each referenced thing and of each thing of a
+    /// facet. A thing that the registry does not hold is missing.
+    pub things: BTreeMap<Ulid, ThingLook>,
+}
+
+/// What the checks read of a thing in the registry.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ThingLook {
+    /// The id text.
+    pub id: String,
+    /// The full name of the kind in the home.
+    pub kind: String,
+    pub state: ThingState,
+    /// The branch that proposes the thing.
+    pub branch: Option<Uuid>,
 }
 
 /// The keys of [`Lookups`] that the checks of the merged records read.
@@ -777,6 +813,15 @@ impl Merged<'_> {
     /// True when the value at the path is new against main.
     fn is_new(&self, path: &FieldPath, value: &Value) -> bool {
         self.input.theirs.as_ref().and_then(|t| t.values.get(path)) != Some(value)
+    }
+
+    /// The live merged state of a facet that comes to main or that gets a
+    /// new value. Its thing must be active after the join.
+    fn writes_facet(&self) -> Option<&RecordState> {
+        let state = self.live().filter(|_| !self.input.is_home)?;
+        let new =
+            self.input.theirs.is_none() || state.values.iter().any(|(p, v)| self.is_new(p, v));
+        new.then_some(state)
     }
 }
 
@@ -823,6 +868,9 @@ pub fn wanted(records: &[Merged<'_>], words: &dyn WordLookup) -> Wanted {
         let Some(state) = record.live() else {
             continue;
         };
+        if record.writes_facet().is_some() {
+            wanted.things.insert(record.input.thing.ulid);
+        }
         for field in checked(state, words) {
             if !record.is_new(field.path, field.value) {
                 continue;
@@ -845,9 +893,37 @@ pub fn wanted(records: &[Merged<'_>], words: &dyn WordLookup) -> Wanted {
     wanted
 }
 
+/// The conflict of a thing that a reference or a facet needs, by its
+/// registry row: `ref.unknown`, `ref.retired` or `ref.proposed`. `target`
+/// is the kind that the reference names.
+fn thing_conflict(
+    look: Option<&ThingLook>,
+    text: &str,
+    target: Option<&WordRef>,
+    branch: Uuid,
+) -> Option<(ConflictType, &'static str)> {
+    let Some(look) = look.filter(|l| l.id == text) else {
+        return Some((ConflictType::RefUnknown, "the registry holds no such thing"));
+    };
+    if target.is_some_and(|t| t.name.to_string() != look.kind) {
+        return Some((ConflictType::RefUnknown, "the thing is of another kind"));
+    }
+    match (look.state, look.branch) {
+        (ThingState::Retired | ThingState::Discarded, _) => {
+            Some((ConflictType::RefRetired, "the thing is gone"))
+        }
+        (ThingState::Proposed, proposer) if proposer != Some(branch) => Some((
+            ConflictType::RefProposed,
+            "another branch still proposes the thing",
+        )),
+        _ => None,
+    }
+}
+
 /// The checks of the merged records against main: `key.taken`,
-/// `graph.end-full`, `ref.retired` and `ref.proposed`. `branch` is the
-/// branch of the join.
+/// `graph.end-full`, `ref.unknown`, `ref.retired` and `ref.proposed`. A
+/// facet that comes to main or gets a new value needs an active thing.
+/// `branch` is the branch of the join.
 pub fn check_records(
     records: &[Merged<'_>],
     words: &dyn WordLookup,
@@ -887,6 +963,15 @@ pub fn check_records(
         };
         let me = ulid(record);
         let thing = &record.input.thing;
+        if record.writes_facet().is_some()
+            && let Some((ctype, detail)) =
+                thing_conflict(lookups.things.get(&me), &thing.to_string(), None, branch)
+        {
+            conflicts.push(Conflict {
+                detail: Some(format!("a facet of a thing that is not active: {detail}")),
+                ..record_conflict(ctype, thing, None)
+            });
+        }
         for field in checked(state, words) {
             if !record.is_new(field.path, field.value) {
                 continue;
@@ -949,22 +1034,15 @@ pub fn check_records(
                 }
                 seen_ends.entry(entry).or_default().insert(me);
             }
-            match lookups.things.get(&target) {
-                Some((ThingState::Retired | ThingState::Discarded, _)) => {
-                    conflicts.push(Conflict {
-                        ours: Some(field.value.clone()),
-                        detail: Some("the reference points to a thing that is gone".into()),
-                        ..record_conflict(ConflictType::RefRetired, thing, at.clone())
-                    });
-                }
-                Some((ThingState::Proposed, proposer)) if *proposer != Some(branch) => {
-                    conflicts.push(Conflict {
-                        ours: Some(field.value.clone()),
-                        detail: Some("another branch still proposes the thing".into()),
-                        ..record_conflict(ConflictType::RefProposed, thing, at.clone())
-                    });
-                }
-                _ => {}
+            let target_kind = field.def.target.as_ref();
+            if let Some((ctype, detail)) =
+                thing_conflict(lookups.things.get(&target), &text, target_kind, branch)
+            {
+                conflicts.push(Conflict {
+                    ours: Some(field.value.clone()),
+                    detail: Some(format!("the reference: {detail}")),
+                    ..record_conflict(ctype, thing, at.clone())
+                });
             }
         }
     }
@@ -1209,6 +1287,30 @@ mod tests {
         );
         assert_eq!(clash.conflicts[0].ctype, ConflictType::WordBothChanged);
         assert_eq!(clash.conflicts[0].path.as_deref(), Some("/fields/c"));
+        // A merge that breaks main: the branch took its own type of `c`
+        // after a conflict, and main has the other type.
+        let resolved = merge_word(
+            &name,
+            &WordSides {
+                base: Some(theirs.clone()),
+                ours: Some(host_word(
+                    json!({"a": {"type": "string"}, "c": {"type": "integer"}}),
+                    None,
+                )),
+                theirs: Some(theirs.clone()),
+            },
+            false,
+        );
+        assert_eq!(resolved.change, None);
+        assert_eq!(resolved.conflicts[0].ctype, ConflictType::WordBothChanged);
+        assert!(
+            resolved.conflicts[0]
+                .path
+                .as_deref()
+                .is_some_and(|p| p.starts_with("/fields/c")),
+            "{:?}",
+            resolved.conflicts
+        );
         // Retired in main, still used on the branch.
         let mut retired = theirs.clone();
         retired.state = WordState::Retired;
@@ -1267,6 +1369,16 @@ mod tests {
         (input, merge)
     }
 
+    /// The registry row of an active thing.
+    fn look(id: &ThingId, kind: &str) -> ThingLook {
+        ThingLook {
+            id: id.to_string(),
+            kind: kind.into(),
+            state: ThingState::Active,
+            branch: None,
+        }
+    }
+
     #[test]
     fn checks_against_main() {
         let w = words();
@@ -1289,32 +1401,105 @@ mod tests {
         assert!(want.things.contains(&Ulid(9)));
         let branch = Uuid::from_u128(7);
         let mut lookups = Lookups::default();
+        let types = |lookups: &Lookups| -> Vec<ConflictType> {
+            check_records(&refs, &w, lookups, branch)
+                .into_iter()
+                .map(|c| c.ctype)
+                .collect()
+        };
+        // The registry does not hold the group.
+        assert_eq!(types(&lookups), [ConflictType::RefUnknown]);
+        // The group is a host.
+        lookups.things.insert(Ulid(9), look(&id(9), "config/host"));
+        assert_eq!(types(&lookups), [ConflictType::RefUnknown]);
+        lookups.things.insert(Ulid(9), look(&id(9), "config/group"));
         assert!(check_records(&refs, &w, &lookups, branch).is_empty());
         lookups.keys.insert(("fqdn".into(), "h1".into()), Ulid(5));
         lookups
             .unique
             .insert(("config/host.name".parse().unwrap(), "n1".into()), Ulid(6));
-        lookups
-            .things
-            .insert(Ulid(9), (ThingState::Proposed, Some(Uuid::from_u128(8))));
-        let types: Vec<_> = check_records(&refs, &w, &lookups, branch)
-            .into_iter()
-            .map(|c| c.ctype)
-            .collect();
+        lookups.things.insert(
+            Ulid(9),
+            ThingLook {
+                state: ThingState::Proposed,
+                branch: Some(Uuid::from_u128(8)),
+                ..look(&id(9), "config/group")
+            },
+        );
         assert_eq!(
-            types,
+            types(&lookups),
             [
                 ConflictType::KeyTaken,
                 ConflictType::RefProposed,
                 ConflictType::KeyTaken
             ]
         );
-        lookups.things.insert(Ulid(9), (ThingState::Retired, None));
-        let types: Vec<_> = check_records(&refs, &w, &lookups, branch)
-            .into_iter()
-            .map(|c| c.ctype)
-            .collect();
-        assert!(types.contains(&ConflictType::RefRetired));
+        lookups.things.insert(
+            Ulid(9),
+            ThingLook {
+                state: ThingState::Retired,
+                ..look(&id(9), "config/group")
+            },
+        );
+        assert!(types(&lookups).contains(&ConflictType::RefRetired));
+    }
+
+    #[test]
+    fn a_facet_needs_an_active_thing() {
+        let w = words();
+        let facet = |base: Option<Value>, ours: Value| RecordInput {
+            is_home: false,
+            ..input(base.clone(), Some(ours), base)
+        };
+        let created = merged(facet(None, json!({"config/host.role": "a"})), &w);
+        let changed = merged(
+            facet(
+                Some(json!({"config/host.role": "a"})),
+                json!({"config/host.role": "b"}),
+            ),
+            &w,
+        );
+        let check = |record: &(RecordInput, RecordMerge), state: ThingState| {
+            let refs = [Merged {
+                input: &record.0,
+                merge: &record.1,
+            }];
+            assert!(wanted(&refs, &w).things.contains(&Ulid(1)));
+            let mut lookups = Lookups::default();
+            lookups.things.insert(
+                Ulid(1),
+                ThingLook {
+                    state,
+                    branch: Some(Uuid::from_u128(8)),
+                    ..look(&id(1), "config/host")
+                },
+            );
+            check_records(&refs, &w, &lookups, Uuid::from_u128(7))
+                .into_iter()
+                .map(|c| c.ctype)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            check(&created, ThingState::Proposed),
+            [ConflictType::RefProposed]
+        );
+        assert_eq!(
+            check(&changed, ThingState::Discarded),
+            [ConflictType::RefRetired]
+        );
+        // A facet that only loses values needs no check.
+        let removed = merged(
+            facet(
+                Some(json!({"config/host.role": "a", "config/host.fqdn": "x"})),
+                json!({"config/host.role": "a"}),
+            ),
+            &w,
+        );
+        let refs = [Merged {
+            input: &removed.0,
+            merge: &removed.1,
+        }];
+        assert!(wanted(&refs, &w).things.is_empty());
     }
 
     #[test]
@@ -1339,6 +1524,9 @@ mod tests {
             .map(|(input, merge)| Merged { input, merge })
             .collect();
         let mut lookups = Lookups::default();
+        for n in [1, 2, 50] {
+            lookups.things.insert(Ulid(n), look(&id(n), "config/host"));
+        }
         // End b has no limit; end a holds one edge in main.
         lookups.ends.insert(
             ("config/link".parse().unwrap(), Ulid(1)),

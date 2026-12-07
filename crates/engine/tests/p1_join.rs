@@ -53,6 +53,14 @@ fields:
     fx.word_main(extra).await;
     fx.word_main("word: kind\nname: test/old\ndescription: Old.\nfields:\n  x: {type: string}\n")
         .await;
+    let tree = "
+word: kind
+name: test/tree
+description: A tree.
+fields:
+  parent: {type: ref, target: test/tree, parent: true}
+";
+    fx.word_main(tree).await;
     let mut conn = fx.conn().await;
 
     // Main before the branch opens.
@@ -102,6 +110,8 @@ fields:
     let r = fx
         .create_main("test/node", json!({"test/node.name": "r"}))
         .await;
+    let t1 = fx.create_main("test/tree", json!({})).await;
+    let t2 = fx.create_main("test/tree", json!({})).await;
 
     let branch = fx.branch("dns/fix-1").await;
     let other = fx.branch("dns/fix-2").await;
@@ -145,6 +155,19 @@ fields:
     .await;
     fx.create_on(&branch, "test/old", json!({"test/old.x": "a"}))
         .await;
+    // A reference to a thing of another kind.
+    fx.create_on(
+        &branch,
+        "test/node",
+        json!({"test/node.peer": e1.to_string()}),
+    )
+    .await;
+    fx.edit(
+        &on,
+        &t1,
+        Some(values(json!({"test/tree.parent": t2.to_string()}))),
+    )
+    .await;
     let ours: Word = fixtures::word(&format!("{extra}  e: {{type: string}}\n"), 0);
     fx.put_word(&on, ours).await;
 
@@ -170,6 +193,12 @@ fields:
     )
     .await;
     fx.retire_main(&r).await;
+    fx.edit(
+        &BranchSel::Main,
+        &t2,
+        Some(values(json!({"test/tree.parent": t1.to_string()}))),
+    )
+    .await;
     let theirs: Word = fixtures::word(&format!("{extra}  e: {{type: integer}}\n"), 0);
     fx.put_word(&BranchSel::Main, theirs).await;
     fx.retire_word_main("test/old").await;

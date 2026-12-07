@@ -13,17 +13,16 @@ use bembel_core::branch::{
 use bembel_core::command::{ConflictResolve, Take};
 use bembel_core::dto::branches::{AuthorFilter, BranchCreate, BranchesQuery, Reason};
 use bembel_core::event::{Event, EventType};
+use bembel_core::field::FieldType;
 use bembel_core::id::{
     BranchId, ChangeSetId, FieldPath, SpaceName, ThingId, ThingRef, WordName, from_uuid,
     is_branch_name, to_uuid,
 };
 use bembel_core::page::{Page, PageParams};
-use bembel_core::value::check_value;
-use bembel_core::word::{Declaration, Word};
+use bembel_core::word::{Declaration, Word, WordState};
 use bembel_core::{
     Actor, BranchSel, Code, Hold, Permission, Problem, Result, SubjectId, SubjectKind, Values,
 };
-use bembel_rules::WordLookup;
 use bembel_store::landscape::SpaceRow;
 use bembel_store::state::{self, BranchRow, RecordRow, WordRow};
 use bembel_store::{Conn, DbResultExt};
@@ -31,14 +30,15 @@ use serde_json::{Value, json};
 use sqlx::FromRow;
 use uuid::Uuid;
 
+use crate::declare::{self, Change};
 use crate::engine::Engine;
-use crate::merge::{word_path_get, word_path_set};
+use crate::merge::{merge_json, word_path_get, word_path_set};
 use crate::pack::{RecordChange, RecordState};
 use crate::query::PageToken;
 use crate::read::redact_values;
 use crate::wordset::{WordSet, word_of_row};
 use crate::write::WriteCx;
-use crate::{findings, holds, primitives, project};
+use crate::{commands, findings, holds, patch, primitives, project, word_commands};
 
 /// A branch row with the name of its space and the kinds of its subjects.
 #[derive(Debug, Clone, FromRow)]
@@ -198,6 +198,7 @@ pub(crate) async fn emit_on(
         events: Vec::new(),
         touched: BTreeSet::new(),
         words_touched: BTreeSet::new(),
+        join: None,
     };
     let seq = on.emit(etype, thing, word, payload).await?;
     let at = on.now();
@@ -926,11 +927,7 @@ async fn resolve_record(
             }
             Take::Value => {
                 let value = command.value.clone().unwrap_or(Value::Null);
-                let value = match WordLookup::field(&*cx.words, &path) {
-                    Some(def) => check_value(def, &value, &*cx.words)
-                        .map_err(|message| fail("value", &message))?,
-                    None => return Err(fail("path", "the words have no such field")),
-                };
+                let value = resolved_value(cx, index, &kind, &thing, id, &path, &value).await?;
                 payload["value"] = value.clone();
                 after.values.insert(path.clone(), value);
             }
@@ -954,6 +951,58 @@ async fn resolve_record(
         };
         project::put_record(cx, &change, &new).await
     }
+}
+
+/// Checks the value of `take: value` like `record.update` checks a value:
+/// a writable field of an active word, its type and schema, the target of
+/// a reference and the tree rule. Returns the canonical value.
+async fn resolved_value(
+    cx: &mut WriteCx<'_>,
+    index: usize,
+    kind: &Word,
+    thing: &state::ThingRow,
+    id: &ThingId,
+    path: &FieldPath,
+    value: &Value,
+) -> Result<Value> {
+    let at = format!("/commands/{index}/value");
+    let fail = |member: &str, message: &str| {
+        Problem::validation(format!("/commands/{index}/{member}"), message).at_command(index)
+    };
+    let fields = patch::fields_of(cx.words, &kind.name);
+    let Some(def) = fields.get(path) else {
+        return Err(fail("path", "the record has no such field"));
+    };
+    if cx
+        .words
+        .get(&path.word)
+        .is_none_or(|w| w.state == WordState::Retired)
+    {
+        return Err(fail("path", "the word of the field is retired"));
+    }
+    if !def.is_writable() {
+        return Err(fail("path", "the field is read only"));
+    }
+    let value = patch::check_one(def, value, &*cx.words).map_err(|m| fail("value", &m))?;
+    if def.ty == FieldType::Ref {
+        commands::check_ref(cx, def, &value, &at)
+            .await
+            .map_err(|p| p.at_command(index))?;
+    }
+    let parent = match &kind.declaration {
+        Declaration::Kind(decl) if thing.home_space == cx.space.id => {
+            primitives::parent_field(decl)
+        }
+        _ => None,
+    };
+    if parent.as_ref() == Some(path)
+        && let Some(target) = value.as_str().and_then(|t| t.parse::<ThingId>().ok())
+    {
+        primitives::check_tree(cx, id, &target)
+            .await
+            .map_err(|p| p.at_command(index))?;
+    }
+    Ok(value)
 }
 
 async fn resolve_word(
@@ -1030,6 +1079,20 @@ async fn resolve_word(
     }
     let declaration: Declaration = serde_json::from_value(body.clone())
         .map_err(|e| fail("value", &format!("the word is no valid declaration: {e}")))?;
+    // The join merges the word with main; main never takes a breaking change.
+    if let Some(main_word) = &theirs {
+        let mut found = Vec::new();
+        let merged = merge_json(Some(&new_base), &body, &main_word.body, "", &mut found);
+        let parse = |v: Value| serde_json::from_value::<Declaration>(v).ok();
+        if let (true, Some(merged), Some(main_decl)) = (
+            found.is_empty(),
+            parse(merged),
+            parse(main_word.body.clone()),
+        ) && let Change::Breaking(items) = declare::classify(&main_decl, &merged)
+        {
+            return Err(word_commands::breaking("", name, &items).at_command(index));
+        }
+    }
     let notify = last_main_actor(cx, None, Some(&row.name)).await?;
     let payload = json!({
         "word": name.to_string(),

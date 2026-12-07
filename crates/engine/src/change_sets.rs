@@ -182,6 +182,7 @@ impl Engine {
                 events: Vec::new(),
                 touched: BTreeSet::new(),
                 words_touched: BTreeSet::new(),
+                join: None,
             };
             body(&mut cx, i).await?;
             if !cx.events.is_empty() {

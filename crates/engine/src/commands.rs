@@ -416,24 +416,34 @@ async fn check_refs(
         let Some(def) = fields.get(path).filter(|d| d.ty == FieldType::Ref) else {
             continue;
         };
-        let at = patch::set_pointer(pointer, path);
-        let Some(id) = value.as_str().and_then(|t| t.parse::<ThingId>().ok()) else {
-            return Err(ref_unknown(&at, format!("{value} is no thing id")));
-        };
-        let Some(thing) = visible_thing(cx, &id).await? else {
-            return Err(ref_unknown(
-                &at,
-                format!("no active or proposed thing {id} is visible on this branch"),
-            ));
-        };
-        if let Some(target) = &def.target
-            && thing.kind != target.name.to_string()
-        {
-            return Err(ref_unknown(
-                &at,
-                format!("{id} is a {}, not a {}", thing.kind, target.name),
-            ));
-        }
+        check_ref(cx, def, value, &patch::set_pointer(pointer, path)).await?;
+    }
+    Ok(())
+}
+
+/// Checks the target of one `ref` value. `at` is the pointer of the value.
+pub(crate) async fn check_ref(
+    cx: &mut WriteCx<'_>,
+    def: &FieldDef,
+    value: &Value,
+    at: &str,
+) -> Result<()> {
+    let Some(id) = value.as_str().and_then(|t| t.parse::<ThingId>().ok()) else {
+        return Err(ref_unknown(at, format!("{value} is no thing id")));
+    };
+    let Some(thing) = visible_thing(cx, &id).await? else {
+        return Err(ref_unknown(
+            at,
+            format!("no active or proposed thing {id} is visible on this branch"),
+        ));
+    };
+    if let Some(target) = &def.target
+        && thing.kind != target.name.to_string()
+    {
+        return Err(ref_unknown(
+            at,
+            format!("{id} is a {}, not a {}", thing.kind, target.name),
+        ));
     }
     Ok(())
 }

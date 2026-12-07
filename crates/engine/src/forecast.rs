@@ -9,8 +9,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use async_trait::async_trait;
 use bembel_core::branch::{
-    ChangeKind, Conflict, Forecast, ForecastCounts, ForecastFindings, ForecastResult, HoldState,
-    MergedRecord, MergedWord,
+    ChangeKind, Conflict, ConflictType, Forecast, ForecastCounts, ForecastFindings, ForecastResult,
+    HoldState, MergedRecord, MergedWord,
 };
 use bembel_core::event::EventType;
 use bembel_core::id::{
@@ -29,13 +29,15 @@ use uuid::Uuid;
 
 use crate::branches::{self, not_main, state_of, wrong_state};
 use crate::engine::Engine;
-use crate::merge::{self, Lookups, Merged, RecordInput, RecordMerge, WordMerge, WordSides};
+use crate::merge::{
+    self, Lookups, Merged, RecordInput, RecordMerge, ThingLook, WordMerge, WordSides,
+};
 use crate::pack::{RecordChange, RecordState};
 use crate::read::{is_redacted, redact_values};
 use crate::rules_run::{self, Impact};
 use crate::wordset::{WordSet, word_of_row};
-use crate::write::WriteCx;
-use crate::{gates, holds, project, word_commands};
+use crate::write::{JoinState, TxMode, WriteCx};
+use crate::{gates, holds, primitives, project, word_commands};
 
 /// The rules step of a join. The engine runs the rule run of the space;
 /// tests give their own findings.
@@ -326,18 +328,76 @@ async fn load_lookups(cx: &mut WriteCx<'_>, wanted: &merge::Wanted) -> Result<Lo
     }
     if !wanted.things.is_empty() {
         let ids: Vec<Uuid> = wanted.things.iter().map(|u| to_uuid(*u)).collect();
-        let rows: Vec<(Uuid, String, Option<Uuid>)> =
-            sqlx::query_as("SELECT ulid, state, branch FROM thing WHERE ulid = ANY($1)")
-                .bind(&ids)
-                .fetch_all(&mut *cx.conn)
-                .await
-                .db()?;
-        for (ulid, state, branch) in rows {
+        let rows: Vec<(Uuid, String, String, String, Option<Uuid>)> = sqlx::query_as(
+            "SELECT ulid, id_text, kind, state, branch FROM thing WHERE ulid = ANY($1)",
+        )
+        .bind(&ids)
+        .fetch_all(&mut *cx.conn)
+        .await
+        .db()?;
+        for (ulid, id, kind, state, branch) in rows {
             let state: ThingState = state.parse().map_err(Problem::internal)?;
-            lookups.things.insert(from_uuid(ulid), (state, branch));
+            let look = ThingLook {
+                id,
+                kind,
+                state,
+                branch,
+            };
+            lookups.things.insert(from_uuid(ulid), look);
         }
     }
     Ok(lookups)
+}
+
+/// The main records outside the overlay that hold values of retired words.
+/// The join removes these values: each record comes as an input whose
+/// base, ours and theirs are its main state.
+async fn holders_of_retired(
+    cx: &mut WriteCx<'_>,
+    branch: Uuid,
+    retired: &BTreeSet<WordName>,
+) -> Result<Vec<(RecordInput, i64)>> {
+    if retired.is_empty() {
+        return Ok(Vec::new());
+    }
+    let names: Vec<String> = retired.iter().map(ToString::to_string).collect();
+    let rows: Vec<RecordRow> = sqlx::query_as(
+        "SELECT r.space, r.branch, r.thing, r.is_home, r.vals, r.estimates, r.sketch, r.lc_state, \
+         r.deleted, r.base, r.base_seq, r.seq FROM record r \
+         WHERE r.space = $1 AND r.branch = $2 AND NOT r.deleted \
+           AND EXISTS (SELECT 1 FROM jsonb_object_keys(r.vals) k \
+             WHERE split_part(k, '.', 1) = ANY($3)) \
+           AND NOT EXISTS (SELECT 1 FROM record o \
+             WHERE o.space = $1 AND o.branch = $4 AND o.thing = r.thing) \
+         ORDER BY r.thing LIMIT $5",
+    )
+    .bind(cx.space.id)
+    .bind(cx.main)
+    .bind(&names)
+    .bind(branch)
+    // One more than the limit of the join: more records give 422.
+    .bind(i64::from(cx.engine.config.join.max_records) + 1)
+    .fetch_all(&mut *cx.conn)
+    .await
+    .db()?;
+    let mut out = Vec::with_capacity(rows.len());
+    for row in rows {
+        let thing = state::thing(cx.conn, row.thing)
+            .await
+            .db()?
+            .ok_or_else(|| Problem::internal("a record without a thing"))?;
+        let main = RecordState::of_row(&row)?;
+        let input = RecordInput {
+            kind: thing.kind.parse().map_err(Problem::internal)?,
+            thing: thing.id_text.parse().map_err(Problem::internal)?,
+            is_home: row.is_home,
+            base: Some(main.clone()),
+            ours: Some(main.clone()),
+            theirs: Some(main),
+        };
+        out.push((input, row.seq));
+    }
+    Ok(out)
 }
 
 /// The result of the join steps.
@@ -371,7 +431,7 @@ pub(crate) async fn run_steps(
     }
     let main_head = cx.lock.head();
     let words_version = cx.lock.words_version();
-    let inputs = load_inputs(cx, branch).await?;
+    let mut inputs = load_inputs(cx, branch).await?;
 
     // Words step.
     let main_words: BTreeMap<WordName, Word> = cx
@@ -392,15 +452,37 @@ pub(crate) async fn run_steps(
         .map(|w| w.name.clone())
         .collect();
 
-    // Data step.
+    // Four eyes: main uses a word that the branch retires. The check reads
+    // main before the write.
+    let retires_used = retires_used_word(cx, &retired).await?;
+
+    // Data step. The retire of a word removes its values from all records
+    // of main, also from those that the branch did not change.
+    for (input, seq) in holders_of_retired(cx, branch.id, &retired).await? {
+        inputs
+            .record_seqs
+            .insert(input.thing.to_string(), (Some(seq), seq));
+        inputs.records.push(input);
+    }
+    let max = cx.engine.config.join.max_records as usize;
+    if inputs.records.len() > max {
+        return Err(Problem::new(Code::JoinTooLarge).detail(format!(
+            "the join changes {} records; at most {max}",
+            inputs.records.len()
+        )));
+    }
     let mut merges: Vec<RecordMerge> = inputs
         .records
         .iter()
         .map(|input| merge::merge_record(input, &*cx.words))
         .collect();
     for merge in &mut merges {
-        if let Some(state) = merge.merged.as_mut() {
-            merge::drop_words(state, &retired);
+        if let Some(state) = merge.merged.as_mut()
+            && merge::drop_words(state, &retired)
+            && merge.change.is_none()
+            && merge.conflicts.is_empty()
+        {
+            merge.change = Some(ChangeKind::Changed);
         }
     }
     let pairs: Vec<Merged<'_>> = inputs
@@ -434,11 +516,31 @@ pub(crate) async fn run_steps(
     for merged in &word_merges {
         words_changed |= apply_word(cx, branch, merged).await?;
     }
-    for pair in &pairs {
-        if pair.merge.change.is_some() && !blocked.contains(&pair.input.thing.ulid) {
-            apply_record(cx, branch, pair).await?;
+    cx.join = Some(JoinState {
+        branch: branch.id,
+        ..JoinState::default()
+    });
+    let applied: Vec<&Merged<'_>> = pairs
+        .iter()
+        .filter(|p| p.merge.change.is_some() && !blocked.contains(&p.input.thing.ulid))
+        .collect();
+    // First the records that change or leave main give up their keys,
+    // unique values, edge ends, spans and pack rows. Then the merged
+    // records take theirs. So a branch can move a value from one record to
+    // another, or swap two values, in any order of the records.
+    let mut released = BTreeSet::new();
+    for pair in &applied {
+        if release_record(cx, pair).await? {
+            released.insert(pair.input.thing.ulid);
         }
     }
+    for pair in &applied {
+        let released = released.contains(&pair.input.thing.ulid);
+        apply_record(cx, branch, pair, released).await?;
+    }
+    conflicts.extend(check_tree(cx, &applied).await?);
+    merge::sort_conflicts(&mut conflicts);
+    cx.join = None;
 
     // Rules step.
     let impact = Impact::of(cx);
@@ -481,7 +583,7 @@ pub(crate) async fn run_steps(
 
     let counts = merge::counts(merges.iter().filter_map(|m| m.change));
     let bulk = counts.retired + counts.deleted > u64::from(cx.engine.config.join.bulk_threshold);
-    let four_eyes = bulk || retires_used_word(cx, &retired).await?;
+    let four_eyes = bulk || retires_used;
 
     let result = ForecastResult {
         words: word_merges.iter().filter_map(merged_word).collect(),
@@ -618,17 +720,103 @@ async fn apply_word(cx: &mut WriteCx<'_>, branch: &BranchRow, merged: &WordMerge
     Ok(true)
 }
 
-/// Writes one merged record into main and moves its thing.
-async fn apply_record(cx: &mut WriteCx<'_>, branch: &BranchRow, pair: &Merged<'_>) -> Result<()> {
+/// The kind of a merged record in the words of `cx`.
+fn kind_of(cx: &WriteCx<'_>, input: &RecordInput) -> Word {
+    cx.words
+        .get(&input.kind)
+        .cloned()
+        .unwrap_or_else(|| stand_in_kind(&input.kind))
+}
+
+/// The first phase of the write: a record of main that the join changes in
+/// its values, or that leaves main, gives up its projections. True when it
+/// did.
+async fn release_record(cx: &mut WriteCx<'_>, pair: &Merged<'_>) -> Result<bool> {
+    let input = pair.input;
+    let Some(theirs) = input.theirs.as_ref() else {
+        return Ok(false);
+    };
+    let same = pair
+        .merge
+        .merged
+        .as_ref()
+        .is_some_and(|m| m.values == theirs.values);
+    let live = matches!(
+        pair.merge.change,
+        Some(ChangeKind::Created | ChangeKind::Changed)
+    );
+    if same && live {
+        return Ok(false);
+    }
+    let kind = kind_of(cx, input);
+    let change = RecordChange {
+        id: &input.thing,
+        kind: &kind,
+        before: Some(theirs),
+        after: None,
+    };
+    project::release(cx, &change, input.is_home).await?;
+    Ok(true)
+}
+
+/// Checks the tree rule on main after the write, for each merged record
+/// with a new parent: no cycle, a depth of at most 32.
+async fn check_tree(cx: &mut WriteCx<'_>, applied: &[&Merged<'_>]) -> Result<Vec<Conflict>> {
+    let mut conflicts = Vec::new();
+    for pair in applied {
+        let input = pair.input;
+        let Some(merged) = pair.merge.merged.as_ref().filter(|_| input.is_home) else {
+            continue;
+        };
+        let kind = kind_of(cx, input);
+        let Declaration::Kind(decl) = &kind.declaration else {
+            continue;
+        };
+        let Some(path) = primitives::parent_field(decl) else {
+            continue;
+        };
+        let value = merged.values.get(&path);
+        let before = input.theirs.as_ref().and_then(|t| t.values.get(&path));
+        let Some(parent) = value
+            .filter(|v| Some(*v) != before)
+            .and_then(Value::as_str)
+            .and_then(|t| t.parse::<ThingId>().ok())
+        else {
+            continue;
+        };
+        match primitives::check_tree(cx, &input.thing, &parent).await {
+            Ok(()) => {}
+            Err(problem) if problem.code == Code::TreeCycle => conflicts.push(Conflict {
+                ctype: ConflictType::TreeCycle,
+                thing: Some(input.thing.clone()),
+                word: None,
+                path: Some(path.to_string()),
+                base: None,
+                ours: value.cloned(),
+                theirs: before.cloned(),
+                detail: problem.detail,
+            }),
+            Err(problem) => return Err(problem),
+        }
+    }
+    Ok(conflicts)
+}
+
+/// Writes one merged record into main and moves its thing. `released`: the
+/// first phase took the projections of the main record away.
+async fn apply_record(
+    cx: &mut WriteCx<'_>,
+    branch: &BranchRow,
+    pair: &Merged<'_>,
+    released: bool,
+) -> Result<()> {
     let input = pair.input;
     let Some(change) = pair.merge.change else {
         return Ok(());
     };
-    let kind = cx
-        .words
-        .get(&input.kind)
-        .cloned()
-        .unwrap_or_else(|| stand_in_kind(&input.kind));
+    let kind = kind_of(cx, input);
+    // After the first phase main holds no projections of the record.
+    let before = input.theirs.as_ref().filter(|_| !released);
     let merged = pair.merge.merged.as_ref();
     let etype = match change {
         ChangeKind::Created => EventType::RecordCreated,
@@ -675,7 +863,7 @@ async fn apply_record(cx: &mut WriteCx<'_>, branch: &BranchRow, pair: &Merged<'_
             let record = RecordChange {
                 id: &input.thing,
                 kind: &kind,
-                before: input.theirs.as_ref(),
+                before,
                 after: Some(state),
             };
             project::put_record(cx, &record, &row).await?;
@@ -699,7 +887,7 @@ async fn apply_record(cx: &mut WriteCx<'_>, branch: &BranchRow, pair: &Merged<'_
             let record = RecordChange {
                 id: &input.thing,
                 kind: &kind,
-                before: input.theirs.as_ref(),
+                before,
                 after: None,
             };
             if input.theirs.is_some() {
@@ -839,8 +1027,13 @@ impl Engine {
     ) -> Result<Forecast> {
         self.require(actor, Some(space), Permission::JoinRequest)
             .await?;
+        // The forecast reads all spaces in one snapshot.
+        let mode = TxMode {
+            dry_run: true,
+            snapshot: true,
+        };
         let (id, steps, shown, at) = self
-            .write(actor, space, &BranchSel::Main, true, |cx| {
+            .write_with(actor, space, &BranchSel::Main, mode, |cx| {
                 Box::pin(async {
                     let row = branches::branch_in(cx, branch).await?;
                     not_main(&row, "forecast")?;

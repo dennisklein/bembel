@@ -274,6 +274,9 @@ enum KeyStep {
     Main(u8),
     OnA(u8),
     OnB(u8),
+    /// The branch swaps the names of the first two nodes of main.
+    SwapA,
+    SwapB,
     JoinA,
     JoinB,
 }
@@ -284,6 +287,8 @@ fn key_steps() -> impl Strategy<Value = Vec<KeyStep>> {
         name.clone().prop_map(KeyStep::Main),
         name.clone().prop_map(KeyStep::OnA),
         name.prop_map(KeyStep::OnB),
+        Just(KeyStep::SwapA),
+        Just(KeyStep::SwapB),
         Just(KeyStep::JoinA),
         Just(KeyStep::JoinB),
     ];
@@ -308,6 +313,7 @@ async fn run_keys(pool: &PgPool, case: u32, steps: Vec<KeyStep>) {
     let mut opened = 0;
     let mut a = fx.branch("a0").await;
     let mut b = fx.branch("b0").await;
+    let mut mains: Vec<ThingId> = Vec::new();
     for step in steps {
         match step {
             KeyStep::Main(n) => {
@@ -324,7 +330,32 @@ async fn run_keys(pool: &PgPool, case: u32, steps: Vec<KeyStep>) {
                         .create_main("test/node", json!({"test/node.name": name}))
                         .await;
                     put_key(&fx, &id, &name, true).await;
+                    mains.push(id);
                 }
+            }
+            KeyStep::SwapA | KeyStep::SwapB => {
+                let on = if matches!(step, KeyStep::SwapA) {
+                    &a
+                } else {
+                    &b
+                };
+                let [x, y, ..] = mains.as_slice() else {
+                    continue;
+                };
+                let name = |values: Option<Values>| {
+                    values.and_then(|v| v.get(&"test/node.name".parse().unwrap()).cloned())
+                };
+                let (Some(nx), Some(ny)) =
+                    (name(fx.main_values(x).await), name(fx.main_values(y).await))
+                else {
+                    continue;
+                };
+                let on = BranchSel::Id(on.id);
+                let set = |n: &serde_json::Value| {
+                    Some(serde_json::from_value(json!({"test/node.name": n})).unwrap())
+                };
+                fx.edit(&on, x, set(&ny)).await;
+                fx.edit(&on, y, set(&nx)).await;
             }
             KeyStep::OnA(n) | KeyStep::OnB(n) => {
                 let on = if matches!(step, KeyStep::OnA(_)) {
@@ -351,17 +382,21 @@ async fn run_keys(pool: &PgPool, case: u32, steps: Vec<KeyStep>) {
                     opened += 1;
                     *on = fx.branch(&format!("j{opened}")).await;
                 } else {
-                    assert!(
-                        forecast
-                            .result
-                            .conflicts
-                            .iter()
-                            .all(|c| c.ctype == ConflictType::KeyTaken)
-                    );
+                    assert!(forecast.result.conflicts.iter().all(|c| matches!(
+                        c.ctype,
+                        ConflictType::KeyTaken | ConflictType::FieldBothChanged
+                    )));
                 }
             }
         }
     }
+}
+
+/// Property 5 with a branch that swaps the keys of two things of main.
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_swap_of_keys_joins(pool: PgPool) {
+    use KeyStep::{JoinA, JoinB, Main, SwapA, SwapB};
+    run_keys(&pool, 0, vec![Main(0), Main(1), SwapA, SwapB, JoinA, JoinB]).await;
 }
 
 /// Property 5 with landscape keys on main and on two branches.
