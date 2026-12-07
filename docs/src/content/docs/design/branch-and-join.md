@@ -107,6 +107,7 @@ A change set spans spaces: one id, one branch in each space that it touches. Eac
 
 - A record on one branch of the set may refer to a thing that another branch of the set proposes. The data step then gives the conflict `ref.proposed` until that branch joins. So the proposing branch joins first.
 - `change-sets.stop` closes all open branches of the set and releases its holds.
+- A stop of a stopped set changes nothing and gives the set. Of two stops at the same time, one stops the set; both give the stopped set.
 - The stop takes the sequence locks of the spaces of the set, then a lock on the change set row. When the set has a branch or a hold in another space at that point, the stop starts again with that space.
 - `change-sets.add-space`, `branches.create` with `change_set` and `holds.create` read the change set row with a share lock. So they wait for a running stop and then see the set as stopped.
 

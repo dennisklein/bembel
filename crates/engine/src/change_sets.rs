@@ -9,6 +9,7 @@
 use std::any::Any;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use bembel_core::branch::{Branch, ChangeSet, ChangeSetState, HoldState, Visibility};
 use bembel_core::dto::branches::{ChangeSetAddSpace, ChangeSetCreate, ChangeSetsQuery, Reason};
@@ -633,7 +634,15 @@ impl Engine {
         // the change set row. Then the stop starts again with that space.
         loop {
             let more: Mutex<Vec<SpaceName>> = Mutex::new(Vec::new());
-            let result = self.stop_once(actor, id, at, &reason, &spaces, &more).await;
+            let before = AtomicBool::new(false);
+            let result = self
+                .stop_once(actor, id, at, &reason, &spaces, &more, &before)
+                .await;
+            if before.load(Ordering::SeqCst) {
+                // Another stop came first: its answer is the answer.
+                let mut conn = self.pool.acquire().await.db()?;
+                return self.change_set_by_id(&mut conn, actor, id).await;
+            }
             let more = more
                 .into_inner()
                 .map_err(|_| Problem::internal("a poisoned lock"))?;
@@ -651,7 +660,9 @@ impl Engine {
 
     /// One attempt of `change-sets.stop` with the locks of `spaces`. Puts
     /// the spaces of the set outside `spaces` into `more` and rolls back.
-    /// The answer comes from the transaction of the stop.
+    /// Sets `before` and rolls back when another stop came first. The
+    /// answer comes from the transaction of the stop.
+    #[allow(clippy::too_many_arguments)]
     async fn stop_once(
         &self,
         actor: &Actor,
@@ -660,6 +671,7 @@ impl Engine {
         reason: &Option<String>,
         spaces: &[SpaceName],
         more: &Mutex<Vec<SpaceName>>,
+        before: &AtomicBool,
     ) -> Result<ChangeSet> {
         self.write_spaces(
             actor,
@@ -675,6 +687,7 @@ impl Engine {
                     .await
                     .db()?;
                     if stopped.rows_affected() == 0 {
+                        before.store(true, Ordering::SeqCst);
                         return Err(Problem::new(bembel_core::Code::BranchNotOpen)
                             .detail("the change set is stopped"));
                     }
