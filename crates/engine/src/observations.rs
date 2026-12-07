@@ -721,7 +721,9 @@ impl Engine {
     }
 
     /// `observations.post`: stores the observations of one source. A bad
-    /// item goes to `rejected`; the others count as `accepted`.
+    /// item goes to `rejected`; the others count as `accepted`. The meter
+    /// counts both only for a call that succeeds, so a retry of a failed
+    /// call counts its items once.
     pub async fn observations_post(
         &self,
         actor: &Actor,
@@ -783,19 +785,21 @@ impl Engine {
             }
         }
         result.accepted = accepted.len();
+        self.observe(actor, space, &row, main, &words, &batch.source, &accepted)
+            .await?;
+        self.meter
+            .observations(space, &batch.source, "accepted", accepted.len() as u64);
         self.meter.observations(
             space,
             &batch.source,
             "rejected",
             result.rejected.len() as u64,
         );
-        self.observe(actor, space, &row, main, &words, &batch.source, &accepted)
-            .await?;
         Ok(result)
     }
 
     /// Stores checked observations of one source and refreshes the drift
-    /// of their fields.
+    /// of their fields. The caller counts them when the call succeeds.
     #[allow(clippy::too_many_arguments)]
     pub async fn observe(
         &self,
@@ -819,8 +823,6 @@ impl Engine {
         }
         let pending = refresh_drift(&mut tx, row.id, main, words, &pairs, now).await?;
         tx.commit().await.db()?;
-        self.meter
-            .observations(space, source, "accepted", items.len() as u64);
         if !pending.is_empty() {
             self.drift_apply(actor, space, &pending).await?;
         }

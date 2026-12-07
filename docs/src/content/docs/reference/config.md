@@ -210,7 +210,7 @@ The server serves Prometheus metrics on `metrics_listen` at `/metrics`. Alerts: 
 | `bembel_rule_evaluations_total` | counter | `result` | Evaluations of a rule for one record. `result`: `pass`, `finding`, `error` or `cost` (over the cost limit). |
 | `bembel_open_branches` | gauge | `space` | Branches in the state `open`, `review` or `approved`. |
 | `bembel_active_holds` | gauge | `space` | Active holds. |
-| `bembel_observations_total` | counter | `space`, `source`, `result` | Observed values. `result`: `accepted` or `rejected`. |
+| `bembel_observations_total` | counter | `space`, `source`, `result` | Observed values of the calls that succeed. `result`: `accepted` or `rejected`. |
 | `bembel_export_builds_total` | counter | `target`, `result` | Export builds. `result`: `built`, `failed`, `unchanged` or `error`. |
 | `bembel_export_last_pull_timestamp_seconds` | gauge | `target` | The time of the last pull of an export target. |
 | `bembel_db_pool_connections` | gauge | `state` | Connections of the database pool. `state`: `active` or `idle`. |

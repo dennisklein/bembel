@@ -538,3 +538,75 @@ async fn long_durations_of_a_word_stop_at_the_end_of_time(pool: PgPool) {
         .unwrap();
     assert_eq!(result.events[0].data["adopted"]["source"], "ansible");
 }
+
+/// Counts the observations that the engine meters, by result.
+#[derive(Default)]
+struct Counted(std::sync::Mutex<std::collections::BTreeMap<String, u64>>);
+
+impl bembel_engine::Meter for Counted {
+    fn observations(&self, _: &bembel_core::SpaceName, _: &str, result: &str, count: u64) {
+        *self.0.lock().unwrap().entry(result.to_owned()).or_default() += count;
+    }
+}
+
+#[sqlx::test(migrator = "bembel_store::MIGRATOR")]
+async fn a_retried_call_counts_its_observations_once(pool: PgPool) {
+    use std::sync::Arc;
+
+    let mut config = bembel_core::Config::default();
+    config.limits.lock_wait = std::time::Duration::from_millis(200);
+    let mut s = p8_seed::seed_with(
+        pool,
+        config,
+        Arc::new(bembel_rules::NoRules),
+        Arc::new(bembel_engine::AllowAll),
+    )
+    .await;
+    let counted = Arc::new(Counted::default());
+    s.engine.meter = counted.clone();
+    let h = setup(&s).await;
+    let cfg = name("cfg");
+    let post = batch(
+        "ansible",
+        json!([
+            {"thing": h.to_string(), "field": "config/host.os-image", "value": "rocky-9.5",
+             "as_of": hours_ago(&s, 0)},
+            {"thing": h.to_string(), "field": "config/host.serial", "value": "X1",
+             "as_of": hours_ago(&s, 0)},
+        ]),
+    );
+    s.engine
+        .observations_post(&s.actor, &cfg, &post)
+        .await
+        .unwrap();
+    let counts = || counted.0.lock().unwrap().clone();
+    assert_eq!(counts()["accepted"], 1);
+    assert_eq!(counts()["rejected"], 1);
+
+    // The drift is due an hour later. Another write holds the sequence
+    // lock: the observations commit, the drift write fails, the call
+    // gives 409.
+    s.clock.advance(SignedDuration::from_mins(61));
+    let mut holder = s.pool.begin().await.unwrap();
+    sqlx::query("SELECT 1 FROM space WHERE name = 'cfg' FOR NO KEY UPDATE")
+        .execute(&mut *holder)
+        .await
+        .unwrap();
+    let problem = s
+        .engine
+        .observations_post(&s.actor, &cfg, &post)
+        .await
+        .unwrap_err();
+    assert!(problem.is(Code::SpaceBusy), "{problem:?}");
+    assert_eq!(counts()["accepted"], 1);
+    assert_eq!(counts()["rejected"], 1);
+    holder.rollback().await.unwrap();
+
+    // The client tries again: its items count once.
+    s.engine
+        .observations_post(&s.actor, &cfg, &post)
+        .await
+        .unwrap();
+    assert_eq!(counts()["accepted"], 2);
+    assert_eq!(counts()["rejected"], 2);
+}

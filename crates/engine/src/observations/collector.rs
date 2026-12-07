@@ -423,7 +423,10 @@ impl Engine {
             }
         }
         self.observe(actor, &space, &row, main, &words, SOURCE, &items)
-            .await
+            .await?;
+        self.meter
+            .observations(&space, SOURCE, "accepted", items.len() as u64);
+        Ok(())
     }
 }
 

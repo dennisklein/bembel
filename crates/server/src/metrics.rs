@@ -152,7 +152,7 @@ static METRICS: LazyLock<(Metrics, Vec<About>)> = LazyLock::new(|| {
         active_holds: b.gauge("bembel_active_holds", "Active holds.", &["space"]),
         observations: b.counter(
             "bembel_observations_total",
-            "Observed values. `result`: `accepted` or `rejected`.",
+            "Observed values of the calls that succeed. `result`: `accepted` or `rejected`.",
             &["space", "source", "result"],
         ),
         export_builds: b.counter(
