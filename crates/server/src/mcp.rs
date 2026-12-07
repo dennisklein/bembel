@@ -33,6 +33,7 @@ use serde_json::{Map, Value, json};
 
 use crate::call::Route;
 use crate::dispatch::{self, BEMBEL_ORIGIN};
+use crate::security::{AuditEntry, CallInfo};
 use crate::state::AppState;
 use crate::{api, problem};
 
@@ -106,7 +107,24 @@ async fn handle(state: AppState, routes: Arc<Vec<Route>>, request: Request) -> R
                 Problem::new(Code::AuthInvalidToken).detail("/mcp takes only agent tokens"),
             );
         }
-        Err(problem) => return refuse(problem),
+        Err(refusal) => {
+            // A refused subject gets an audit row, as on the REST routes.
+            let entry = AuditEntry {
+                actor: refusal.actor.as_ref(),
+                operation: MCP_ENTRY.name,
+                call: CallInfo {
+                    path: &[],
+                    query: None,
+                    body: None,
+                },
+                status: refusal.problem.status,
+                problem: Some(&refusal.problem),
+                call_id: &call_id,
+                object_space: None,
+            };
+            state.audit.record(&state, &entry).await;
+            return refuse(refusal.problem);
+        }
     }
 
     let tools = Tools { state, routes };

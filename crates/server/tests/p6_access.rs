@@ -739,6 +739,85 @@ async fn audit_rows_for_allowed_and_refused_calls(pool: PgPool) {
 }
 
 #[sqlx::test(migrator = "bembel_store::MIGRATOR")]
+async fn authenticator_refusals_leave_audit_rows(pool: PgPool) {
+    let w = world(pool).await;
+    let s = &w.state;
+    let mut c = conn(s).await;
+    let all = ["read", "write"];
+    let (personal, _) = mint(&mut c, w.alice, TokenKind::Personal, &all, None, days(1)).await;
+    let agent = db::subject(&mut c, SubjectKind::Agent, "alice/helper", Some(w.alice)).await;
+    let (agent, _) = mint(&mut c, agent, TokenKind::Agent, &all, None, days(1)).await;
+
+    // An agent joins: 403 join.approver-kind.
+    let path = format!("/v1/spaces/cfg/branches/br_{ULID}/join");
+    let reply = post(
+        s,
+        &path,
+        &Cred::Bearer(agent),
+        json!({"forecast_hash": "00"}),
+    )
+    .await;
+    assert_eq!(reply.code(), "join.approver-kind", "{:?}", reply.body);
+    // A token on a session-only entry: 403 auth.session-required.
+    let reply = get(s, "/v1/grants?space=cfg", &Cred::Bearer(personal.clone())).await;
+    assert_eq!(reply.code(), "auth.session-required", "{:?}", reply.body);
+    // A personal token on /mcp: 403.
+    let request = http::Request::post("/mcp")
+        .header(http::header::AUTHORIZATION, format!("Bearer {personal}"))
+        .header(http::header::CONTENT_TYPE, "application/json")
+        .header(http::header::ACCEPT, "application/json, text/event-stream")
+        .body(axum::body::Body::from(
+            json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}).to_string(),
+        ))
+        .unwrap();
+    let reply = send(s, request).await;
+    assert_eq!(reply.status, StatusCode::FORBIDDEN, "{:?}", reply.body);
+    // A browser write without the CSRF value: 403.
+    let Cred::Browser { secret, .. } = session(s, w.alice, Kind::Browser).await else {
+        unreachable!()
+    };
+    let reply = post(s, "/v1/agents", &Cred::Cli(secret), json!({"name": "x"})).await;
+    assert_eq!(reply.status, StatusCode::FORBIDDEN, "{:?}", reply.body);
+
+    let rows: Vec<(String, uuid::Uuid, String, Value)> = sqlx::query_as(
+        "SELECT operation, actor, origin, detail FROM audit_access \
+         WHERE outcome = 'denied' ORDER BY id",
+    )
+    .fetch_all(&mut *c)
+    .await
+    .unwrap();
+    let found: Vec<(&str, &str, &str)> = rows
+        .iter()
+        .map(|(op, _, origin, detail)| {
+            (
+                op.as_str(),
+                origin.as_str(),
+                detail["code"].as_str().unwrap_or_default(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        found,
+        [
+            ("branches.join", "mcp", "join.approver-kind"),
+            ("grants.list", "cli", "auth.session-required"),
+            ("mcp.connect", "cli", "permission.denied"),
+            ("agents.create", "ui", "permission.denied"),
+        ]
+    );
+    // The agent row names the agent; the others name alice.
+    assert_ne!(rows[0].1, w.alice.uuid());
+    assert!(rows[1..].iter().all(|r| r.1 == w.alice.uuid()));
+    // The space of the path goes into the row.
+    let space: Option<i16> =
+        sqlx::query_scalar("SELECT space FROM audit_access WHERE operation = 'branches.join'")
+            .fetch_one(&mut *c)
+            .await
+            .unwrap();
+    assert_eq!(space, Some(w.cfg));
+}
+
+#[sqlx::test(migrator = "bembel_store::MIGRATOR")]
 async fn audit_rows_name_the_space_of_the_object(pool: PgPool) {
     let w = world(pool).await;
     let s = &w.state;

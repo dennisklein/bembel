@@ -15,6 +15,7 @@ use super::oidc::{self, Provider, TokenResult};
 use super::secret::{self, Sealer};
 use super::standard::Standard;
 use super::store;
+use crate::security::Refusal;
 
 /// A session ends after this idle time.
 pub const IDLE: SignedDuration = SignedDuration::from_hours(8);
@@ -106,31 +107,48 @@ pub async fn open(
 }
 
 /// The actor of a session cookie. A browser write needs the CSRF value and
-/// the `Origin` of `public_url`.
+/// the `Origin` of `public_url`; its refusal carries the actor.
 pub(super) async fn actor(
     standard: &Standard,
     conn: &mut Conn,
     parts: &Parts,
     secret: &str,
     now: Timestamp,
-) -> Result<Actor> {
+) -> std::result::Result<Actor, Refusal> {
     let invalid = |detail: &str| Problem::new(Code::AuthInvalidToken).detail(detail);
     let row = store::session_by_hash(conn, &secret::hash(secret))
         .await
         .db()?
         .ok_or_else(|| invalid("unknown session"))?;
     if row.idle_end.min(row.total_end) <= now {
-        return Err(invalid("the session ended"));
+        return Err(invalid("the session ended").into());
     }
     if row.subject_disabled || row.subject_kind != "person" {
-        return Err(invalid("the person is disabled"));
+        return Err(invalid("the person is disabled").into());
     }
     let kind = if row.kind == "browser" {
-        standard.write_check(parts, &row.csrf)?;
         AuthKind::BrowserSession
     } else {
         AuthKind::CliSession
     };
+    let actor = Actor {
+        subject: SubjectId::new(SubjectKind::Person, from_uuid(row.subject)),
+        acts_for: None,
+        auth: kind,
+        origin: Origin::Ui,
+        scopes: Scope::ALL.iter().copied().collect(),
+        spaces: None,
+        record: None,
+        call_id: String::new(),
+    };
+    if kind == AuthKind::BrowserSession
+        && let Err(problem) = standard.write_check(parts, &row.csrf)
+    {
+        return Err(Refusal {
+            problem,
+            actor: Some(actor),
+        });
+    }
     if row.last_seen_at + TOUCH < now {
         store::touch_session(conn, row.id, now, now + IDLE)
             .await
@@ -154,16 +172,7 @@ pub(super) async fn actor(
             }
         });
     }
-    Ok(Actor {
-        subject: SubjectId::new(SubjectKind::Person, from_uuid(row.subject)),
-        acts_for: None,
-        auth: kind,
-        origin: Origin::Ui,
-        scopes: Scope::ALL.iter().copied().collect(),
-        spaces: None,
-        record: None,
-        call_id: String::new(),
-    })
+    Ok(actor)
 }
 
 /// Reads the groups claim again with the refresh token and sets the teams

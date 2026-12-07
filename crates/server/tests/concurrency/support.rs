@@ -10,10 +10,10 @@ use async_trait::async_trait;
 use axum::body::Body;
 use bembel_contract::{Operation, Registry};
 use bembel_core::event::EventType;
-use bembel_core::{Actor, BranchSel, Code, Config, Problem, Result, SpaceName, SubjectKind};
+use bembel_core::{Actor, BranchSel, Code, Config, Problem, SpaceName, SubjectKind};
 use bembel_engine::{AllowAll as EngineAllowAll, Engine, PackRegistry, word_commands};
 use bembel_server::probes::Readiness;
-use bembel_server::security::{AllowAll, NoAudit};
+use bembel_server::security::{AllowAll, NoAudit, Refusal};
 use bembel_server::{AppState, Authenticator, NoUi, router};
 use bembel_testkit::{db, fixtures};
 use http::request::Parts;
@@ -79,7 +79,12 @@ struct ByHeader(BTreeMap<String, Actor>);
 
 #[async_trait]
 impl Authenticator for ByHeader {
-    async fn authenticate(&self, parts: &Parts, _: &Operation, call_id: &str) -> Result<Actor> {
+    async fn authenticate(
+        &self,
+        parts: &Parts,
+        _: &Operation,
+        call_id: &str,
+    ) -> Result<Actor, Refusal> {
         let who = parts
             .headers
             .get(&ACTOR)

@@ -218,7 +218,14 @@ async fn call(
         return Err(limits::too_large(limit));
     }
 
-    let actor = state.auth.authenticate(&parts, &operation, call_id).await?;
+    // A refusal of a known subject keeps its actor for the audit row.
+    let actor = match state.auth.authenticate(&parts, &operation, call_id).await {
+        Ok(actor) => actor,
+        Err(refusal) => {
+            outcome.actor = refusal.actor;
+            return Err(refusal.problem);
+        }
+    };
     outcome.actor = Some(actor.clone());
     limits::check(state, &actor, &operation)?;
 

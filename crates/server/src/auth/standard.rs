@@ -23,7 +23,7 @@ use super::oidc::Provider;
 use super::secret::{self, Sealer};
 use super::{session, store, trusted};
 use crate::access::rules::needs_join_approve;
-use crate::security::Authenticator;
+use crate::security::{Authenticator, Refusal};
 
 /// The cookie of a browser or CLI session.
 pub const SESSION_COOKIE: &str = "bembel_session";
@@ -105,14 +105,8 @@ fn auth_of(kind: AuthKind) -> Auth {
 /// kind of the credential. Only a browser session says `ui`; only an agent
 /// token says `mcp`; nobody says `chat` or `system` by header.
 pub fn origin_of(kind: AuthKind, value: Option<&str>) -> Result<Origin> {
-    let default = match kind {
-        AuthKind::BrowserSession => Origin::Ui,
-        AuthKind::Token(TokenKind::Agent) => Origin::Mcp,
-        AuthKind::System => Origin::System,
-        _ => Origin::Cli,
-    };
     let Some(value) = value else {
-        return Ok(default);
+        return Ok(default_origin(kind));
     };
     let origin: Origin = value
         .parse()
@@ -141,6 +135,16 @@ pub fn origin_of(kind: AuthKind, value: Option<&str>) -> Result<Origin> {
     }
 }
 
+/// The origin of a call without the header `Bembel-Origin`.
+fn default_origin(kind: AuthKind) -> Origin {
+    match kind {
+        AuthKind::BrowserSession => Origin::Ui,
+        AuthKind::Token(TokenKind::Agent) => Origin::Mcp,
+        AuthKind::System => Origin::System,
+        _ => Origin::Cli,
+    }
+}
+
 /// The origin of `public_url`, as a browser sends it in `Origin`.
 pub fn public_origin(public_url: &str) -> Option<String> {
     url::Url::parse(public_url)
@@ -159,7 +163,7 @@ impl Authenticator for Standard {
         parts: &Parts,
         operation: &Operation,
         call_id: &str,
-    ) -> Result<Actor> {
+    ) -> std::result::Result<Actor, Refusal> {
         let headers = &parts.headers;
         let full_path = parts
             .extensions
@@ -177,7 +181,7 @@ impl Authenticator for Standard {
         } else if let (Some(secret), false) = (cookie(headers, SESSION_COOKIE), on_mcp) {
             Credential::Session(secret)
         } else {
-            return Err(Problem::new(Code::AuthRequired));
+            return Err(Problem::new(Code::AuthRequired).into());
         };
 
         let mut conn = self.engine.pool.acquire().await.db()?;
@@ -195,17 +199,57 @@ impl Authenticator for Standard {
             Credential::Collector(token) => {
                 let actor = self.token_actor(&mut conn, token, now).await?;
                 if actor.auth != AuthKind::Token(TokenKind::Service) {
-                    return Err(invalid("the data collector token must be a service token"));
+                    return Err(invalid("the data collector token must be a service token").into());
                 }
                 (actor, Auth::Collector)
             }
             Credential::Session(secret) => {
-                let actor = session::actor(self, &mut conn, parts, secret, now).await?;
+                let actor = match session::actor(self, &mut conn, parts, secret, now).await {
+                    Ok(actor) => actor,
+                    Err(mut refusal) => {
+                        if let Some(actor) = &mut refusal.actor {
+                            actor.origin = default_origin(actor.auth);
+                            actor.call_id = call_id.to_owned();
+                        }
+                        return Err(refusal);
+                    }
+                };
                 (actor, Auth::Session)
             }
         };
         drop(conn);
 
+        // From here on the subject is known: a refusal carries the actor,
+        // so that the audit log records it. A bad `Bembel-Origin` comes
+        // last; the actor of a refusal has the origin of its credential.
+        let origin = origin_of(actor.auth, header(headers, ORIGIN_HEADER));
+        actor.origin = origin
+            .clone()
+            .unwrap_or_else(|_| default_origin(actor.auth));
+        actor.call_id = call_id.to_owned();
+        if let Err(problem) = self.entry_check(headers, operation, on_mcp, &actor, entry_auth) {
+            return Err(Refusal {
+                problem,
+                actor: Some(actor),
+            });
+        }
+        origin?;
+        Ok(actor)
+    }
+}
+
+impl Standard {
+    /// Refuses a known subject: a credential other than an agent token or
+    /// a foreign `Origin` on `/mcp`, or a credential that the entry does
+    /// not take.
+    fn entry_check(
+        &self,
+        headers: &HeaderMap,
+        operation: &Operation,
+        on_mcp: bool,
+        actor: &Actor,
+        entry_auth: Auth,
+    ) -> Result<()> {
         if on_mcp && actor.auth != AuthKind::Token(TokenKind::Agent) {
             return Err(Problem::new(Code::PermissionDenied).detail("/mcp takes only agent tokens"));
         }
@@ -230,13 +274,9 @@ impl Authenticator for Standard {
                     .detail(format!("{} does not take this credential", operation.name))
             });
         }
-        actor.origin = origin_of(actor.auth, header(headers, ORIGIN_HEADER))?;
-        actor.call_id = call_id.to_owned();
-        Ok(actor)
+        Ok(())
     }
-}
 
-impl Standard {
     /// The actor of a `bmb_*` token. Revocation works at once: each call
     /// reads the row.
     async fn token_actor(

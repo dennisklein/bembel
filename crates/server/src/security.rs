@@ -10,6 +10,25 @@ use serde_json::Value;
 
 use crate::state::AppState;
 
+/// A call that the authenticator refuses.
+#[derive(Debug, Clone)]
+pub struct Refusal {
+    pub problem: Problem,
+    /// The subject that the authenticator found before it refused the
+    /// call, with `call_id` set. The audit log records the refusal of a
+    /// found subject.
+    pub actor: Option<Actor>,
+}
+
+impl From<Problem> for Refusal {
+    fn from(problem: Problem) -> Self {
+        Self {
+            problem,
+            actor: None,
+        }
+    }
+}
+
 /// Finds the actor of a call from its headers.
 #[async_trait]
 pub trait Authenticator: Send + Sync + 'static {
@@ -17,12 +36,13 @@ pub trait Authenticator: Send + Sync + 'static {
     /// `401 auth.required`; a bad one gives `401 auth.invalid-token`. The
     /// authenticator also checks `Bembel-Origin` against the token kind,
     /// the CSRF value of a session write and the `auth` list of the entry.
+    /// A refusal after the subject is known carries the actor.
     async fn authenticate(
         &self,
         parts: &Parts,
         operation: &Operation,
         call_id: &str,
-    ) -> Result<Actor>;
+    ) -> std::result::Result<Actor, Refusal>;
 }
 
 /// What the access check of one call reads.
@@ -91,8 +111,13 @@ pub struct NoAuth;
 
 #[async_trait]
 impl Authenticator for NoAuth {
-    async fn authenticate(&self, _: &Parts, _: &Operation, _: &str) -> Result<Actor> {
-        Err(Problem::new(bembel_core::Code::AuthRequired))
+    async fn authenticate(
+        &self,
+        _: &Parts,
+        _: &Operation,
+        _: &str,
+    ) -> std::result::Result<Actor, Refusal> {
+        Err(Problem::new(bembel_core::Code::AuthRequired).into())
     }
 }
 
@@ -102,7 +127,12 @@ pub struct FixedActor(pub Actor);
 
 #[async_trait]
 impl Authenticator for FixedActor {
-    async fn authenticate(&self, _: &Parts, _: &Operation, call_id: &str) -> Result<Actor> {
+    async fn authenticate(
+        &self,
+        _: &Parts,
+        _: &Operation,
+        call_id: &str,
+    ) -> std::result::Result<Actor, Refusal> {
         Ok(Actor {
             call_id: call_id.to_owned(),
             ..self.0.clone()
