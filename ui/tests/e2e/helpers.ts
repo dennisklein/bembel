@@ -7,7 +7,7 @@ import { MockApi, type MockOptions } from './mock';
 
 export { expect };
 
-export const test = base.extend<{ mockOptions: MockOptions; mock: MockApi; problems: string[] }>({
+export const test = base.extend<{ mockOptions: MockOptions; mock: MockApi; problems: string[]; axe: void }>({
   mockOptions: [{}, { option: true }],
   mock: async ({ page, mockOptions }, use) => {
     const mock = new MockApi(mockOptions);
@@ -31,6 +31,15 @@ export const test = base.extend<{ mockOptions: MockOptions; mock: MockApi; probl
       });
       await use(problems);
       expect(problems, 'script errors and policy violations').toEqual([]);
+    },
+    { auto: true },
+  ],
+  // axe-core runs at the end of each test on the page as the test left it.
+  axe: [
+    async ({ page }, use) => {
+      await use();
+      if (new URL(page.url()).pathname.startsWith('/auth/')) return;
+      await expectAccessible(page);
     },
     { auto: true },
   ],
