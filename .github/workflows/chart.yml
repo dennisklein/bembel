@@ -1,0 +1,32 @@
+name: Chart
+
+on:
+  push:
+    branches: [main]
+    paths: ["deploy/helm/**", ".github/workflows/chart.yml", "mise.toml"]
+  pull_request:
+    paths: ["deploy/helm/**", ".github/workflows/chart.yml", "mise.toml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: chart-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  HELM_UNITTEST_VERSION: v1.3.0
+
+jobs:
+  chart:
+    name: Lint, unit tests and kubeconform
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: jdx/mise-action@v3
+        with:
+          install_args: helm kubeconform python
+      - name: Install helm-unittest
+        run: helm plugin install https://github.com/helm-unittest/helm-unittest --version "$HELM_UNITTEST_VERSION" --verify=false
+      - run: python -m pip install --quiet pyyaml
+      - run: deploy/helm/check.sh

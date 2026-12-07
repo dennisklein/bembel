@@ -1,0 +1,51 @@
+name: UI
+
+on:
+  push:
+    branches: [main]
+    paths: ["ui/**", ".github/workflows/ui.yml"]
+  pull_request:
+    paths: ["ui/**", ".github/workflows/ui.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ui-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  NODE_VERSION: "22.23.5"
+
+jobs:
+  ui:
+    name: Lint, build and tests
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ui
+    steps:
+      - uses: actions/checkout@v6
+      # The steps run only when the UI is in the tree.
+      - id: ui
+        working-directory: .
+        run: echo "present=$([ -f ui/package.json ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@v6
+        if: steps.ui.outputs.present == 'true'
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - if: steps.ui.outputs.present == 'true'
+        run: npm ci
+      - if: steps.ui.outputs.present == 'true'
+        run: npm run --if-present lint
+      - if: steps.ui.outputs.present == 'true'
+        run: npm run build
+      - if: steps.ui.outputs.present == 'true'
+        run: npm run --if-present test
+      - name: Install the Playwright browsers
+        if: steps.ui.outputs.present == 'true'
+        run: npx --no-install playwright install --with-deps chromium || echo "no Playwright in ui/"
+      - if: steps.ui.outputs.present == 'true'
+        run: npm run --if-present test:e2e
