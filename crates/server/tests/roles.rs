@@ -1,6 +1,6 @@
 //! The role table of `design/access` through the real access evaluation:
 //! grants in the database, tokens and sessions, the registry check and the
-//! engine check. Also the access rules of holds.
+//! engine check. Also the access rules of change sets and holds.
 
 mod p6_common;
 
@@ -537,4 +537,39 @@ async fn holds_follow_the_scopes_and_spaces_of_a_token(pool: PgPool) {
     let reply = post(s, &release, &write, json!({})).await;
     assert_eq!(reply.status, StatusCode::OK, "{:?}", reply.body);
     assert_eq!(reply.body["state"], "released");
+}
+
+#[sqlx::test(migrator = "bembel_store::MIGRATOR")]
+async fn a_change_set_takes_only_own_branches(pool: PgPool) {
+    let w = world(pool).await;
+    let s = &w.state;
+    let mut c = conn(s).await;
+    let bob = person(&mut c, "bob").await;
+    db::grant(&mut c, bob, "editor", Some(w.cfg)).await;
+    let carol = person(&mut c, "carol").await;
+    db::grant(&mut c, carol, "editor", Some(w.cfg)).await;
+    let bob = session(s, bob, Kind::Cli).await;
+    let carol = session(s, carol, Kind::Cli).await;
+    let branch_of = |cred: Cred, name: &'static str| async move {
+        let reply = post(s, "/v1/spaces/cfg/branches", &cred, json!({"name": name})).await;
+        assert_eq!(reply.status, StatusCode::CREATED, "{:?}", reply.body);
+        reply.body["id"].as_str().unwrap().to_owned()
+    };
+    let carols = branch_of(carol.clone(), "carol/work").await;
+    let bobs = branch_of(bob.clone(), "bob/work").await;
+
+    // A stop of the set would close the branch of carol: bob may not take it.
+    let set = |branch: &str| json!({"title": "Rack 12", "spaces": [], "branches": [branch]});
+    let reply = post(s, "/v1/change-sets", &bob, set(&carols)).await;
+    assert_eq!(reply.status, StatusCode::FORBIDDEN, "{:?}", reply.body);
+    assert_eq!(reply.body["required_permission"], "space.admin");
+    let reply = get(s, &format!("/v1/spaces/cfg/branches/{carols}"), &carol).await;
+    assert_eq!(reply.body["change_set"], Value::Null, "{:?}", reply.body);
+
+    // bob takes his own branch; a space admin takes any.
+    let reply = post(s, "/v1/change-sets", &bob, set(&bobs)).await;
+    assert_eq!(reply.status, StatusCode::CREATED, "{:?}", reply.body);
+    let alice = session(s, w.alice, Kind::Cli).await;
+    let reply = post(s, "/v1/change-sets", &alice, set(&carols)).await;
+    assert_eq!(reply.status, StatusCode::CREATED, "{:?}", reply.body);
 }

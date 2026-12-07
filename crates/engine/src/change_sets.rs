@@ -24,8 +24,8 @@ use uuid::Uuid;
 
 use crate::branches::{
     BranchFull, NewBranch, agent_owns, branch_answer, branches_of_change_set, check_agent_limit,
-    check_new_name, close_branch, emit_on, end_change_set_holds, holds_of_change_set, open_branch,
-    sees, state_of,
+    check_new_name, close_branch, emit_on, end_change_set_holds, holds_of_change_set,
+    is_own as is_own_branch, open_branch, sees, state_of,
 };
 use crate::engine::Engine;
 use crate::wordset::WordSet;
@@ -306,7 +306,8 @@ impl Engine {
     }
 
     /// `change-sets.create`: a new change set with a new branch in each of
-    /// `spaces` and the given open branches.
+    /// `spaces` and the given open branches. A given branch is the actor's
+    /// own, or the actor holds `space.admin` in its space.
     pub async fn change_set_create(
         &self,
         actor: &Actor,
@@ -400,6 +401,19 @@ impl Engine {
                             .db()?
                             .ok_or_else(|| Problem::validation(pointer.clone(), "no such branch"))?;
                         agent_owns(cx.actor, &row, Permission::BranchWrite)?;
+                        // A stop of the set closes the branch: the rule of
+                        // `branches.close` applies.
+                        if !is_own_branch(cx.actor, &row)
+                            && !cx
+                                .engine
+                                .access
+                                .can(cx.conn, cx.actor, Some(&cx.space_name), Permission::SpaceAdmin)
+                                .await?
+                        {
+                            return Err(Problem::denied(Permission::SpaceAdmin).detail(
+                                "only its author or a space admin adds a branch to a change set",
+                            ));
+                        }
                         if !state_of(&row)?.takes_commands() {
                             return Err(Problem::validation(pointer, "the branch is not open"));
                         }
