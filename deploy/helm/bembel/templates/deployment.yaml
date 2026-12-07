@@ -1,0 +1,145 @@
+# The server. Each replica runs the contract and all workers. See the
+# operations page, sections "Kubernetes objects" and "Probes and shutdown".
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "bembel.fullname" . }}
+  labels:
+    {{- include "bembel.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.replicaCount }}
+  revisionHistoryLimit: 5
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: {maxUnavailable: 0, maxSurge: 1}
+  selector:
+    matchLabels:
+      {{- include "bembel.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "bembel.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: server
+        {{- with .Values.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      annotations:
+        checksum/config: {{ include "bembel.config" . | sha256sum }}
+        {{- with .Values.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      serviceAccountName: {{ include "bembel.fullname" . }}
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 60
+      securityContext:
+        {{- include "bembel.podSecurityContext" . | nindent 8 }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      initContainers:
+        # The image has no shell, so each step is one container.
+        - name: config-check
+          image: {{ include "bembel.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args: [config, check, --offline]
+          env:
+            - {name: BEMBEL_CONFIG, value: /etc/bembel/bembel.yaml}
+          securityContext:
+            {{- include "bembel.securityContext" . | nindent 12 }}
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            - {name: config, mountPath: /etc/bembel, readOnly: true}
+            - {name: secrets-server, mountPath: /run/secrets, readOnly: true}
+        # Migrations run under an advisory lock; other pods wait on it.
+        # The owner role runs them, never the server.
+        - name: migrate
+          image: {{ include "bembel.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args: [migrate, up]
+          env:
+            - {name: BEMBEL_CONFIG, value: /etc/bembel/bembel.yaml}
+          securityContext:
+            {{- include "bembel.securityContext" . | nindent 12 }}
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            - {name: config, mountPath: /etc/bembel, readOnly: true}
+            - {name: secrets-migrate, mountPath: /run/secrets, readOnly: true}
+      containers:
+        - name: bembel
+          image: {{ include "bembel.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args: [server]
+          env:
+            - {name: BEMBEL_CONFIG, value: /etc/bembel/bembel.yaml}
+          ports:
+            - {name: http, containerPort: 8080, protocol: TCP}
+            - {name: metrics, containerPort: 9090, protocol: TCP}
+          startupProbe:
+            httpGet: {path: /livez, port: http}
+            periodSeconds: 2
+            failureThreshold: 30
+          livenessProbe:
+            httpGet: {path: /livez, port: http}
+            periodSeconds: 10
+            timeoutSeconds: 2
+            failureThreshold: 3
+          readinessProbe:
+            httpGet: {path: /readyz, port: http}
+            periodSeconds: 5
+            timeoutSeconds: 2
+            failureThreshold: 2
+          lifecycle:
+            # The image has no shell: the sleep action lets the endpoints
+            # drop the pod before SIGTERM.
+            preStop:
+              sleep: {seconds: 5}
+          securityContext:
+            {{- include "bembel.securityContext" . | nindent 12 }}
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            - {name: config, mountPath: /etc/bembel, readOnly: true}
+            - {name: secrets-server, mountPath: /run/secrets, readOnly: true}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - name: config
+          configMap:
+            name: {{ include "bembel.fullname" . }}
+        - name: secrets-server
+          projected:
+            defaultMode: 0440
+            sources:
+              {{- include "bembel.dbSources" (list . "runtime") | trim | nindent 14 }}
+              {{- include "bembel.secretSources" . | nindent 14 }}
+        - name: secrets-migrate
+          projected:
+            defaultMode: 0440
+            sources:
+              {{- include "bembel.dbSources" (list . "owner") | trim | nindent 14 }}
+              {{- include "bembel.secretSources" . | nindent 14 }}
+        - name: tmp
+          emptyDir: {sizeLimit: 64Mi}
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              {{- include "bembel.selectorLabels" . | nindent 14 }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}

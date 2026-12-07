@@ -1,0 +1,93 @@
+{{- if eq .Values.postgresql.mode "cnpg" }}
+{{- $c := .Values.postgresql.cnpg }}
+{{- $secret := include "bembel.runtimeSecret" . }}
+{{- $old := lookup "v1" "Secret" .Release.Namespace $secret }}
+# The password of the runtime role. A new install makes a random one; an
+# upgrade keeps the stored one.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ $secret }}
+  labels:
+    {{- include "bembel.labels" . | nindent 4 }}
+    cnpg.io/reload: "true"
+  annotations:
+    helm.sh/resource-policy: keep
+type: kubernetes.io/basic-auth
+data:
+  username: {{ $c.runtimeRole | b64enc }}
+  {{- if $old }}
+  password: {{ index $old.data "password" }}
+  {{- else }}
+  password: {{ randAlphaNum 40 | b64enc }}
+  {{- end }}
+---
+# The database. The server connects to <name>-rw as the runtime role; the
+# owner role runs only the migrations. See the operations page, section
+# "CloudNativePG cluster".
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: {{ $c.name }}
+  labels:
+    {{- include "bembel.labels" . | nindent 4 }}
+  annotations:
+    helm.sh/resource-policy: keep
+spec:
+  instances: {{ $c.instances }}
+  imageName: {{ $c.image }}
+  postgresql:
+    {{- if ge (int $c.instances) 2 }}
+    synchronous: {method: any, number: 1}
+    {{- end }}
+    {{- with $c.parameters }}
+    parameters:
+      {{- toYaml . | nindent 6 }}
+    {{- end }}
+  storage:
+    size: {{ $c.storage.size }}
+    {{- with $c.storage.storageClass }}
+    storageClass: {{ . }}
+    {{- end }}
+  affinity:
+    enablePodAntiAffinity: true
+    topologyKey: kubernetes.io/hostname
+  bootstrap:
+    {{- if $c.recovery.enabled }}
+    recovery:
+      source: {{ $c.recovery.sourceName }}
+      database: bembel
+      owner: bembel
+      {{- with $c.recovery.targetTime }}
+      recoveryTarget:
+        targetTime: {{ . | quote }}
+      {{- end }}
+    {{- else }}
+    initdb:
+      database: bembel
+      owner: bembel
+      postInitApplicationSQL:
+        - CREATE EXTENSION IF NOT EXISTS btree_gist
+    {{- end }}
+  managed:
+    roles:
+      - name: {{ $c.runtimeRole }}
+        ensure: present
+        login: true
+        passwordSecret: {name: {{ $secret }}}
+  {{- if $c.backup.enabled }}
+  plugins:
+    - name: barman-cloud.cloudnative-pg.io
+      isWALArchiver: true
+      parameters: {barmanObjectName: {{ $c.backup.objectStoreName }}}
+  {{- end }}
+  {{- if $c.recovery.enabled }}
+  externalClusters:
+    - name: {{ $c.recovery.sourceName }}
+      plugin:
+        name: barman-cloud.cloudnative-pg.io
+        parameters:
+          barmanObjectName: {{ $c.backup.objectStoreName }}
+          serverName: {{ $c.recovery.sourceName }}
+  {{- end }}
+{{- end }}

@@ -1,0 +1,14 @@
+{{- if gt (int .Values.replicaCount) 1 }}
+# One replica fewer than wanted may be down; with 2 replicas, 1 stays.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ include "bembel.fullname" . }}
+  labels:
+    {{- include "bembel.labels" . | nindent 4 }}
+spec:
+  minAvailable: {{ sub (int .Values.replicaCount) 1 }}
+  selector:
+    matchLabels:
+      {{- include "bembel.selectorLabels" . | nindent 6 }}
+{{- end }}

@@ -1,0 +1,145 @@
+# Values of the chart deploy/helm/bembel. The reference page "Helm values"
+# lists them; values.schema.json checks them.
+#
+# The cluster needs the CloudNativePG operator. Backups also need
+# cert-manager and the barman-cloud plugin next to the operator.
+
+image:
+  repository: ghcr.io/dennisklein/bembel
+  # Default: the appVersion of the chart.
+  tag: ""
+  # Optional. When set, the image reference uses the digest.
+  digest: ""
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+
+# Two replicas are enough for most departments.
+replicaCount: 2
+
+# The instance name. It is part of each id.
+instance: dc1
+publicUrl: https://bembel.example.org
+
+auth:
+  issuer: https://id.example.org/realms/main
+  clientId: bembel
+  clientSecret: {existingSecret: bembel-oidc, key: client-secret}
+  # The key that encrypts the server-side sessions.
+  sessionKey: {existingSecret: bembel-session, key: key}
+
+exports:
+  signingKey: {existingSecret: bembel-export-key, key: ed25519.pem, keyId: export-1}
+
+# Named outbound credentials. Each is mounted at
+# /run/secrets/bembel/cred/<name>. Example:
+#   git-cluster-state:
+#     existingSecret: bembel-git
+#     key: token
+#     allowedHosts: [git.example.org]
+#     spaces: [cfg]
+credentials: {}
+
+# Later: the chat. The chart renders nothing for it.
+chat:
+  enabled: false
+  endpoint: ""
+  model: ""
+  apiKey: {existingSecret: "", key: ""}
+
+postgresql:
+  # cnpg: the chart renders a CloudNativePG Cluster.
+  # external: the chart connects to a database that you run.
+  mode: cnpg
+  cnpg:
+    name: bembel-db
+    instances: 3
+    image: ghcr.io/cloudnative-pg/postgresql:17.11@sha256:70664ebcfa1100361b5bdc28bbf06fdbe08db2dc4ad7bd14de33c5e05fe8ea8e
+    parameters: {archive_timeout: "60s", max_connections: "200"}
+    # The login role of the server. The chart makes the secret
+    # <name>-runtime with a random password and keeps it.
+    runtimeRole: bembel_rt
+    storage: {size: 20Gi, storageClass: ""}
+    backup:
+      enabled: true
+      # The barman-cloud ObjectStore. A recovered cluster reads from it.
+      objectStoreName: bembel-s3
+      destinationPath: s3://bembel-backup/
+      endpointURL: https://s3.example.org
+      credentials:
+        existingSecret: bembel-s3
+        accessKeyIdKey: ACCESS_KEY_ID
+        secretAccessKeyKey: ACCESS_SECRET_KEY
+      # Six fields: seconds first.
+      schedule: "0 0 1 * * *"
+      retention: 30d
+    # Point-in-time recovery into a new cluster. Set a new `name` and
+    # `replicaCount: 0` first; see the operations page.
+    recovery: {enabled: false, sourceName: bembel-db, targetTime: ""}
+  external:
+    host: ""
+    port: 5432
+    name: bembel
+    sslMode: verify-full
+    # Keys: username, password, ca.crt. The init container migrates with
+    # this account.
+    existingSecret: ""
+    # Optional. The account of the server, with the same keys. Default:
+    # existingSecret.
+    runtimeSecret: ""
+
+ingress:
+  enabled: false
+  className: ""
+  host: bembel.example.org
+  tlsSecret: ""
+  annotations: {}
+
+service:
+  type: ClusterIP
+  # Only with type NodePort: the node port of port 8080.
+  nodePort: null
+
+# More keys for bembel.yaml. They go over the keys that the chart sets.
+# See the reference page "Configuration".
+config: {}
+
+resources:
+  requests: {cpu: 250m, memory: 256Mi}
+  limits: {memory: 512Mi}
+
+networkPolicy:
+  enabled: true
+  # Who may call port 8080: the ingress controller.
+  ingressFrom:
+    - namespaceSelector:
+        matchLabels: {kubernetes.io/metadata.name: ingress-nginx}
+  # Who may scrape port 9090: Prometheus.
+  metricsFrom:
+    - namespaceSelector:
+        matchLabels: {kubernetes.io/metadata.name: monitoring}
+  # Where TCP 443 may go: the OIDC provider and the hosts of the
+  # credentials. Empty: any address.
+  httpsTo: []
+  # Only for postgresql.mode external: where TCP to the database port may
+  # go. Empty: any address.
+  databaseTo: []
+  # More egress rules, as in a NetworkPolicy.
+  extraEgress: []
+
+metrics:
+  serviceMonitor: false
+  podMonitor: false
+  prometheusRule: false
+  # Labels on the ServiceMonitor, PodMonitor and PrometheusRule, for the
+  # selectors of Prometheus.
+  labels: {}
+
+# The pod of `helm test`. It calls /readyz through the Service.
+test:
+  image: curlimages/curl:8.23.0@sha256:3fb7e13e5d179a845c97d78204f3f1064d1907037f26a3ebf91710571151fd93
+
+podAnnotations: {}
+podLabels: {}
+nodeSelector: {}
+tolerations: []
+affinity: {}

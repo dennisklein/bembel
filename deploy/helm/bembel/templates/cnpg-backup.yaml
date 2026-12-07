@@ -1,0 +1,47 @@
+{{- $c := .Values.postgresql.cnpg }}
+{{- if and (eq .Values.postgresql.mode "cnpg") $c.backup.enabled }}
+{{- $b := $c.backup }}
+# Base backups and the WAL archive, with the barman-cloud plugin.
+apiVersion: barmancloud.cnpg.io/v1
+kind: ObjectStore
+metadata:
+  name: {{ $b.objectStoreName }}
+  labels:
+    {{- include "bembel.labels" . | nindent 4 }}
+  annotations:
+    helm.sh/resource-policy: keep
+spec:
+  retentionPolicy: {{ $b.retention | quote }}
+  configuration:
+    destinationPath: {{ $b.destinationPath | quote }}
+    {{- with $b.endpointURL }}
+    endpointURL: {{ . | quote }}
+    {{- end }}
+    s3Credentials:
+      accessKeyId:
+        name: {{ $b.credentials.existingSecret }}
+        key: {{ $b.credentials.accessKeyIdKey }}
+      secretAccessKey:
+        name: {{ $b.credentials.existingSecret }}
+        key: {{ $b.credentials.secretAccessKeyKey }}
+    wal:
+      compression: gzip
+    data:
+      compression: gzip
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: ScheduledBackup
+metadata:
+  name: {{ printf "%s-daily" $c.name }}
+  labels:
+    {{- include "bembel.labels" . | nindent 4 }}
+spec:
+  schedule: {{ $b.schedule | quote }}
+  backupOwnerReference: self
+  immediate: true
+  cluster:
+    name: {{ $c.name }}
+  method: plugin
+  pluginConfiguration:
+    name: barman-cloud.cloudnative-pg.io
+{{- end }}

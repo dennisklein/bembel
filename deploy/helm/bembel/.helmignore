@@ -1,0 +1,7 @@
+# Files that the chart package leaves out.
+.DS_Store
+*.swp
+*~
+.git/
+ci/
+tests/

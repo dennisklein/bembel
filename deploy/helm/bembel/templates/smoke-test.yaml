@@ -1,0 +1,35 @@
+# `helm test`: the Service answers /livez and /readyz. The pod does not
+# carry the selector labels of the Service.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: {{ printf "%s-smoke-test" (include "bembel.fullname" .) }}
+  labels:
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    app.kubernetes.io/component: smoke-test
+    app.kubernetes.io/managed-by: {{ .Release.Service }}
+  annotations:
+    helm.sh/hook: test
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+spec:
+  restartPolicy: Never
+  automountServiceAccountToken: false
+  securityContext:
+    {{- include "bembel.podSecurityContext" . | nindent 4 }}
+  containers:
+    - name: smoke-test
+      image: {{ .Values.test.image }}
+      args:
+        - --fail
+        - --silent
+        - --show-error
+        - --retry
+        - "5"
+        - --retry-connrefused
+        - {{ printf "http://%s:8080/livez" (include "bembel.fullname" .) }}
+        - {{ printf "http://%s:8080/readyz" (include "bembel.fullname" .) }}
+      securityContext:
+        {{- include "bembel.securityContext" . | nindent 8 }}
+      resources:
+        requests: {cpu: 10m, memory: 16Mi}
+        limits: {memory: 32Mi}

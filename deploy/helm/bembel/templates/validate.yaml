@@ -1,0 +1,21 @@
+{{- /* Checks across values that the schema cannot express. Renders nothing. */ -}}
+{{- $pg := .Values.postgresql -}}
+{{- if eq $pg.mode "external" -}}
+{{- if not $pg.external.host -}}
+{{- fail "postgresql.external.host is required with postgresql.mode external" -}}
+{{- end -}}
+{{- if not $pg.external.existingSecret -}}
+{{- fail "postgresql.external.existingSecret is required with postgresql.mode external" -}}
+{{- end -}}
+{{- end -}}
+{{- if and (eq $pg.mode "cnpg") $pg.cnpg.recovery.enabled -}}
+{{- if eq $pg.cnpg.recovery.sourceName $pg.cnpg.name -}}
+{{- fail "postgresql.cnpg.recovery needs a new postgresql.cnpg.name: the name must differ from recovery.sourceName" -}}
+{{- end -}}
+{{- end -}}
+{{- if and (ne .Values.service.type "NodePort") (not (kindIs "invalid" .Values.service.nodePort)) -}}
+{{- fail "service.nodePort needs service.type NodePort" -}}
+{{- end -}}
+{{- if and .Values.ingress.enabled (not .Values.ingress.host) -}}
+{{- fail "ingress.host is required with ingress.enabled" -}}
+{{- end -}}

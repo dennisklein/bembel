@@ -1,0 +1,67 @@
+{{- if .Values.metrics.prometheusRule }}
+{{- $ns := .Release.Namespace }}
+{{- $name := include "bembel.fullname" . }}
+{{- $c := .Values.postgresql.cnpg }}
+{{- $db := printf "namespace=%q, pod=~%q" $ns (printf "%s-[0-9]+" $c.name) }}
+# The alerts of the operations page, section "Metrics". The database
+# alerts read the metrics of the PodMonitor.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "bembel.labels" . | nindent 4 }}
+    {{- with .Values.metrics.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  groups:
+    - name: bembel
+      rules:
+        - alert: BembelDown
+          expr: >-
+            sum(kube_deployment_status_replicas_ready{namespace="{{ $ns }}", deployment="{{ $name }}"}) < 1
+            or absent(up{namespace="{{ $ns }}", job="{{ $name }}"} == 1)
+          for: 5m
+          labels: {severity: critical}
+          annotations:
+            summary: No replica of Bembel is ready.
+        - alert: BembelExportNotPulled
+          expr: >-
+            time() - max by (target) (bembel_export_last_pull_timestamp_seconds{namespace="{{ $ns }}"}) > 900
+          labels: {severity: warning}
+          annotations:
+            summary: "The export target {{ "{{ $labels.target }}" }} was not pulled for 15 minutes."
+    {{- if eq .Values.postgresql.mode "cnpg" }}
+    - name: bembel-db
+      rules:
+        {{- if $c.backup.enabled }}
+        - alert: BembelBackupMissing
+          expr: >-
+            time() - max(barman_cloud_cloudnative_pg_io_last_available_backup_timestamp{ {{- $db -}} }) > 93600
+            or absent(barman_cloud_cloudnative_pg_io_last_available_backup_timestamp{ {{- $db -}} })
+          for: 10m
+          labels: {severity: critical}
+          annotations:
+            summary: No completed backup of the database in 26 hours.
+        - alert: BembelWalArchiveFailing
+          expr: >-
+            (
+              (cnpg_pg_stat_archiver_seconds_since_last_failure{ {{- $db -}} } >= 0
+                and cnpg_pg_stat_archiver_seconds_since_last_failure{ {{- $db -}} } < 900)
+              or cnpg_pg_stat_archiver_seconds_since_last_archival{ {{- $db -}} } > 900
+            )
+            and on (namespace, pod) cnpg_pg_replication_in_recovery{ {{- $db -}} } == 0
+          labels: {severity: critical}
+          annotations:
+            summary: "WAL archiving of {{ "{{ $labels.pod }}" }} failed or stopped in the last 15 minutes."
+        {{- end }}
+        - alert: BembelDbReplicaLag
+          expr: >-
+            max by (pod) (cnpg_pg_replication_lag{ {{- $db -}} }) > 60
+          for: 10m
+          labels: {severity: warning}
+          annotations:
+            summary: "The replica {{ "{{ $labels.pod }}" }} lags more than 60 s."
+    {{- end }}
+{{- end }}

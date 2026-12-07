@@ -1,0 +1,68 @@
+{{- if .Values.networkPolicy.enabled }}
+{{- $np := .Values.networkPolicy }}
+{{- $pg := .Values.postgresql }}
+# Ingress: the ingress controller to port 8080, Prometheus to port 9090,
+# the pod of `helm test`. Egress: DNS, the database, HTTPS to the OIDC
+# provider and the hosts of the credentials.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "bembel.fullname" . }}
+  labels:
+    {{- include "bembel.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "bembel.selectorLabels" . | nindent 6 }}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - ports:
+        - {port: http, protocol: TCP}
+      from:
+        {{- with $np.ingressFrom }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/instance: {{ .Release.Name }}
+              app.kubernetes.io/component: smoke-test
+    {{- with $np.metricsFrom }}
+    - ports:
+        - {port: metrics, protocol: TCP}
+      from:
+        {{- toYaml . | nindent 8 }}
+    {{- end }}
+  egress:
+    - ports:
+        - {port: 53, protocol: UDP}
+        - {port: 53, protocol: TCP}
+      to:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: kube-system}
+          podSelector:
+            matchLabels: {k8s-app: kube-dns}
+    {{- if eq $pg.mode "cnpg" }}
+    - ports:
+        - {port: 5432, protocol: TCP}
+      to:
+        - podSelector:
+            matchLabels:
+              cnpg.io/cluster: {{ $pg.cnpg.name }}
+    {{- else }}
+    - ports:
+        - {port: {{ $pg.external.port | int }}, protocol: TCP}
+      {{- with $np.databaseTo }}
+      to:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+    {{- end }}
+    - ports:
+        - {port: 443, protocol: TCP}
+      {{- with $np.httpsTo }}
+      to:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+    {{- with $np.extraEgress }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+{{- end }}
