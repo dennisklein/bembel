@@ -62,6 +62,14 @@ const MATCHES: &str = "@matches";
 /// more than 1 MiB. The width of a pattern and the deadline bound the cost
 /// of a match; see [`Pattern`].
 pub(crate) const MAX_REGEX: usize = 10 * 1024 * 1024;
+/// A pattern that compiles to at most this many bytes takes 1 unit of the
+/// [`PatternCache`], a larger one [`HEAVY_UNITS`].
+const LIGHT_REGEX: usize = 1024 * 1024;
+/// The units of a pattern that compiles to more than [`LIGHT_REGEX`] bytes.
+const HEAVY_UNITS: usize = 8;
+/// The units that the [`PatternCache`] holds: at most 64 light patterns or
+/// 8 heavy ones, so about 80 MiB of compiled patterns.
+pub(crate) const CACHE_UNITS: usize = 64;
 
 /// A compiled pattern of `matches()` and its width: the number of
 /// characters and classes that it can match at the same time, with each
@@ -71,31 +79,127 @@ pub(crate) const MAX_REGEX: usize = 10 * 1024 * 1024;
 pub(crate) struct Pattern {
     regex: regex::Regex,
     width: u64,
+    /// The units of the pattern in the [`PatternCache`].
+    units: usize,
 }
 
 /// The error of a pattern that does not parse. The text of a syntax error
 /// repeats the pattern, which can hold a sensitive value.
 const BAD_PATTERN: &str = "the pattern is not a valid regular expression";
 
-/// Compiles a regular expression of `matches()` with the size limit.
+/// Compiles a regular expression of `matches()` with the size limit. A
+/// first try with the limit of a light pattern gives the units of the
+/// pattern in the [`PatternCache`].
 pub(crate) fn regex(pattern: &str) -> Result<Pattern, String> {
     let hir = regex_syntax::Parser::new()
         .parse(pattern)
         .map_err(|_| BAD_PATTERN.to_owned())?;
-    let regex = regex::RegexBuilder::new(pattern)
-        .size_limit(MAX_REGEX)
-        .build()
-        .map_err(|error| match error {
-            regex::Error::CompiledTooBig(_) => format!(
-                "the regular expression compiles to more than {} MiB",
-                MAX_REGEX / (1024 * 1024)
-            ),
-            _ => BAD_PATTERN.to_owned(),
-        })?;
+    let build = |limit| regex::RegexBuilder::new(pattern).size_limit(limit).build();
+    let fault = |error| match error {
+        regex::Error::CompiledTooBig(_) => format!(
+            "the regular expression compiles to more than {} MiB",
+            MAX_REGEX / (1024 * 1024)
+        ),
+        _ => BAD_PATTERN.to_owned(),
+    };
+    let (regex, units) = match build(LIGHT_REGEX) {
+        Ok(regex) => (regex, 1),
+        Err(regex::Error::CompiledTooBig(_)) => (build(MAX_REGEX).map_err(fault)?, HEAVY_UNITS),
+        Err(error) => return Err(fault(error)),
+    };
     Ok(Pattern {
         regex,
         width: width(&hir).max(1),
+        units,
     })
+}
+
+/// The compiled patterns of `matches()`, by pattern text, for all
+/// evaluations of a [`Runtime`]. A pattern compiles once, not once for
+/// each evaluation. The cache holds at most [`CACHE_UNITS`] units. A new
+/// pattern drops the least recently used patterns until it fits.
+#[derive(Default)]
+pub(crate) struct PatternCache {
+    state: Mutex<CacheState>,
+}
+
+#[derive(Default)]
+struct CacheState {
+    /// The compiled pattern and the tick of its last use, by pattern text.
+    entries: HashMap<String, (Arc<Pattern>, u64)>,
+    units: usize,
+    tick: u64,
+    /// The count of compiles, for the tests.
+    #[cfg(test)]
+    compiles: u64,
+}
+
+impl PatternCache {
+    fn lock(&self) -> std::sync::MutexGuard<'_, CacheState> {
+        self.state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// The compiled pattern: from the cache, else compiled now and kept.
+    /// The compile runs outside the lock. A pattern that does not compile
+    /// stays out of the cache.
+    pub(crate) fn get(&self, pattern: &str) -> Result<Arc<Pattern>, String> {
+        {
+            let mut state = self.lock();
+            state.tick += 1;
+            let tick = state.tick;
+            if let Some((compiled, used)) = state.entries.get_mut(pattern) {
+                *used = tick;
+                return Ok(compiled.clone());
+            }
+        }
+        let compiled = Arc::new(regex(pattern)?);
+        let mut state = self.lock();
+        #[cfg(test)]
+        {
+            state.compiles += 1;
+        }
+        state.insert(pattern, compiled.clone());
+        Ok(compiled)
+    }
+
+    /// The count of compiles since the start.
+    #[cfg(test)]
+    pub(crate) fn compiles(&self) -> u64 {
+        self.lock().compiles
+    }
+
+    /// The count of patterns and their units in the cache.
+    #[cfg(test)]
+    fn size(&self) -> (usize, usize) {
+        let state = self.lock();
+        (state.entries.len(), state.units)
+    }
+}
+
+impl CacheState {
+    fn insert(&mut self, pattern: &str, compiled: Arc<Pattern>) {
+        // Two evaluations can compile the same pattern at the same time.
+        if let Some((old, _)) = self.entries.remove(pattern) {
+            self.units -= old.units;
+        }
+        while self.units + compiled.units > CACHE_UNITS {
+            let oldest = self
+                .entries
+                .iter()
+                .min_by_key(|(_, (_, used))| *used)
+                .map(|(text, _)| text.clone());
+            let Some((old, _)) = oldest.and_then(|text| self.entries.remove(&text)) else {
+                break;
+            };
+            self.units -= old.units;
+        }
+        self.tick += 1;
+        self.units += compiled.units;
+        self.entries
+            .insert(pattern.to_owned(), (compiled, self.tick));
+    }
 }
 
 /// The width of a pattern; see [`Pattern`].
@@ -250,10 +354,12 @@ fn bridge(ftx: &FunctionContext, Arguments(args): Arguments) -> Result<Cel, Exec
     }
 }
 
-/// The CEL environment with the iteration limit.
+/// The CEL environment with the iteration limit, and the compiled
+/// patterns of `matches()`.
 pub(crate) struct Runtime {
     env: Arc<cel::Env>,
     limits: RuleLimits,
+    pub(crate) patterns: PatternCache,
 }
 
 impl Runtime {
@@ -263,6 +369,7 @@ impl Runtime {
         Self {
             env: Arc::new(env),
             limits,
+            patterns: PatternCache::default(),
         }
     }
 
@@ -286,6 +393,7 @@ impl Runtime {
             deadline,
             records: Mutex::new(HashMap::new()),
             regexes: Mutex::new(HashMap::new()),
+            patterns: &self.patterns,
         };
         let interrupt = Deadline::at(deadline);
         let mut ctx = Context::with_env(self.env.clone());
@@ -374,8 +482,10 @@ struct State<'a> {
     deadline: Instant,
     /// The CEL values of the records, by thing.
     records: Mutex<HashMap<Ulid, Cel>>,
-    /// The compiled patterns of `matches()`, by pattern.
+    /// The patterns of `matches()` that this evaluation used, by pattern.
+    /// The first use of a pattern in an evaluation charges the budget.
     regexes: Mutex<HashMap<String, Arc<Pattern>>>,
+    patterns: &'a PatternCache,
 }
 
 impl VariableResolver for State<'_> {
@@ -569,10 +679,11 @@ impl<'a> State<'a> {
         self.charge(items / ITEMS_PER_UNIT as u64 + bytes / BYTES_PER_UNIT as u64)
     }
 
-    /// `matches()`: the pattern compiles with the limits of [`regex`], once
-    /// for each evaluation. It charges the budget by the length of a new
-    /// pattern and by the length of the text times the width of the
-    /// pattern.
+    /// `matches()`: the pattern compiles with the limits of [`regex`]; the
+    /// [`PatternCache`] keeps it for the next evaluations. It charges the
+    /// budget by the length of a pattern at its first use in the
+    /// evaluation, also when the cache holds it, and by the length of the
+    /// text times the width of the pattern.
     fn matches(&self, args: &[Cel]) -> Outcome<Cel> {
         let [Cel::String(text), Cel::String(pattern)] = args else {
             return fail("matches() takes a string and a pattern");
@@ -588,7 +699,7 @@ impl<'a> State<'a> {
             Some(compiled) => compiled,
             None => {
                 self.charge_bytes(pattern.len())?;
-                let compiled = Arc::new(regex(pattern).map_err(Failure::Error)?);
+                let compiled = self.patterns.get(pattern).map_err(Failure::Error)?;
                 self.regexes
                     .lock()
                     .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -1021,4 +1132,55 @@ fn sum(value: &Cel) -> Outcome<Cel> {
         (false, true, false) => Cel::UInt(uint),
         _ => Cel::Int(int),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_pattern_compiles_once() {
+        let cache = PatternCache::default();
+        let first = cache.get("^a+b$").unwrap();
+        let again = cache.get("^a+b$").unwrap();
+        assert!(Arc::ptr_eq(&first, &again));
+        assert_eq!(cache.compiles(), 1);
+        // A bad pattern stays out of the cache.
+        assert!(cache.get("(a").is_err());
+        assert_eq!(cache.size(), (1, 1));
+    }
+
+    #[test]
+    fn the_cache_stays_bounded() {
+        let cache = PatternCache::default();
+        for n in 0..200 {
+            cache.get(&format!("^x{n}$")).unwrap();
+            let (count, units) = cache.size();
+            assert!(
+                units <= CACHE_UNITS && count <= CACHE_UNITS,
+                "{count} {units}"
+            );
+        }
+        assert_eq!(cache.size(), (CACHE_UNITS, CACHE_UNITS));
+        // A heavy pattern takes the units of the least recently used ones.
+        let heavy = cache.get(r"^\w{1,64}$").unwrap();
+        assert_eq!(heavy.units, HEAVY_UNITS);
+        assert_eq!(cache.size(), (CACHE_UNITS - HEAVY_UNITS + 1, CACHE_UNITS));
+    }
+
+    #[test]
+    fn the_least_recently_used_pattern_goes_first() {
+        let cache = PatternCache::default();
+        let pattern = |n: usize| format!("^y{n}$");
+        for n in 0..CACHE_UNITS {
+            cache.get(&pattern(n)).unwrap();
+        }
+        cache.get(&pattern(0)).unwrap();
+        cache.get(&pattern(CACHE_UNITS)).unwrap();
+        let compiles = cache.compiles();
+        cache.get(&pattern(0)).unwrap();
+        assert_eq!(cache.compiles(), compiles, "a recent pattern stays");
+        cache.get(&pattern(1)).unwrap();
+        assert_eq!(cache.compiles(), compiles + 1, "the oldest pattern went");
+    }
 }

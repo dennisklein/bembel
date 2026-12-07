@@ -174,6 +174,91 @@ mod tests {
         );
     }
 
+    /// Checks an expression with the parameter `p` and evaluates it for a
+    /// record without values.
+    fn eval_with(rules: &CelRules, source: &str, p: &str) -> Result<Value, EvalError> {
+        use crate::snapshot::{RuleContext, Snapshot};
+        use bembel_core::field::FieldType;
+        use bembel_core::id::{ThingId, Ulid};
+        use bembel_core::record::Record;
+        let on: WordRef = "physical/rack".parse().unwrap();
+        let uses = BTreeMap::new();
+        let params = BTreeMap::from([("p".to_owned(), FieldDef::of(FieldType::String))]);
+        let env = CheckEnv {
+            words: &NoWords,
+            on: &on,
+            usage: Usage::Filter,
+            uses: &uses,
+            params: &params,
+            agent: false,
+        };
+        let checked = rules.check(source, &env).unwrap();
+        let space: bembel_core::SpaceName = "dc".parse().unwrap();
+        let this = std::sync::Arc::new(Record {
+            id: ThingId::new("example", space.clone(), "rack", Ulid::from(1)).unwrap(),
+            space: space.clone(),
+            kind: "physical/rack".parse().unwrap(),
+            state: None,
+            sketch: false,
+            seq: 1,
+            is_home: true,
+            values: Default::default(),
+            estimates: Vec::new(),
+            observed: BTreeMap::new(),
+            fields: BTreeMap::new(),
+            allowed: Vec::new(),
+            denied: Vec::new(),
+        });
+        let ctx = RuleContext {
+            space,
+            branch: "main".into(),
+            change_set: None,
+        };
+        let values = BTreeMap::from([("p".to_owned(), Value::String(p.to_owned()))]);
+        let input = EvalInput {
+            this: &this,
+            now: bembel_core::Timestamp::now(),
+            ctx: &ctx,
+            params: Some(&values),
+            snapshot: &Snapshot::new(),
+        };
+        rules.eval(&checked, &input)
+    }
+
+    #[test]
+    fn a_pattern_compiles_once_for_all_evaluations() {
+        let rules = CelRules::new(RuleLimits::default(), Vec::new());
+        for _ in 0..3 {
+            let value = eval_with(&rules, "'abc'.matches(params.p)", "^a.c$");
+            assert_eq!(value, Ok(Value::Bool(true)));
+        }
+        assert_eq!(rules.runtime.patterns.compiles(), 1);
+    }
+
+    #[test]
+    fn a_cached_pattern_still_charges_its_length() {
+        // A class of one character: the match costs nearly nothing, the
+        // pattern costs 1 unit for each 64 bytes.
+        let long = format!("[{}]", "a".repeat(64 * 500));
+        let rules = CelRules::new(
+            RuleLimits {
+                max_runtime_cost: 200,
+                ..RuleLimits::default()
+            },
+            Vec::new(),
+        );
+        let source = "'a'.matches(params.p)";
+        assert_eq!(eval_with(&rules, source, "[a]"), Ok(Value::Bool(true)));
+        rules.runtime.patterns.get(&long).unwrap();
+        for _ in 0..2 {
+            assert_eq!(
+                eval_with(&rules, source, &long),
+                Err(EvalError::CostExceeded)
+            );
+        }
+        assert_eq!(rules.runtime.patterns.compiles(), 2);
+    }
+
     #[test]
     fn a_failed_check_is_a_cel_invalid_problem() {
         let problem: bembel_core::Problem = CelError {
