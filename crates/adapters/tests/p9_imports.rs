@@ -162,6 +162,27 @@ fn cables_without_a_label_or_with_one_label_all_import() {
 }
 
 #[test]
+fn a_malformed_row_stays_out_and_the_other_rows_import() {
+    let out = dcim(&[(
+        "sites.csv",
+        b"Id,Name\n1,site-a\n2\n3,site-c\n4,site-\xff\n5,site-e,extra\n6,site-f\n",
+    )]);
+    out.file.check().unwrap();
+    assert_eq!(
+        keys(&out),
+        ["dcim:sites.csv:1", "dcim:sites.csv:3", "dcim:sites.csv:6"]
+    );
+    assert_eq!(
+        problems(&out),
+        [
+            "sites.csv:3: the number of cells is 1, not 2",
+            "sites.csv:5: the cell of column Name is not UTF-8",
+            "sites.csv:6: the number of cells is 3, not 2",
+        ]
+    );
+}
+
+#[test]
 fn the_ona_fixture_gives_its_command_files() {
     let dir = fixtures("ona");
     let map = ona::read_map(&std::fs::read_to_string(dir.join("map.yaml")).unwrap()).unwrap();

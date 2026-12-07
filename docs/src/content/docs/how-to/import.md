@@ -152,6 +152,7 @@ Each row problem keeps one row out of the import. The other rows import.
 
 | When | Result |
 |---|---|
+| A row has more or fewer cells than the header, or a cell that is not UTF-8 | The row stays out |
 | Two rows of a file have the same name, for example `site-a, hall-1, R07` in `racks.csv` | The second row stays out. Each lookup of the name gets the problem `more than one row of racks.csv has …` |
 | Two rows of a file have the same value in the key column | The second row stays out |
 

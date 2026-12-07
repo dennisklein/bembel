@@ -288,25 +288,44 @@ fn typed(value: &str, value_type: ValueType, unit: Option<&str>) -> Result<Value
 }
 
 /// The rows of a file with their line numbers, by compared column name.
+/// A row that has the wrong number of cells or a cell that is not UTF-8
+/// holds its problem.
 struct Table {
     headers: Vec<String>,
-    rows: Vec<(u64, Vec<String>)>,
+    rows: Vec<(u64, Result<Vec<String>, String>)>,
 }
 
 impl Table {
     fn read(name: &str, bytes: &[u8]) -> Result<Self, String> {
-        let mut reader = csv::ReaderBuilder::new().flexible(false).from_reader(bytes);
-        let headers = reader
+        let mut reader = csv::ReaderBuilder::new().flexible(true).from_reader(bytes);
+        let headers: Vec<String> = reader
             .headers()
             .map_err(|e| format!("{name}: {e}"))?
             .iter()
             .map(|h| h.trim_start_matches('\u{feff}').to_owned())
             .collect();
         let mut rows = Vec::new();
-        for record in reader.records() {
+        for record in reader.byte_records() {
             let record = record.map_err(|e| format!("{name}: {e}"))?;
             let line = record.position().map_or(0, |p| p.line());
-            rows.push((line, record.iter().map(|c| c.trim().to_owned()).collect()));
+            let row = if record.len() == headers.len() {
+                record
+                    .iter()
+                    .zip(&headers)
+                    .map(|(cell, header)| {
+                        std::str::from_utf8(cell)
+                            .map(|c| c.trim().to_owned())
+                            .map_err(|_| format!("the cell of column {header} is not UTF-8"))
+                    })
+                    .collect()
+            } else {
+                Err(format!(
+                    "the number of cells is {}, not {}",
+                    record.len(),
+                    headers.len()
+                ))
+            };
+            rows.push((line, row));
         }
         Ok(Self { headers, rows })
     }
@@ -443,6 +462,16 @@ pub fn convert(
         let mut ids = BTreeSet::new();
         for (line, cells) in &table.rows {
             let origin = format!("{name}:{line}");
+            let cells = match cells {
+                Ok(cells) => cells,
+                Err(message) => {
+                    problems.push(RowProblem {
+                        origin,
+                        message: message.clone(),
+                    });
+                    continue;
+                }
+            };
             let cell = |i: usize| cells.get(i).map(String::as_str).unwrap_or_default();
             let id = cell(key_column);
             if id.is_empty() {
