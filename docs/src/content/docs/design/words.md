@@ -22,7 +22,7 @@ A breaking change with a translation is Later; see [Breaking changes](#breaking-
 
 | Property | Rule |
 |---|---|
-| Full name | `team/name`. The team part is the owner team. `name` matches `^[a-z][a-z0-9-]{0,47}$`. Unique in the space. Inside its own space a word is named `team/name`; other spaces pin it as `space:team/name@release`. |
+| Full name | `team/name`; the team part is the owner team. `name` matches `^[a-z][a-z0-9-]{0,47}$` and is unique in the space. Other spaces pin a word as `space:team/name@release`; see [ids](/bembel/design/data-model/#ids). |
 | `release` | Integer from 1. Goes up only with a breaking change. In the first release every word has release 1. |
 | `revision` | Integer from 1. Goes up with each additive change in a release. |
 | `description` | Required. Plain text, at most 2000 characters. |
@@ -32,9 +32,9 @@ A breaking change with a translation is Later; see [Breaking changes](#breaking-
 
 | Change | Additive (revision + 1) | Breaking (release + 1, translation) |
 |---|---|---|
-| Field | New optional field | Rename, remove, new type, new unit, now required, new `unique` |
+| Field | New optional field | Rename, remove, other type, other unit, becomes required, becomes `unique` |
 | List | New value at the end, new label | Remove, rename, split or merge values |
-| Rule | New rule at `info` or `warning` | New rule at `stop`, stricter check |
+| Rule | New rule at any level; see [levels](/bembel/design/rules/#levels) | Higher level of a rule, stricter check |
 | Kind | New aspect applies, new optional key | New required key, new life-cycle rule |
 
 In the first release a breaking change gives `422 word.breaking`.
@@ -153,7 +153,7 @@ The JSON Schema of a field follows this table. `compute` fields are `readOnly`; 
 - A published word is in the front door of its space. Other spaces refer only to published words, pinned to a release.
 - A `ref` field, a rule, a screen and a saved query in another space may read only published words of the target space.
 - The engine keeps backlinks: who uses which published word, and how often.
-- Later, a breaking change of a published word needs `four-eyes` review. The forecast lists the backlinks, and each space with a pin of the old release gets a task. A pin is a dependency marker: reads give values in the current release.
+- Later, the `four-eyes` policy applies to a breaking change of a published word. The forecast lists the backlinks, and each space with a pin of the old release gets a task. A pin is a dependency marker: reads give values in the current release.
 
 ## Breaking changes
 

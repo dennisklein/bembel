@@ -5,9 +5,7 @@ sidebar:
   order: 3
 ---
 
-Precedence: command-line flags, then environment variables (`BEMBEL_DB__MAX_CONNS` for `db.max_conns`), then the file, then defaults. See [operations](/bembel/design/operations/#configuration).
-
-A secret never sits in the file. A `*_file` key names the file that holds it.
+Precedence, environment names and secret files: see [operations](/bembel/design/operations/#configuration).
 
 ## bembel.yaml
 
@@ -38,6 +36,7 @@ auth:
   person_token_max_idle: 30d
   trusted_issuers: []
 credentials: {}                     # name: {file, allowed_hosts, spaces}
+secret_ref_schemes: [vault, k8s]    # allowed URI schemes of secret-ref fields
 exports:
   signing_key_file: /run/secrets/export/ed25519.pem
   key_id: export-1
@@ -48,6 +47,7 @@ limits:
   commands_per_second: 10
   body_bytes: 4194304
   collector_body_bytes: 16777216
+  import_body_bytes: 67108864
   lock_wait: 5s
 query:
   timeout: 5s

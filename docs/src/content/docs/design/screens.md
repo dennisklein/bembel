@@ -68,7 +68,7 @@ Each part of a view type that takes room is a named part. A setting, a style or 
 
 - In a branch or change set context, named parts carry the marks `added`, `moved`, `removed`, `conflict` against main.
 - Holds of other branches and change sets count as taken; holds of the context count as free.
-- A full-depth device shows on both faces. Unit 1 is at the bottom.
+- A full-depth device shows on both faces.
 
 ## Settings
 
@@ -76,7 +76,7 @@ Each part of a view type that takes room is a named part. A setting, a style or 
 |---|---|---|
 | `of` | Kind, or `selection(panel)` | All |
 | `where` | CEL filter | All |
-| `params` | Screen parameters, shown as inputs; bound as the CEL variable `params` | All |
+| `params` | Screen parameters, shown as inputs | All |
 | `links` | Pass the selection of one panel to a parameter or to another panel | Screen |
 | `columns`, `sort` | Fields and computed columns, order | `table` |
 | `group`, `pivot` | Group rows; rows × columns with a cell value. Later. | `table` |
@@ -88,7 +88,7 @@ Each part of a view type that takes room is a named part. A setting, a style or 
 | `gap(profile)` | Show only the gap to a profile | `form` |
 | `print` | Paper size, orientation, page break field | All |
 | `style` | Checked style on named parts (see below) | All |
-| `slot` | Slot code for a named part. Optional component. | All |
+| `slot` | Slot code for a named part. Later. | All |
 
 `declarations.check` checks a screen. A screen without `space` is checked panel by panel, in the space of each `of`.
 
@@ -181,7 +181,8 @@ The UI meets WCAG 2.2 level AA. This covers EN 301 549.
 - Command results, new findings and updates go to one `aria-live=polite` region. A new `stop` finding uses `role=alert`. Updates never move the focus.
 - The page title is the screen title plus the context. A dialog warns 2 minutes before the idle session ends.
 - The UI follows `prefers-color-scheme`, `prefers-reduced-motion` and `forced-colors`. The footer links `ui.accessibility_statement_url` and `ui.feedback_url`.
-- Below 640 CSS px a `split` shows as tabs. A table scrolls in its own region with the key column fixed. `rack` shows one face with a Front and Rear switch; `graph` shows its edge table. Text works at 200 % zoom.
+- Below 640 CSS px a `split` shows as tabs. A table scrolls in its own region with the key column fixed.
+- On a small screen `rack` shows one face with a Front and Rear switch; `graph` shows its edge table. Text works at 200 % zoom.
 
 ## Slot
 

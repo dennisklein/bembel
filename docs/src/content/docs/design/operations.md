@@ -15,7 +15,7 @@ PostgreSQL holds all state. The server is stateless, so any replica answers any 
 | Container image `ghcr.io/dennisklein/bembel` | Other container platforms | Same binary, same configuration. |
 | Binary and PostgreSQL | Development and tests | `bembel server --config bembel.yaml` with a local PostgreSQL. |
 
-The binary is built with Rust stable (edition 2024). TLS uses `rustls`; the binary links no OpenSSL. The image is a distroless static image with a non-root user.
+The binary is built with Rust stable (edition 2024). TLS uses `rustls`; the binary links no OpenSSL. The image is a distroless static image that runs as a non-root UID.
 
 ## Kubernetes objects
 
@@ -101,7 +101,7 @@ A database error gives `503 server.unavailable` from the server, not from the pr
 
 | Part down | Effect |
 |---|---|
-| Bembel | DNS and DHCP servers keep the last bundle. Ohai and Ansible use their last good files. Facts wait in spool files. Export builds resume from the outbox. |
+| Bembel | DNS and DHCP servers keep the last bundle; Ohai and Ansible use their last good files. Facts wait in spool files. Export builds resume from the outbox. |
 | OIDC provider | Sessions and `bmb_*` tokens work. New logins fail. |
 | Database | All calls answer `503`. |
 | LLM gateway (Later) | No chat. Nothing else changes. |

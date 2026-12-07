@@ -14,7 +14,7 @@ A rule is a word with a CEL expression and a level. The engine runs rules; no LL
 | Command on a branch | Rules of the touched records and their impact set | Findings | Returned with the command. A `stop` finding does not block on a branch. |
 | Command on main | The same | Findings | A new `stop` finding rejects the batch (`422 rule.stop`). |
 | Join forecast | Rules on the merged result for the impact set | New, cleared, unchanged findings | A new `stop` finding blocks the join. |
-| Profile gate, export gate | The rules and required fields of a profile | Pass or gap | A gap blocks the join or leaves the record out of the export. |
+| Profile gate, export gate | The rules and required fields of a profile | Pass or gap | A gap blocks the join, or holds the record back from the export; see [integrations](/bembel/design/integrations/#build). |
 | Check gate | A boolean expression over another space | Pass or fail | A fail blocks the join (Later). |
 | Profile check | `records.profile-gap` | Gap list | Shown in forms. No block. |
 | Computed field | `compute` of a field | A value | Read only. Computed at read time. |
@@ -121,7 +121,7 @@ Value, string, window, Network and Physical functions: see the [CEL reference](/
 
 ## Rule snapshot
 
-Before a run, the engine loads one in-memory snapshot. It holds the impact set and the records that the rules reach through relation functions, as the run sees them: main, plus the branch overlay, plus the merge result in a forecast.
+Before a run, the engine loads one in-memory snapshot. It holds the impact set and the records that the rules read through relation functions, as the run sees them: main, plus the branch overlay, plus the merge result in a forecast.
 
 - The checker lists the relation calls of each rule from the parsed tree. The loader runs one SQL query per call for all records of the run, in the open transaction. Nested calls load in a second pass.
 - `find` reads `thing_key` and `record_unique` of main, plus the keys in the snapshot.

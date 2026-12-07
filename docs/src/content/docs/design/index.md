@@ -18,7 +18,7 @@ Bembel is an API-first, self-hosted source of truth for the records of an IT dep
 | Database | PostgreSQL 16 or later. It holds all state. | CloudNativePG `Cluster` |
 | Web UI | A Svelte 5 single-page app. It is built to static files and embedded in the binary. It uses only the generated contract client. | In the browser, served by the server |
 | CLI | `bembel <group> <verb>`. The command tree comes from the operation registry. | Workstations, CI jobs |
-| Workers | Background jobs in each server process: exports, rule runs, reaper. Later also the feed, webhooks, adapters and the projector. | Inside the server |
+| Workers | Background jobs in each server process: exports, rule runs, reaper. Later also webhooks, adapters and the projector. | Inside the server |
 | Adapters | Code that the workers run for each foreign space or tool. Later. | Inside the server |
 | Puller | `bembel puller`: pulls a signed bundle, checks it, installs it, reports. | On each DNS and DHCP server |
 | Ansible collection | `bembel.core`: inventory plugin, fact callback. | Ansible controller |
@@ -46,7 +46,7 @@ One static binary `bembel` holds the server, the CLI, the migrations and the pul
 | `bembel puller rollback --to <build>` | Return to a kept release on a DNS or DHCP server. Works without the server. |
 | `bembel lint ansible <path>` | Find `bembel_*` variables that a repository defines. |
 | `bembel import ona` | Read an OpenNetAdmin database and send a command file to `imports.create`. |
-| `bembel import csv` | Read DCIM CSV files and a mapping; send a command file to `imports.create`. |
+| `bembel import csv` | Read DCIM CSV files and a map file; send a command file to `imports.create`. |
 | `bembel exports sync <target> --into <dir>` | Pull the bundle of a git export target, check it, write its file set into a checkout. |
 
 ## Four layers and a slot
@@ -115,11 +115,11 @@ The chat and the workers call operations through the same dispatch, steps 2 to 1
 |---|---|---|
 | Spaces | Native spaces, the system space `landscape`, registry, teams | Foreign spaces, a second instance |
 | Words | Kind, aspect, list, rule, profile, template; additive changes, deprecate, retire, publish | Breaking changes with translation; crosswalk as a translation step |
-| Data | Records, facets, sketches, estimates, life cycle, observed values, drift, tasks | Thing merge, erase of record values |
+| Data | Records, facets, sketches, estimates, life cycle, observed values, drift, tasks, `as_of` on main | Thing merge, erase of record values, `as_of` on branches, `spaces.rebuild` |
 | Branch and join | Branches, forecast, review, join, three-way field merge, conflicts, evidence | `record.update-where`, revert branches |
 | Change sets | One id, one branch per space, holds, profile gates | Order gates, check gates |
 | Rules | CEL over an in-memory snapshot, profiles, nightly full run | — |
-| Primitives and packs | All seven primitives; Network pack; Physical pack | Power feeds A and B, chassis bays, cable trace, `ip-map` view |
+| Primitives and packs | All seven primitives; Network pack; Physical pack | Power feeds A and B, phase balance, chassis bays, cable trace, breakouts, VIP and anycast addresses, views `ip-map` and `prefix-tree` |
 | Contract | REST, OpenAPI 3.1, CLI, `events.list`, words JSON Schema, MCP with a small tool set | Landscape feed, SSE, webhooks, space OpenAPI, MCP OAuth, `records.aggregate` |
 | Access | OIDC login; personal, service, agent and node tokens; roles, grants, audit; `subjects.forget` | — |
 | Ansible | Inventory plugin, fact callback, `bembel lint ansible` | Jobs that a join starts |
@@ -167,7 +167,7 @@ Package names are `bembel-<dir>`. Dependencies point one way: `rules`, `store` a
 | [Branch and join](/bembel/design/branch-and-join/) | Commands, branches, change sets, holds, gates, the join. |
 | [Rules](/bembel/design/rules/) | CEL environment, functions, cost limits, levels. |
 | [Screens](/bembel/design/screens/) | Screens, view types, settings, context, the slot. |
-| [Contract](/bembel/design/contract/) | The operations, conventions, the feed, webhooks. |
+| [Contract](/bembel/design/contract/) | The operation registry, conventions, errors, events, MCP, the CLI. |
 | [Access](/bembel/design/access/) | Login, tokens, agents, roles, grants, audit. |
 | [Integrations](/bembel/design/integrations/) | Adapters, Ansible, Chef/Cinc, GitOps, DNS and DHCP, imports. |
 | [Chat](/bembel/design/chat/) | The optional chat. Later. |

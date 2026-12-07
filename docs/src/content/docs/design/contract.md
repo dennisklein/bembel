@@ -15,7 +15,7 @@ Each operation is one entry in `crates/contract`. The entry is the one descripti
 |---|---|
 | `name` | `group.verb`, for example `branches.join`. Unique. |
 | `method`, `route` | HTTP method and path template. |
-| `path`, `query`, `body`, `headers` | The request parts. `path`, `query` and `body` are Rust types with `serde` and `schemars`; they give the JSON Schema. `headers` come from a fixed set: `Idempotency-Key`, `If-Match`, `If-None-Match`. The body is JSON or `multipart/form-data`. |
+| `path`, `query`, `body`, `headers` | The request parts. `path`, `query` and `body` are Rust types with `serde` and `schemars`, which give the JSON Schema; the body is JSON or `multipart/form-data`. `headers` come from a fixed set: `Idempotency-Key`, `If-Match`, `If-None-Match`. |
 | `response` | `Json(T)`, `Bytes(media)` or `Empty(status)`. `Sse(T)` is Later. |
 | `access` | A closed enum: `Space(perm, from)` with `from` = path, query, a body pointer or a stored object; `EachSpace(perm, pointer)` for each space of a body array; `Filter(perm)` drops unreadable spaces from the result; `Own(object)` for own objects; `AnyOf(list)`; `PerCommand` (`branch.write`, plus `word.write` for word ops, plus `main.write` on main). |
 | `auth` | The accepted [authenticators](/bembel/design/access/#authenticators). `session` marks operations that need a browser or CLI session. |
@@ -41,7 +41,7 @@ No second derive or annotation system describes the API. Build tests check the r
 |---|---|
 | Base URL | `https://bembel.example.org/v1`. Inside `/v1` the contract only adds. A breaking change needs `/v2`; both run for at least 12 months. |
 | Format | `application/json`, UTF-8. Field names in `snake_case`. Word values use flat field paths as keys, as in `set`: `"config/host.fqdn"`. |
-| Methods | `GET` reads. `POST` creates or runs. A custom method is the last path segment: `POST …/branches/{branch}/join`, `POST …/records/query`. `PUT` replaces a declaration; the path names it (`PUT /v1/screens/{name}`), and the server gives the id. |
+| Methods | `GET` reads; `POST` creates or runs. A custom method is the last path segment: `POST …/branches/{branch}/join`, `POST …/records/query`. `PUT` replaces the declaration that the path names (`PUT /v1/screens/{name}`); the server gives the id. |
 | Ids | As in the [data model](/bembel/design/data-model/#ids). A thing in a path is its bare ULID: `/records/01JF3Z7T5K8M2Q9W4X6Y1B0C3D`. Bodies, events and the UI use the full id. |
 | Time | RFC 3339 in UTC. Durations in ISO 8601. |
 | Context | Query parameters `context` (`main`, `branch:<id>`, `changeset:<id>`) and `as_of`. Default: `main`, now. |
@@ -50,7 +50,7 @@ No second derive or annotation system describes the API. Build tests check the r
 | Actor | Each answer carries `Bembel-Actor` and, for agents, `Bembel-Acts-For`. |
 | Origin | Clients send `Bembel-Origin` (`ui`, `cli`, `mcp`, `chat`, `adapter:<name>`). The server checks it against the token kind. |
 | Concurrency | Commands use `expect_seq`. Declarations (`screens.put`, `queries.put`, `adapters.put`, `exports.put`) use `ETag` and `If-Match`. |
-| Anonymous paths | Only `/livez`, `/readyz`, `/auth/login`, `/auth/callback` and the UI files (`/`, `/assets/*`). All other paths need an [authenticator](/bembel/design/access/#authenticators). |
+| Anonymous paths | Only the probes, the login paths and the UI files. All other paths need an [authenticator](/bembel/design/access/#authenticators). |
 | Limits | Body at most 4 MiB; imports 64 MiB; `chef.data-collector` 16 MiB, read as a stream. A call ends at the `timeout` of its entry. Longer work answers `202` with `Location: /v1/operations/{op}` and the body `{id, state, progress, result, problem}`. |
 | Rate | 50 calls per second per subject; 10 command calls per second per subject. Each record-bound token has its own limit. `429` with `Retry-After`. |
 
@@ -79,7 +79,10 @@ The [API reference](/bembel/reference/api/#problems) lists each `code` with its 
 - A list answer is `{"items": [...], "next_page_token": "…"}`. `page_size` is 100 by default, at most 1000.
 - The token is opaque: the last sort key, the id and a hash of the filter. It is valid 24 hours. With another filter it gives `400`.
 - There is no offset. `count=estimate` or `count=exact` adds a total. With a `where`, only `count=estimate` works.
-- A query runs in three steps. SQL reads candidates of the kind `of` in the context, with the access filter, in ULID order. The engine evaluates `where` in Rust over the [rule snapshot](/bembel/design/rules/#rule-snapshot). It stops at `page_size` hits or after `query.max_scan` candidates.
+- A query runs in three steps:
+  1. SQL reads candidates of the kind `of` in the context, with the access filter, in ULID order.
+  2. The engine evaluates `where` in Rust over the [rule snapshot](/bembel/design/rules/#rule-snapshot).
+  3. It stops at `page_size` hits or after `query.max_scan` candidates.
 - A page can hold fewer than `page_size` items. Only `next_page_token: null` ends a list.
 - A `sort` other than the id works up to `query.max_sort` matches (default 5 000). More gives `422 query.too-costly`.
 - `params` is a typed map. The server binds it as the CEL variable `params`.
@@ -106,7 +109,7 @@ The registry is the full list. The [API reference](/bembel/reference/api/) comes
 | Words | `/v1/spaces/{space}/words`, `…/schema`, `/v1/words/search`, `/v1/declarations/check` | [Words](/bembel/design/words/) |
 | Branches, change sets, holds | `/v1/spaces/{space}/branches`, `/v1/change-sets`, `/v1/spaces/{space}/holds` | [Branch and join](/bembel/design/branch-and-join/) |
 | Screens, queries, requests | `/v1/screens`, `/v1/queries`, `/v1/requests` | [Screens](/bembel/design/screens/) |
-| Observations, inventory | `/v1/spaces/{space}/observations`, `…/inventory`, `/v1/integrations/chef/data-collector` | [Integrations](/bembel/design/integrations/) |
+| Observations, drift, inventory | `/v1/spaces/{space}/observations`, `…/drift`, `…/inventory`, `/v1/integrations/chef/data-collector` | [Integrations](/bembel/design/integrations/) |
 | Exports, imports, operations | `/v1/spaces/{space}/exports`, `…/imports`, `/v1/operations` | [Integrations](/bembel/design/integrations/) |
 | Access and admin | `/v1/me`, `/v1/teams`, `/v1/grants`, `/v1/services`, `/v1/agents`, `/v1/tokens`, `/v1/subjects`, `/v1/spaces`, `/v1/audit` | [Access](/bembel/design/access/) |
 | Later: adapters, webhooks, chat, atlas | `/v1/adapters`, `/v1/webhooks`, `/v1/chats`, `/v1/atlas` | [Integrations](/bembel/design/integrations/), [chat](/bembel/design/chat/), [atlas](/bembel/design/atlas/) |

@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 392" width="720" height="392" role="img" aria-labelledby="title desc" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="13">
   <title id="title">Intended and observed values</title>
-  <desc id="desc">Bembel holds intended values. It serves them to the team runner as inventory, node data and git files. The team runs its code on the hosts. Facts and run status come back as observed values with source and as-of time. A drift check compares intended and observed values and gives a finding or a task. A person fixes the cause on a branch and joins. Later, a join event can start a job through a webhook.</desc>
+  <desc id="desc">Bembel holds intended values. It serves them to the tools of the team as inventory, node data and git files. The team runs its code on the hosts. Facts and run status come back as observed values with source and as-of time. A drift check compares intended and observed values and gives a finding or a task. A person fixes the cause on a branch and joins. Later, a join event can start a job through a webhook.</desc>
   <style>
     svg { color: #1f2430; }
     .bg { fill: #ffffff; }

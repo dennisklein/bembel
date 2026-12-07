@@ -25,7 +25,7 @@ This page follows the operation registry. The [contract](/bembel/design/contract
 | `tasks.list` | `GET /v1/spaces/{space}/tasks` | `state`, `team`, page | Page of tasks | `space.read` | none |
 | `tasks.close` † | `POST /v1/spaces/{space}/tasks/{task}/close` | `state` (`done`, `dismissed`), `note` | Task | `branch.write` | required |
 | `things.get` | `GET /v1/things/{thing}` | — | Registry row | `space.read` (home) | none |
-| `things.lookup` | `GET /v1/things` | `key` (`name=value`) | List of registry rows | `space.read` (home) | none |
+| `things.lookup` | `GET /v1/things` | `key` (`<name>:<value>`) | List of registry rows | `space.read` (home) | none |
 | `search.run` | `GET /v1/search` | `q`, `spaces`, page | Page of hits | `space.read` | none |
 
 ## Commands
@@ -186,8 +186,8 @@ Webhooks come after the first release.
 | `spaces.list` | `GET /v1/spaces` | — | Readable spaces | `space.read` per space | none |
 | `spaces.get` | `GET /v1/spaces/{space}` | — | Space | `space.read` | none |
 | `spaces.create` † | `POST /v1/spaces` | `name`, `title`, `kind`, `owner_team`, `packs` | Space | `landscape.admin` | required |
-| `spaces.update` † | `PATCH /v1/spaces/{space}` | `title`, `settings` (join policy, direct-main policy, `languages`, `chat`) | Space | `space.admin` | optional |
-| `spaces.rebuild` † | `POST /v1/spaces/{space}/rebuild` | — | Operation | `landscape.admin` | required |
+| `spaces.update` † | `PATCH /v1/spaces/{space}` | `title`, `settings` (join policy, direct-main policy, profile gates, `languages`, `chat`) | Space | `space.admin` | optional |
+| `spaces.rebuild` † (Later) | `POST /v1/spaces/{space}/rebuild` | — | Operation | `landscape.admin` | required |
 | `audit.list` † | `GET /v1/audit` | `reason` (required), `actor`, `operation`, `space`, `from`, `to`, page | Page of audit rows. Each call writes an `audit_access` row. | `audit.read` | none |
 
 ## Chat

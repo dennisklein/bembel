@@ -5,9 +5,9 @@ sidebar:
   order: 10
 ---
 
-Tools reach Bembel in three ways:
+Tools work with Bembel in three ways:
 
-- A tool that reads Bembel uses a client: the API, the inventory plugin, the Ohai plugin, the puller.
+- A tool that reads Bembel is a client: it calls the API directly, or through the inventory plugin, the Ohai plugin or the puller.
 - A tool that reports facts uses `observations.post` or the data collector endpoint.
 - Adapters for other tools are Later.
 
@@ -119,8 +119,7 @@ compose:
 | `cache`, `cache_*` | — | off | Ansible inventory cache, for context `main` only. |
 | `fallback_file`, `fallback_max_age` | — | `~/.cache/bembel/inventory-<cache key>.json`, `P1D` | The last good answer, mode `0600`. |
 
-- Bembel data is untrusted. The plugin marks each host name and value unsafe before `add_host` and `set_variable`. It never marks data as trusted.
-- A CI test sets a field to `{{ lookup('pipe','id') }}` and checks that a playbook prints it as text.
+- Bembel data is untrusted. The plugin marks each host name and value unsafe before `add_host` and `set_variable`. A [CI test](/bembel/design/testing/#integration-tests) checks it.
 - The cache key is a hash of `url`, `space`, `query`, `context` and `as_of`. The plugin uses the cache only for context `main`.
 - When Bembel does not answer, the plugin reads its last good answer from `fallback_file` if it is younger than `fallback_max_age`, and prints a warning. Each host then has `bembel_from: cache`. Older data fails the run.
 
@@ -184,7 +183,7 @@ compose:
 - The plugin reads facts only as `ansible_facts['x']`. It skips the values `NA`, `None` and empty strings.
 - It finds a host by the key `fqdn` = `inventory_hostname`.
 - In check mode it posts facts and no run status.
-- Options `url`, `token`, `change_set` and `spool_dir` come from `[callback_bembel]` in `ansible.cfg` or from `BEMBEL_*` variables.
+- Options `url`, `token`, `change_set` and `spool_dir` come from `[callback_bembel]` in `ansible.cfg` or from `BEMBEL_*` variables. `token` is a service token with scope `observe`.
 - It sends in batches of 500 and keeps a local spool file when Bembel is down.
 
 ### Jobs after joins
@@ -299,7 +298,7 @@ gate: config/ready-to-provision
 | Deletes | Only a retired record, or a record that leaves the query, loses its file. More than `max_deletes` deletes stops the build with `export.too-many-deletes`. |
 
 1. A join in a space that the query reads starts a build. The bundle is signed, as for DNS.
-2. The repository pipeline runs `bembel exports sync <target> --into <dir>`, on a schedule or a trigger. It pulls with a `puller` token and `If-None-Match`, checks the signature, and writes adds, changes and deletes under `root`.
+2. The repository pipeline runs `bembel exports sync <target> --into <dir>`, on a schedule or a trigger. It pulls with `If-None-Match` and the token of a service with the role `puller`, checks the signature, and writes adds, changes and deletes under `root`.
 3. The helper prints trailers: `Bembel-Export: <target>`, `Bembel-Snapshot: dc1/cfg/48230`, and one `Bembel-Change-Set: cs_…` for each change set since the last build. The pipeline commits with them and opens the merge request.
 4. The merge request review checks the effect on the cluster, for example with `kustomize build` or `helm template`. The Bembel join reviewed the facts.
 
@@ -343,7 +342,7 @@ DNS and DHCP servers are foreign. The `net` space is the home of the intended re
 
 | Step | Rule |
 |---|---|
-| Pull | Every 60 s with jitter: `exports.bundle` with `If-None-Match`. A token with role `puller` for this target. Each pull sends the `generation` of the puller and, for BIND, the served serial of each zone. |
+| Pull | Every 60 s with jitter: `exports.bundle` with `If-None-Match`, with the token of a service that has the role `puller` for this target. Each pull sends the `generation` of the puller and, for BIND, the served serial of each zone. |
 | Verify | Signature with a trusted key (at most two during a key rotation); the target name equals the puller config; the `generation` is not lower than the current one; all hashes match. |
 | Check | The check command of the kind runs on a copy. |
 | Install | Write each changed file to a temporary file, `fsync`, `rename`. Swap the `current` symlink. |
@@ -358,7 +357,7 @@ A failed step keeps the current release and reports the error. A pin (`exports.p
 ### Leases
 
 :::note[Later]
-Lease observations come after the first release. A scope then sends leases only when `observe_leases` is true (default false).
+Lease observations come after the first release. A DHCP scope then sends leases only when `observe_leases` is true (default false).
 :::
 
 - Bembel finds the address through the scope of the reporting server, never by the IP alone.
@@ -372,7 +371,7 @@ An import creates a branch with commands. `imports.create` takes only command fi
 
 ### OpenNetAdmin (L5)
 
-`bembel import ona --dsn <mariadb-url> --map map.yaml` reads the OpenNetAdmin database with a read-only database account. It opens a change set with a branch in `cfg` and a branch in `net`, and uploads one command file to each.
+`bembel import ona --dsn <mariadb-url> --map map.yaml` reads the OpenNetAdmin database with a read-only database account. It uploads one command file to `cfg` and one to `net`. Then it puts the two import branches into one change set with `change-sets.create` and `branches[]`.
 
 | OpenNetAdmin table | Bembel kind |
 |---|---|

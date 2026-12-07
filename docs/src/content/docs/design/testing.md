@@ -87,14 +87,13 @@ Pure properties compare with the reference model. Database properties use a stat
 ## CI
 
 - Database tests run against PostgreSQL 16 and the newest PostgreSQL release, as service containers.
-- The repository commits `.sqlx/`. Builds set `SQLX_OFFLINE=true`. `mise run lint` runs `cargo sqlx prepare --check --workspace`.
+- Builds use the committed `.sqlx/` with `SQLX_OFFLINE=true`; see [development setup](/bembel/design/operations/#development-setup).
 - Tests run with `cargo nextest`.
 - The fake OIDC issuer serves discovery, JWKS, token and device endpoints. Keycloak runs only in the cluster tier.
 
 ## UI tests
 
-- Vitest tests the components. Playwright tests run against the contract tier.
-- axe-core runs in each Playwright test.
+- Vitest tests the components. Playwright tests run against the contract tier, with axe-core in each test.
 - One keyboard-only test per view type follows its keyboard model; see [screens](/bembel/design/screens/#accessibility).
 - Before each release, a person checks the main pages with NVDA and Firefox, and with VoiceOver and Safari.
 - Chat (Later): a fake OpenAI-compatible gateway replays scripted turns. Tests check the flow, the limits, the held writes and the redaction canary.

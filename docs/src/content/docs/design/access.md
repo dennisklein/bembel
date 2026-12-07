@@ -26,7 +26,7 @@ Every client passes one access check in the engine: the web UI, the CLI, MCP, th
 | Client | Flow | Result |
 |---|---|---|
 | Browser | Authorization code with PKCE. The server is a confidential client and the backend of the UI. | Cookie `bembel_session`: `HttpOnly`, `Secure`, `SameSite=Lax`. The tokens stay on the server, encrypted with AES-256-GCM. |
-| CLI | Device authorization grant (RFC 8628). Public client. | A CLI session. Its refresh token is in the user config directory, file mode `0600`. It has the scopes of a browser session. |
+| CLI | Device authorization grant (RFC 8628). Public client. | A CLI session. Its refresh token is in the configuration directory of the CLI, file mode `0600`. It has the scopes of a browser session. |
 
 - A browser write call needs the header `X-Bembel-Csrf` with the value from `me.get`. The server also checks `Origin`.
 - A session ends after 8 hours idle or 24 hours in total. Logout deletes the session and calls the end-session endpoint of the provider.
@@ -43,7 +43,7 @@ Every client passes one access check in the engine: the web UI, the CLI, MCP, th
 | `Bearer` JWT of a trusted issuer (Kubernetes service account, CI job) | `/v1` | Service |
 | `x-data-collector-token`, same hash lookup as a service token | Only `/v1/integrations/chef/data-collector` | Service, record-bound token |
 
-- Anonymous paths: `/livez`, `/readyz`, `/auth/login`, `/auth/callback` and the UI files.
+- Anonymous paths: `/livez`, `/readyz`, `/auth/login`, `/auth/callback` and the UI files (`/`, `/assets/*`).
 - The metrics port `:9090` is not in the Ingress. Only Prometheus reaches it.
 
 ## Tokens
@@ -80,7 +80,7 @@ Every client passes one access check in the engine: the web UI, the CLI, MCP, th
 - A branch of an agent records the agent as author and the person in `acts_for`. Each event and audit row records the actor and the person it acts for.
 - Every answer to an agent replaces `sensitive` and `secret-ref` values with `"[redacted]"`. The CEL checker refuses agent expressions that name them.
 - The person or an admin can disable an agent. This revokes all its tokens at once.
-- An MCP client uses an agent token. OAuth for MCP clients is Later.
+- An MCP client uses an agent token; see [MCP](/bembel/design/contract/#mcp).
 
 ## Permissions
 
@@ -176,8 +176,7 @@ A browser or CLI session has all scopes. A token has only the scopes it names. T
 | `audit_access` | Logins, logouts, denied calls of authenticated subjects, `audit.list` calls; later chat turns | `audit.access_retention`, 90 days |
 
 - Neither table records reads of records, words or screens, or the text of chat messages. A `401` answer counts in a metric, not in a table.
-- Both tables are append-only. The runtime role `bembel_rt` has only `SELECT` and `INSERT` on them.
-- Both tables are partitioned by month. The reaper drops old partitions through a function of the owner role; see [operations](/bembel/design/operations/#cloudnativepg-cluster).
+- Both tables are append-only for the runtime role and partitioned by month. The reaper drops old partitions through a function of the owner role; see [database roles](/bembel/design/operations/#cloudnativepg-cluster).
 - `audit.list` needs `audit.read` and a `reason`. Each call writes an `audit_access` row. An optional sink sends each row as a JSON line to a SIEM.
 
 ## Personal data

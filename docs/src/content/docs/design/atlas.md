@@ -13,7 +13,7 @@ The atlas shows how the landscape changes: what changed, which words live, which
 
 ## Model
 
-The projector is a worker. It reads the event logs of all spaces, merged by time, and fills the `meta_*` tables. Only the projector writes them. The atlas is not a space.
+The projector is a worker that reads the event logs of all spaces, merged by time. It fills the `meta_*` tables, and only it writes them. The atlas is not a space.
 
 | Part | Content |
 |---|---|
@@ -65,7 +65,7 @@ Signals are rules over the atlas projection. They propose; people decide.
 4. **Access at read time.** The atlas shows only what the reader can read in the space itself.
 5. **No score of people.** `meta_*` holds no person id, so no view can rank or compare people. Views rank words, branches, screens, adapters and packs.
 
-Bembel records who changed what and when. Before go-live, the operator agrees the [personal data table](/bembel/design/access/#personal-data), the retention settings and `atlas.enabled` with the staff representatives and the data protection officer.
+Bembel records who changed what and when. The operator agrees `atlas.enabled` before go-live, with the [personal data table](/bembel/design/access/#personal-data).
 
 ## Tables
 

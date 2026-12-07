@@ -177,7 +177,7 @@ For each record in the overlay: `base` is the main value at first touch, `ours` 
 | `field.both-changed` | Both sides changed one field to different values. |
 | `record.deleted-on-main` | The branch changed a record that main retired or deleted. |
 | `record.changed-on-main` | The branch deleted a record that main changed. |
-| `key.taken` | A new record has a key or a unique value that main now holds. |
+| `key.taken` | A new record has a key or a unique value that main holds. |
 | `graph.end-full` | An edge of the branch meets an end that main has filled. |
 | `ref.retired` | A reference of the branch points to a thing that retired. |
 | `ref.proposed` | A merged record refers to a thing that another branch of the change set still proposes. |
@@ -190,7 +190,7 @@ For each record in the overlay: `base` is the main value at first touch, `ours` 
 
 ### Rules step
 
-- The checker stores the read paths of each rule: the kinds that its relation functions reach from `on`. The impact set is the changed records, plus the records of the `on` kind of each rule whose read paths reach a changed record. A rule with `find()` or more than 3 hops impacts all records of its `on` kind.
+- The checker stores the read paths of each rule: the kinds that its relation functions read from `on`. The impact set is the changed records, plus the records of the `on` kind of each rule whose read paths lead to a changed record. A rule with `find()` or more than 3 hops impacts all records of its `on` kind.
 - The engine runs the rules on the merged result for the impact set, over the rule snapshot. See [rules](/bembel/design/rules/#rule-snapshot).
 - It compares the result with the findings in main: new, cleared, unchanged.
 - A new finding at level `stop` blocks the join (`409 join.stop-findings`).
@@ -228,7 +228,7 @@ The transaction runs with `SET LOCAL statement_timeout` set to `join.timeout`. A
 
 ## Idempotency and ordering
 
-- Each command call, `branches.join`, `holds.create`, `change-sets.create` and each import needs an `Idempotency-Key`. A retry with the same key returns the stored answer. See [contract](/bembel/design/contract/#idempotency).
+- Command calls, `branches.join`, `holds.create`, `change-sets.create` and imports need an `Idempotency-Key`; see [contract](/bembel/design/contract/#idempotency).
 - A second `branches.join` on a joined branch returns the stored join result with `200`.
 - Commands and joins of one space serialise on its sequence lock. Their events are in commit order, gap-free.
 - Commands wait at most 5 s for the sequence lock, then get `409 space.busy` with `Retry-After`.

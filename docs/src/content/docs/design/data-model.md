@@ -13,10 +13,10 @@ An instance holds one landscape. The landscape holds the spaces, the registry, t
 
 | Space property | Type | Rule |
 |---|---|---|
-| `name` | text | `^[a-z][a-z0-9-]{0,15}$`. Unique. Part of each id. Never changes. |
+| `name` | text | `^[a-z][a-z0-9-]{0,15}$`, unique, part of each id. It never changes. |
 | `kind` | enum | `native`, `foreign` or `system`. |
 | `owner_team` | team | The team that owns the space. Its members get the role `owner` by a grant. |
-| `settings` | object | Join policy, direct-main policy, gates, export targets. Only an owner changes them. |
+| `settings` | object | Join policy, direct-main policy, profile gates, `languages`, `chat` (Later). Only `space.admin` changes them. |
 | `words_version` | integer | Goes up by 1 with each join that changes words in main. |
 
 Example landscape of a department:
@@ -120,7 +120,7 @@ A record is the set of values that one space holds about one thing. A space has 
 ## Secrets
 
 - Bembel never stores a secret value. A `secret-ref` field holds a URI only.
-- The configuration lists the allowed URI schemes, for example `vault` and `k8s`.
+- The configuration key [`secret_ref_schemes`](/bembel/reference/config/) lists the allowed URI schemes, for example `vault` and `k8s`.
 - Bembel never resolves a secret reference. The tool that uses the value resolves it.
 
 ## Erasure
@@ -154,7 +154,7 @@ A record is the set of values that one space holds about one thing. A space has 
 - The row of the space is the sequence lock: `UPDATE space SET last_seq = last_seq + n, last_at = greatest(clock_timestamp(), last_at + interval '1 microsecond') RETURNING last_seq, last_at`. Thus `seq` is gap-free and in commit order inside a space, except at a `space.restored` event after a point-in-time restore (see [operations](/bembel/design/operations/#backup-and-restore)).
 - All events, history rows and audit rows of the transaction use this `last_at`. Thus time grows with `seq` in each space. SQL never uses `now()` for them.
 - Word values are JSONB. Keys, pools and primitives use typed columns with database constraints.
-- The event log and the audit log only grow. The runtime database role has only `SELECT` and `INSERT` on them, and a trigger refuses `UPDATE` and `DELETE`. Retention drops whole audit partitions; see [access](/bembel/design/access/#audit-log).
+- The event log and the audit log only grow. A trigger refuses `UPDATE` and `DELETE`, and the runtime role may only read and insert; see [database roles](/bembel/design/operations/#cloudnativepg-cluster). Retention drops whole audit partitions.
 
 ### State per branch
 

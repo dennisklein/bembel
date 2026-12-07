@@ -36,7 +36,7 @@ A primitive is a concept of the grammar that the join, the rules and the view ty
 - A pool is a thing with a domain: an integer range, or a pack domain (CIDR, rack units).
 - A thing can have more than one named pool. The reference is `thing#name`, for example `dc1/phy:rack/01JF3Y…#front`.
 - An allocation is a span of the domain, held by one thing. Spans in one pool never overlap.
-- A `pool.allocate` on a branch takes its span on main at once, as a hold of that branch. Other branches skip it. A change set can also hold a span. See [holds](/bembel/design/branch-and-join/#holds).
+- A `pool.allocate` on a branch takes its span on main at once as a branch hold; other branches skip it. A change set can also hold a span; see [holds](/bembel/design/branch-and-join/#holds).
 - The server chooses the span with a strategy: `first`, `last`, `best-fit` (smallest free block that fits), `exact` (a named span). A client never reads free spans and then writes one.
 
 ### Membership
@@ -85,13 +85,16 @@ Words of team `network` in the space `net`:
 | Prefix tree | The parent of a prefix is the smallest prefix in the same VRF that contains it. The pack computes it. Nobody sets it. |
 | Containers and subnets | A subnet has no child prefix. A container has no address. |
 | Prefix pool | A container with `is-pool` gives child prefixes of a requested length, aligned, with `best-fit`. |
-| Address pool | A subnet is a pool of host addresses. `first`, `last` and `best-fit` skip all ranges. `exact` may take an address in a `reserved` or `infrastructure` range, never in a `dhcp-pool` range. IPv4 /31 and /32 use all addresses; other IPv4 subnets skip the network and broadcast address. IPv6 subnets skip the all-zero interface id. |
+| Address pool | A subnet is a pool of host addresses. `first`, `last` and `best-fit` skip all ranges. `exact` may take an address in a `reserved` or `infrastructure` range, never in a `dhcp-pool` range. |
+| Skipped addresses | IPv4 /31 and /32 use all addresses; other IPv4 subnets skip the network and broadcast address. IPv6 subnets skip the all-zero interface id. |
 | Sizes | In a prefix pool `size` is a prefix length (`"/26"`). In an address pool it is a count of at most 65 536. `free` is a decimal string. |
 | Ranges | A range lies inside its subnet. Ranges of one subnet do not overlap. |
 | VLAN pool | VIDs 1 to 4094 without the `reserved` VIDs of the domain. |
-| Address states | `allocated`, `reserved`, `deprecated`. A free address has no row. A released address stays `deprecated` for a grace time (default `P7D`), then the reaper frees it. A `deprecated` address gives no DNS record and no DHCP reservation. |
-| Derived DNS records | An address with an `fqdn` gives an A or AAAA record in the zone with the longest suffix match, and a PTR record in the longest matching reverse zone, in each view of its VRF. `network/prefix.views` can narrow the views. No zone gives `dns.no-zone` (warning). Two PTR records with one name in one view give `dns.ptr-taken` (stop). A manual A or AAAA record is allowed only for an address outside all prefixes of the VRFs of its view. A PTR record is never manual. |
-| Reverse zones | A reverse zone is a `network/zone` with `reverse-of: <cidr>`, a multiple of 8 bits (IPv4) or 4 bits (IPv6). The pack gives its name. A subnet with no reverse zone gives `dns.no-reverse-zone` (warning). RFC 2317 delegation is not supported. |
+| Address states | `allocated`, `reserved`, `deprecated`; a free address has no row. A released address stays `deprecated` for a grace time (default `P7D`), then the reaper frees it. A `deprecated` address gives no DNS record and no DHCP reservation. |
+| Derived DNS records | An address with an `fqdn` gives an A or AAAA record in the zone with the longest suffix match, and a PTR record in the longest matching reverse zone, in each view of its VRF. `network/prefix.views` can narrow the views. |
+| DNS findings | No zone gives `dns.no-zone` (warning). Two PTR records with one name in one view give `dns.ptr-taken` (stop). |
+| Manual DNS records | A manual A or AAAA record is allowed only for an address outside all prefixes of the VRFs of its view. A PTR record is never manual. |
+| Reverse zones | A reverse zone is a `network/zone` with `reverse-of: <cidr>`, a multiple of 8 bits (IPv4) or 4 bits (IPv6); the pack gives its name. A subnet with no reverse zone gives `dns.no-reverse-zone` (warning). RFC 2317 delegation is not supported. |
 | Record checks | At command time the pack checks each DNS record: a CNAME has no other data at its name; RDATA syntax per type; a label has at most 63 octets and a name at most 255; TTL 0 to 2147483647; the name lies in its zone. A failure is a `stop` finding. |
 | DHCP reservations | An address with a MAC gives a reservation in the scope of its subnet. The MAC is the intended `mac` of its `interface` (`cfg:config/interface@1`) or `port` (`phy:physical/port@1`); an observed MAC needs `record.adopt`. The interface can also give `duid` or `client-id`. |
 | Kea ids | `kea-id` is an integer from 1 to 4294967294. The pack sets it at creation. It is unique in the landscape and never reused. |
@@ -168,12 +171,13 @@ Words of team `physical` in the space `phy`:
 
 | Specialisation | Rule |
 |---|---|
-| Rack unit pool | A rack has two pools: `front` and `rear`, units 1 to `height`. Unit 1 is at the bottom. A device with `full-depth` true or unknown takes the same units in both pools. A half-depth device takes units in the pool of its `face`. |
+| Rack unit pool | A rack has two pools, `front` and `rear`, with units 1 to `height`; unit 1 is at the bottom. A device with `full-depth` true or unknown takes the same units in both pools. A half-depth device takes units in the pool of its `face`. |
 | Mount | `mount` is `rack` (a span in the rack pools), `zero-u` (with `side: left \| right`, no span) or `none` (in stock). Chassis bays are Later. |
 | Position | `position` is a `units` value. The record value is the truth. The pack writes the span from it and refuses a span outside the rack. |
-| Type fields | `height`, `full-depth` and `power` come `from: type`; a sketch sets them as estimates. `pool.allocate` on a rack pool takes `size` from `height`; another size gives `422 validation.failed`. When `type` changes, the pack keeps the lowest unit and resizes the span in the same command; if it does not fit, the command fails with `409 pool.overlap`. The pack creates the ports of the type when the device has none. |
-| Ports and cables | A cable is an edge between two ports, `max: 1` on each end. A port belongs to one device. A front port of a patch panel names its rear port in `rear`. Cable trace and breakouts are Later. |
-| Power | A PDU is a `physical/device` with ports of media `power-outlet`; a device inlet is a port of media `power-inlet`. A power cable is a `physical/cable`. The rule `physical/rack-power` (warning) checks that the sum of device `power` in a rack, estimates included, is at most `power-capacity`. Power feeds A and B and phase balance are Later. |
+| Type fields | `height`, `full-depth` and `power` come `from: type`; a sketch sets them as estimates. `pool.allocate` on a rack pool takes `size` from `height`; another size gives `422 validation.failed`. |
+| Type change | When `type` changes, the pack keeps the lowest unit and resizes the span in the same command; if it does not fit, the command fails with `409 pool.overlap`. The pack creates the ports of the type when the device has none. |
+| Ports and cables | A cable is an edge between two ports, `max: 1` on each end; a port belongs to one device. A front port of a patch panel names its rear port in `rear`. Cable trace and breakouts are Later. |
+| Power | A PDU is a `physical/device` with ports of media `power-outlet`; a device inlet is a port of media `power-inlet`, and a power cable is a `physical/cable`. The rule `physical/rack-power` (warning) checks that the sum of device `power` in a rack, estimates included, is at most `power-capacity`. Power feeds A and B and phase balance are Later. |
 | Life cycles | Device: `planned → delivered → installed → active → removed`. Cable: `planned → installed → removed`. |
 | Sketch devices | A sketch device can occupy units with an estimated height and no type. A profile asks for the type later. |
 | View types | The pack adds the view types `rack` and `graph`. See [screens](/bembel/design/screens/). |
