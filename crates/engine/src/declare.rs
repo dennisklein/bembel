@@ -978,7 +978,7 @@ impl<'a> Checker<'a> {
         if let Some(when) = &profile.when {
             let mut cost = 0;
             for kind in &profile.applies_to {
-                cost = cost.max(self.cel("/when", when, kind, Usage::When, &BTreeMap::new()));
+                cost = cost.max(self.cel("/when", when, kind, Usage::Profile, &BTreeMap::new()));
             }
             self.report.cost += cost;
         }

@@ -36,7 +36,7 @@ use crate::merge::{word_path_get, word_path_set};
 use crate::pack::{RecordChange, RecordState};
 use crate::wordset::word_of_row;
 use crate::write::WriteCx;
-use crate::{holds, primitives, project};
+use crate::{findings, holds, primitives, project};
 
 /// A branch row with the name of its space and the kinds of its subjects.
 #[derive(Debug, Clone, FromRow)]
@@ -356,13 +356,15 @@ pub(crate) async fn end_change_set_holds(
     emit_ended(cx, &ended, end).await
 }
 
-/// Removes the pack rows and the primitive rows of a branch that ended.
+/// Removes the pack rows, the primitive rows and the findings of a branch
+/// that ended.
 pub(crate) async fn drop_branch_rows(cx: &mut WriteCx<'_>, branch: Uuid) -> Result<()> {
     let packs: Vec<_> = cx.engine.packs.of_space(&cx.space.packs).cloned().collect();
     for pack in packs {
         pack.drop_branch(cx.conn, cx.space.id, branch).await?;
     }
     primitives::drop_branch_spans(cx.conn, cx.space.id, branch).await?;
+    findings::drop_branch(cx.conn, cx.space.id, branch).await?;
     sqlx::query("DELETE FROM edge_end WHERE space = $1 AND branch = $2 AND NOT on_main")
         .bind(cx.space.id)
         .bind(branch)

@@ -1,10 +1,10 @@
 //! The handlers of `bembel_contract::ops::findings`.
 
+use bembel_core::Result;
 use bembel_core::dto::commands::SpacePath;
 use bembel_core::dto::rules::{
     FindingsQuery, ProfileGapPath, ProfileGapQuery, TaskClose, TaskPath, TasksQuery,
 };
-use bembel_core::{Problem, Result};
 
 use crate::call::{Answer, Call, Route, route};
 
@@ -59,17 +59,10 @@ async fn tasks_list(call: Call) -> Result<Answer> {
 async fn task_close(call: Call) -> Result<Answer> {
     let path: TaskPath = call.path()?;
     let body: TaskClose = call.json()?;
-    let engine = call.state.engine.clone();
-    let actor = call.actor.clone();
-    // Send workaround: see Engine::write
-    let task = tokio::task::spawn_blocking(move || {
-        tokio::runtime::Handle::current().block_on(async move {
-            engine
-                .task_close(&actor, &path.space, &path.task, &body)
-                .await
-        })
-    })
-    .await
-    .map_err(|e| Problem::internal(e.to_string()))??;
+    let task = call
+        .state
+        .engine
+        .task_close(&call.actor, &path.space, &path.task, &body)
+        .await?;
     Answer::json(&task)
 }

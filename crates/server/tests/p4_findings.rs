@@ -47,11 +47,13 @@ async fn setup(pool: PgPool) -> Setup {
     words.push(fixtures::word(READY, 1));
     let name: SpaceName = "cfg".parse().unwrap();
     engine
-        .write(&actor, &name, &BranchSel::Main, false, async |cx| {
-            for word in words.clone() {
-                word_commands::put_word(cx, word).await?;
-            }
-            Ok(())
+        .write(&actor, &name, &BranchSel::Main, false, |cx| {
+            Box::pin(async {
+                for word in words.clone() {
+                    word_commands::put_word(cx, word).await?;
+                }
+                Ok(())
+            })
         })
         .await
         .unwrap();
@@ -139,14 +141,26 @@ async fn tasks_list_and_close(pool: PgPool) {
     assert_eq!(page.items.len(), 1);
     assert_eq!(page.items[0].id, id);
 
-    let (status, body) = close(&s.state, &id.to_string(), "k1", r#"{"state": "done"}"#).await;
+    let (status, body) = close(
+        &s.state,
+        &id.to_string(),
+        "key-00000001",
+        r#"{"state": "done"}"#,
+    )
+    .await;
     assert_eq!(status, StatusCode::OK, "{}", String::from_utf8_lossy(&body));
     let closed: Task = serde_json::from_slice(&body).unwrap();
     assert_eq!(closed.state, TaskState::Done);
 
-    let (status, _) = close(&s.state, &id.to_string(), "k2", r#"{"state": "done"}"#).await;
+    let (status, _) = close(
+        &s.state,
+        &id.to_string(),
+        "key-00000002",
+        r#"{"state": "done"}"#,
+    )
+    .await;
     assert_eq!(status, StatusCode::GONE);
-    let (status, _) = close(&s.state, &id.to_string(), "k3", r#"{"state": "late"}"#).await;
+    let (status, _) = close(&s.state, &id.to_string(), "key-00000003", r#"{"state": "late"}"#).await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
 
     let (status, page): (_, Page<Task>) = get(&s.state, "/v1/spaces/cfg/tasks?state=open").await;

@@ -415,12 +415,8 @@ impl Engine {
         actor: &bembel_core::Actor,
         space: &SpaceName,
     ) -> Result<FindingsDelta> {
-        self.write(
-            actor,
-            space,
-            &bembel_core::BranchSel::Main,
-            false,
-            async |cx| {
+        self.write(actor, space, &bembel_core::BranchSel::Main, false, |cx| {
+            Box::pin(async {
                 let delta = run(cx, &Impact::full()).await?;
                 sqlx::query(
                     "INSERT INTO rule_run (space, full_at, seq) VALUES ($1, $2, $3) \
@@ -433,8 +429,8 @@ impl Engine {
                 .await
                 .db()?;
                 Ok(delta)
-            },
-        )
+            })
+        })
         .await
     }
 }

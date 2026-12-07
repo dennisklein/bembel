@@ -94,11 +94,13 @@ async fn setup_with(
     let mut words = fixtures::config_words();
     words.extend(extra.iter().map(|yaml| fixtures::word(yaml, 1)));
     engine
-        .write(&actor, &name, &BranchSel::Main, false, async |cx| {
-            for word in words.clone() {
-                word_commands::put_word(cx, word).await?;
-            }
-            Ok(())
+        .write(&actor, &name, &BranchSel::Main, false, |cx| {
+            Box::pin(async {
+                for word in words.clone() {
+                    word_commands::put_word(cx, word).await?;
+                }
+                Ok(())
+            })
         })
         .await
         .unwrap();
@@ -196,24 +198,26 @@ async fn a_failing_stop_rule_gives_a_finding_in_the_delta(pool: PgPool) {
     let s = setup(pool.clone(), Config::default(), &[NEEDS_ROLE]).await;
     let (host, delta) = s
         .engine
-        .write(&s.actor, &s.space, &BranchSel::Main, false, async |cx| {
-            let host = put(
-                cx,
-                "config/host",
-                None,
-                json!({"config/host.fqdn": "a.example.org"}),
-            )
-            .await;
-            let good = put(
-                cx,
-                "config/host",
-                None,
-                json!({"config/host.fqdn": "b.example.org", "config/host.role": "compute"}),
-            )
-            .await;
-            let delta = rules_run::run(cx, &Impact::of(cx)).await?;
-            assert!(delta.added.iter().all(|f| f.thing != good));
-            Ok((host, delta))
+        .write(&s.actor, &s.space, &BranchSel::Main, false, |cx| {
+            Box::pin(async {
+                let host = put(
+                    cx,
+                    "config/host",
+                    None,
+                    json!({"config/host.fqdn": "a.example.org"}),
+                )
+                .await;
+                let good = put(
+                    cx,
+                    "config/host",
+                    None,
+                    json!({"config/host.fqdn": "b.example.org", "config/host.role": "compute"}),
+                )
+                .await;
+                let delta = rules_run::run(cx, &Impact::of(cx)).await?;
+                assert!(delta.added.iter().all(|f| f.thing != good));
+                Ok((host, delta))
+            })
         })
         .await
         .unwrap();
@@ -234,15 +238,17 @@ async fn a_failing_stop_rule_gives_a_finding_in_the_delta(pool: PgPool) {
     // An unchanged finding is not in the next delta.
     let again = s
         .engine
-        .write(&s.actor, &s.space, &BranchSel::Main, false, async |cx| {
-            put(
-                cx,
-                "config/host",
-                Some(&host),
-                json!({"config/host.fqdn": "c.example.org"}),
-            )
-            .await;
-            rules_run::run(cx, &Impact::of(cx)).await
+        .write(&s.actor, &s.space, &BranchSel::Main, false, |cx| {
+            Box::pin(async {
+                put(
+                    cx,
+                    "config/host",
+                    Some(&host),
+                    json!({"config/host.fqdn": "c.example.org"}),
+                )
+                .await;
+                rules_run::run(cx, &Impact::of(cx)).await
+            })
         })
         .await
         .unwrap();
@@ -265,25 +271,27 @@ async fn the_impact_set_holds_the_records_that_read_a_change(pool: PgPool) {
     let s = setup(pool.clone(), Config::default(), &[SMALL_HOSTS]).await;
     let (group, host) = s
         .engine
-        .write(&s.actor, &s.space, &BranchSel::Main, false, async |cx| {
-            let group = put(
-                cx,
-                "config/group",
-                None,
-                json!({"config/group.name": "gpu"}),
-            )
-            .await;
-            let host = put(
-                cx,
-                "config/host",
-                None,
-                json!({"config/host.fqdn": "a.example.org", "config/host.cores": 8,
+        .write(&s.actor, &s.space, &BranchSel::Main, false, |cx| {
+            Box::pin(async {
+                let group = put(
+                    cx,
+                    "config/group",
+                    None,
+                    json!({"config/group.name": "gpu"}),
+                )
+                .await;
+                let host = put(
+                    cx,
+                    "config/host",
+                    None,
+                    json!({"config/host.fqdn": "a.example.org", "config/host.cores": 8,
                        "config/host.group": group.to_string()}),
-            )
-            .await;
-            let delta = rules_run::run(cx, &Impact::of(cx)).await?;
-            assert!(delta.added.is_empty(), "{delta:?}");
-            Ok((group, host))
+                )
+                .await;
+                let delta = rules_run::run(cx, &Impact::of(cx)).await?;
+                assert!(delta.added.is_empty(), "{delta:?}");
+                Ok((group, host))
+            })
         })
         .await
         .unwrap();
@@ -291,17 +299,19 @@ async fn the_impact_set_holds_the_records_that_read_a_change(pool: PgPool) {
     // Only the host changes; the group reads it through backrefs().
     let delta = s
         .engine
-        .write(&s.actor, &s.space, &BranchSel::Main, false, async |cx| {
-            put(
-                cx,
-                "config/host",
-                Some(&host),
-                json!({"config/host.fqdn": "a.example.org", "config/host.cores": 128,
+        .write(&s.actor, &s.space, &BranchSel::Main, false, |cx| {
+            Box::pin(async {
+                put(
+                    cx,
+                    "config/host",
+                    Some(&host),
+                    json!({"config/host.fqdn": "a.example.org", "config/host.cores": 128,
                        "config/host.group": group.to_string()}),
-            )
-            .await;
-            assert_eq!(cx.touched.len(), 1);
-            rules_run::run(cx, &Impact::of(cx)).await
+                )
+                .await;
+                assert_eq!(cx.touched.len(), 1);
+                rules_run::run(cx, &Impact::of(cx)).await
+            })
         })
         .await
         .unwrap();
@@ -315,30 +325,34 @@ async fn the_impact_set_holds_the_records_that_read_a_change(pool: PgPool) {
     // the group, so the finding clears and leaves the table.
     let other = s
         .engine
-        .write(&s.actor, &s.space, &BranchSel::Main, false, async |cx| {
-            let other = put(
-                cx,
-                "config/group",
-                None,
-                json!({"config/group.name": "cpu"}),
-            )
-            .await;
-            Ok(other)
+        .write(&s.actor, &s.space, &BranchSel::Main, false, |cx| {
+            Box::pin(async {
+                let other = put(
+                    cx,
+                    "config/group",
+                    None,
+                    json!({"config/group.name": "cpu"}),
+                )
+                .await;
+                Ok(other)
+            })
         })
         .await
         .unwrap();
     let delta = s
         .engine
-        .write(&s.actor, &s.space, &BranchSel::Main, false, async |cx| {
-            put(
-                cx,
-                "config/host",
-                Some(&host),
-                json!({"config/host.fqdn": "a.example.org", "config/host.cores": 4,
+        .write(&s.actor, &s.space, &BranchSel::Main, false, |cx| {
+            Box::pin(async {
+                put(
+                    cx,
+                    "config/host",
+                    Some(&host),
+                    json!({"config/host.fqdn": "a.example.org", "config/host.cores": 4,
                        "config/host.group": other.to_string()}),
-            )
-            .await;
-            rules_run::run(cx, &Impact::of(cx)).await
+                )
+                .await;
+                rules_run::run(cx, &Impact::of(cx)).await
+            })
         })
         .await
         .unwrap();
@@ -353,31 +367,35 @@ async fn a_cleared_finding_leaves_the_table(pool: PgPool) {
     let s = setup(pool.clone(), Config::default(), &[NEEDS_ROLE]).await;
     let host = s
         .engine
-        .write(&s.actor, &s.space, &BranchSel::Main, false, async |cx| {
-            let host = put(
-                cx,
-                "config/host",
-                None,
-                json!({"config/host.fqdn": "a.example.org"}),
-            )
-            .await;
-            rules_run::run(cx, &Impact::of(cx)).await?;
-            Ok(host)
+        .write(&s.actor, &s.space, &BranchSel::Main, false, |cx| {
+            Box::pin(async {
+                let host = put(
+                    cx,
+                    "config/host",
+                    None,
+                    json!({"config/host.fqdn": "a.example.org"}),
+                )
+                .await;
+                rules_run::run(cx, &Impact::of(cx)).await?;
+                Ok(host)
+            })
         })
         .await
         .unwrap();
     assert_eq!(finding_rows(&pool, &host).await.len(), 1);
     let delta = s
         .engine
-        .write(&s.actor, &s.space, &BranchSel::Main, false, async |cx| {
-            put(
-                cx,
-                "config/host",
-                Some(&host),
-                json!({"config/host.fqdn": "a.example.org", "config/host.role": "login"}),
-            )
-            .await;
-            rules_run::run(cx, &Impact::of(cx)).await
+        .write(&s.actor, &s.space, &BranchSel::Main, false, |cx| {
+            Box::pin(async {
+                put(
+                    cx,
+                    "config/host",
+                    Some(&host),
+                    json!({"config/host.fqdn": "a.example.org", "config/host.role": "login"}),
+                )
+                .await;
+                rules_run::run(cx, &Impact::of(cx)).await
+            })
         })
         .await
         .unwrap();
@@ -397,7 +415,7 @@ async fn the_profile_gap_of_a_fixture_record(pool: PgPool) {
     .await;
     let (bare, ready, group) = s
         .engine
-        .write(&s.actor, &s.space, &BranchSel::Main, false, async |cx| {
+        .write(&s.actor, &s.space, &BranchSel::Main, false, |cx| Box::pin(async {
             let group = put(cx, "config/group", None, json!({"config/group.name": "gpu"})).await;
             let bare = put(
                 cx,
@@ -426,7 +444,7 @@ async fn the_profile_gap_of_a_fixture_record(pool: PgPool) {
             let gap = bembel_engine::profiles::gap(cx, &ready, &"config/ready".parse().unwrap()).await?;
             assert!(gap.passes);
             Ok((bare, ready, group))
-        })
+        }))
         .await
         .unwrap();
     let profile = "config/ready".parse().unwrap();
@@ -498,14 +516,16 @@ async fn a_branch_sees_its_own_findings_and_a_new_rule_acts_at_warning(pool: PgP
     let s = setup(pool.clone(), Config::default(), &[]).await;
     let host = s
         .engine
-        .write(&s.actor, &s.space, &BranchSel::Main, false, async |cx| {
-            Ok(put(
-                cx,
-                "config/host",
-                None,
-                json!({"config/host.fqdn": "a.example.org"}),
-            )
-            .await)
+        .write(&s.actor, &s.space, &BranchSel::Main, false, |cx| {
+            Box::pin(async {
+                Ok(put(
+                    cx,
+                    "config/host",
+                    None,
+                    json!({"config/host.fqdn": "a.example.org"}),
+                )
+                .await)
+            })
         })
         .await
         .unwrap();
@@ -513,9 +533,11 @@ async fn a_branch_sees_its_own_findings_and_a_new_rule_acts_at_warning(pool: PgP
     let on_branch = BranchSel::Id(work);
     let delta = s
         .engine
-        .write(&s.actor, &s.space, &on_branch, false, async |cx| {
-            word_commands::put_word(cx, fixtures::word(NEEDS_ROLE, cx.lock.head() + 1)).await?;
-            rules_run::run(cx, &Impact::of(cx)).await
+        .write(&s.actor, &s.space, &on_branch, false, |cx| {
+            Box::pin(async {
+                word_commands::put_word(cx, fixtures::word(NEEDS_ROLE, cx.lock.head() + 1)).await?;
+                rules_run::run(cx, &Impact::of(cx)).await
+            })
         })
         .await
         .unwrap();
@@ -562,17 +584,19 @@ async fn a_branch_sees_its_own_findings_and_a_new_rule_acts_at_warning(pool: PgP
 async fn findings_list_pages(pool: PgPool) {
     let s = setup(pool.clone(), Config::default(), &[NEEDS_ROLE]).await;
     s.engine
-        .write(&s.actor, &s.space, &BranchSel::Main, false, async |cx| {
-            for n in 0..3 {
-                put(
-                    cx,
-                    "config/host",
-                    None,
-                    json!({"config/host.fqdn": format!("h{n}.example.org")}),
-                )
-                .await;
-            }
-            rules_run::run(cx, &Impact::of(cx)).await
+        .write(&s.actor, &s.space, &BranchSel::Main, false, |cx| {
+            Box::pin(async {
+                for n in 0..3 {
+                    put(
+                        cx,
+                        "config/host",
+                        None,
+                        json!({"config/host.fqdn": format!("h{n}.example.org")}),
+                    )
+                    .await;
+                }
+                rules_run::run(cx, &Impact::of(cx)).await
+            })
         })
         .await
         .unwrap();
@@ -616,16 +640,18 @@ async fn time_limits_of_commands_and_joins(pool: PgPool) {
     // rule.cost-exceeded.
     let delta = s
         .engine
-        .write(&s.actor, &s.space, &BranchSel::Main, false, async |cx| {
-            cx.command = Some(CommandId(Ulid::from_parts(1, 2)));
-            put(
-                cx,
-                "config/host",
-                None,
-                json!({"config/host.fqdn": "a.example.org"}),
-            )
-            .await;
-            rules_run::run(cx, &Impact::of(cx)).await
+        .write(&s.actor, &s.space, &BranchSel::Main, false, |cx| {
+            Box::pin(async {
+                cx.command = Some(CommandId(Ulid::from_parts(1, 2)));
+                put(
+                    cx,
+                    "config/host",
+                    None,
+                    json!({"config/host.fqdn": "a.example.org"}),
+                )
+                .await;
+                rules_run::run(cx, &Impact::of(cx)).await
+            })
         })
         .await
         .unwrap();
@@ -635,15 +661,17 @@ async fn time_limits_of_commands_and_joins(pool: PgPool) {
     // A join fails and names the records.
     let failed = s
         .engine
-        .write(&s.actor, &s.space, &BranchSel::Main, false, async |cx| {
-            put(
-                cx,
-                "config/host",
-                None,
-                json!({"config/host.fqdn": "b.example.org"}),
-            )
-            .await;
-            rules_run::run(cx, &Impact::of(cx)).await
+        .write(&s.actor, &s.space, &BranchSel::Main, false, |cx| {
+            Box::pin(async {
+                put(
+                    cx,
+                    "config/host",
+                    None,
+                    json!({"config/host.fqdn": "b.example.org"}),
+                )
+                .await;
+                rules_run::run(cx, &Impact::of(cx)).await
+            })
         })
         .await
         .unwrap_err();
@@ -665,15 +693,17 @@ message: 'Bad.'
     let s = setup(pool.clone(), Config::default(), &[BAD]).await;
     let delta = s
         .engine
-        .write(&s.actor, &s.space, &BranchSel::Main, false, async |cx| {
-            put(
-                cx,
-                "config/host",
-                None,
-                json!({"config/host.fqdn": "a.example.org"}),
-            )
-            .await;
-            rules_run::run(cx, &Impact::of(cx)).await
+        .write(&s.actor, &s.space, &BranchSel::Main, false, |cx| {
+            Box::pin(async {
+                put(
+                    cx,
+                    "config/host",
+                    None,
+                    json!({"config/host.fqdn": "a.example.org"}),
+                )
+                .await;
+                rules_run::run(cx, &Impact::of(cx)).await
+            })
         })
         .await
         .unwrap();
@@ -688,29 +718,31 @@ message: 'Bad.'
 async fn the_full_run_checks_all_records(pool: PgPool) {
     let s = setup(pool.clone(), Config::default(), &[]).await;
     s.engine
-        .write(&s.actor, &s.space, &BranchSel::Main, false, async |cx| {
-            put(
-                cx,
-                "config/host",
-                None,
-                json!({"config/host.fqdn": "a.example.org"}),
-            )
-            .await;
-            put(
-                cx,
-                "config/host",
-                None,
-                json!({"config/host.fqdn": "b.example.org"}),
-            )
-            .await;
-            Ok(())
+        .write(&s.actor, &s.space, &BranchSel::Main, false, |cx| {
+            Box::pin(async {
+                put(
+                    cx,
+                    "config/host",
+                    None,
+                    json!({"config/host.fqdn": "a.example.org"}),
+                )
+                .await;
+                put(
+                    cx,
+                    "config/host",
+                    None,
+                    json!({"config/host.fqdn": "b.example.org"}),
+                )
+                .await;
+                Ok(())
+            })
         })
         .await
         .unwrap();
     // The rule comes later, with no run.
     s.engine
-        .write(&s.actor, &s.space, &BranchSel::Main, false, async |cx| {
-            word_commands::put_word(cx, fixtures::word(NEEDS_ROLE, 1)).await
+        .write(&s.actor, &s.space, &BranchSel::Main, false, |cx| {
+            Box::pin(async { word_commands::put_word(cx, fixtures::word(NEEDS_ROLE, 1)).await })
         })
         .await
         .unwrap();
@@ -766,38 +798,42 @@ async fn a_pack_finding_of_an_unchecked_thing_stays_until_the_full_run(pool: PgP
     let s = setup_with(pool.clone(), Config::default(), &[], vec![probe.clone()]).await;
     let (group, host) = s
         .engine
-        .write(&s.actor, &s.space, &BranchSel::Main, false, async |cx| {
-            let group = put(
-                cx,
-                "config/group",
-                None,
-                json!({"config/group.name": "gpu"}),
-            )
-            .await;
-            let host = put(
-                cx,
-                "config/host",
-                None,
-                json!({"config/host.fqdn": "a.example.org"}),
-            )
-            .await;
-            rules_run::run(cx, &Impact::of(cx)).await?;
-            Ok((group, host))
+        .write(&s.actor, &s.space, &BranchSel::Main, false, |cx| {
+            Box::pin(async {
+                let group = put(
+                    cx,
+                    "config/group",
+                    None,
+                    json!({"config/group.name": "gpu"}),
+                )
+                .await;
+                let host = put(
+                    cx,
+                    "config/host",
+                    None,
+                    json!({"config/host.fqdn": "a.example.org"}),
+                )
+                .await;
+                rules_run::run(cx, &Impact::of(cx)).await?;
+                Ok((group, host))
+            })
         })
         .await
         .unwrap();
     let change_host = async |engine: &Engine| {
         engine
-            .write(&s.actor, &s.space, &BranchSel::Main, false, async |cx| {
-                put(
-                    cx,
-                    "config/host",
-                    Some(&host),
-                    json!({"config/host.fqdn": "b.example.org"}),
-                )
-                .await;
-                let impact = Impact::of(cx);
-                rules_run::run(cx, &impact).await
+            .write(&s.actor, &s.space, &BranchSel::Main, false, |cx| {
+                Box::pin(async {
+                    put(
+                        cx,
+                        "config/host",
+                        Some(&host),
+                        json!({"config/host.fqdn": "b.example.org"}),
+                    )
+                    .await;
+                    let impact = Impact::of(cx);
+                    rules_run::run(cx, &impact).await
+                })
             })
             .await
             .unwrap()

@@ -14,7 +14,7 @@ use bembel_core::event::CloudEvent;
 use bembel_core::field::{FieldDef, FieldType};
 use bembel_core::id::{CommandId, FieldPath, ThingId, ThingRef, WordName, WordRef};
 use bembel_core::problem::{Code, Problem};
-use bembel_core::record::Level;
+
 use bembel_core::space::SpaceSettings;
 use bembel_core::value::REDACTED;
 use bembel_core::word::{Declaration, KindDecl, Word, WordState, WordType};
@@ -63,19 +63,13 @@ impl Engine {
                         .await
                         .map_err(|p| p.at_command(index))?;
                 }
+                // The run reads the command to choose its time limit.
+                let findings = rules_run::run(cx, &Impact::of(cx)).await;
                 cx.command = None;
-                let findings = rules_run::run(cx, &Impact::of(cx)).await?;
+                let findings = findings?;
                 if cx.on_main() {
-                    let stops: Vec<_> = findings
-                        .added
-                        .iter()
-                        .filter(|f| f.level == Level::Stop)
-                        .collect();
-                    if !stops.is_empty() {
-                        let list = serde_json::to_value(&stops).map_err(Problem::internal)?;
-                        return Err(Problem::new(Code::RuleStop)
-                            .detail("a command on main adds a finding at level stop")
-                            .with("findings", list));
+                    if let Some(problem) = rules_run::stop_problem(&findings) {
+                        return Err(problem);
                     }
                     outbox(cx).await?;
                 }

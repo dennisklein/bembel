@@ -170,7 +170,7 @@ impl Engine {
         let state = body.state.to_string();
         let note = body.note.clone();
         let select = format!("{SELECT} WHERE k.id = $1");
-        self.write(actor, space, &BranchSel::Main, false, async |cx| {
+        self.write(actor, space, &BranchSel::Main, false, |cx| Box::pin(async {
             let current: Option<(String,)> =
                 sqlx::query_as("SELECT state FROM task WHERE id = $1 AND space = $2 FOR UPDATE")
                     .bind(task.uuid())
@@ -211,7 +211,7 @@ impl Engine {
             )
             .await?;
             Ok(closed)
-        })
+        }))
         .await
     }
 }

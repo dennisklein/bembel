@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use bembel_core::id::Ulid;
-use bembel_core::{Actor, Problem, Result};
+use bembel_core::{Actor, Result};
 use tokio_util::sync::CancellationToken;
 
 use super::Worker;
@@ -30,15 +30,8 @@ impl Worker for FullRun {
             if stop.is_cancelled() {
                 break;
             }
-            let engine = state.engine.clone();
             let actor = Actor::system(Ulid::nil(), format!("rules.full_run:{space}"));
-            // Send workaround: see Engine::write
-            let result = tokio::task::spawn_blocking(move || {
-                tokio::runtime::Handle::current()
-                    .block_on(async move { engine.rules_full_run(&actor, &space).await })
-            })
-            .await
-            .map_err(|e| Problem::internal(e.to_string()))?;
+            let result = state.engine.rules_full_run(&actor, &space).await;
             if let Err(problem) = result {
                 tracing::warn!(%problem.code, detail = ?problem.detail, "a full rule run fails");
             }
