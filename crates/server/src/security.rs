@@ -4,7 +4,7 @@
 
 use async_trait::async_trait;
 use bembel_contract::Operation;
-use bembel_core::{Actor, Problem, Result};
+use bembel_core::{Actor, Problem, Result, SpaceName};
 use http::request::Parts;
 use serde_json::Value;
 
@@ -72,6 +72,9 @@ pub struct AuditEntry<'a> {
     /// The problem code of a refused call.
     pub problem: Option<&'a Problem>,
     pub call_id: &'a str,
+    /// The space of the stored object that the access rule names, as the
+    /// dispatch found it before the handler.
+    pub object_space: Option<&'a SpaceName>,
 }
 
 /// Writes the audit log. See `design/access#audit-log`.

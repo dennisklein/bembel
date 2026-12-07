@@ -12,6 +12,7 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use bembel_contract::{Access, From};
+use bembel_core::SpaceName;
 use bembel_core::dto::access::AuditTable;
 use bembel_engine::Engine;
 use bembel_store::Conn;
@@ -217,10 +218,14 @@ impl AuditLog for DbAudit {
         {
             detail["reason"] = json!(reason);
         }
-        let space_name = entry.call.path_param("space").or_else(|| {
-            let access = state.registry.get(entry.operation).map(|o| &o.access);
-            body_space(entry.operation, access, entry.call.body?)
-        });
+        let space_name = entry
+            .call
+            .path_param("space")
+            .or(entry.object_space.map(SpaceName::as_str))
+            .or_else(|| {
+                let access = state.registry.get(entry.operation).map(|o| &o.access);
+                body_space(entry.operation, access, entry.call.body?)
+            });
         let target: Vec<&str> = entry
             .call
             .path

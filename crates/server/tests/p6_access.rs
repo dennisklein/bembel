@@ -688,6 +688,111 @@ async fn audit_rows_for_allowed_and_refused_calls(pool: PgPool) {
 }
 
 #[sqlx::test(migrator = "bembel_store::MIGRATOR")]
+async fn audit_rows_name_the_space_of_the_object(pool: PgPool) {
+    let w = world(pool).await;
+    let s = &w.state;
+    let mut c = conn(s).await;
+    db::grant(&mut c, w.bob, "viewer", Some(w.net)).await;
+    let bob = session(s, w.bob, Kind::Cli).await;
+    let alice = session(s, w.alice, Kind::Cli).await;
+    let space_of = |table: &'static str, operation: &'static str, outcome: &'static str| {
+        let pool = s.pool().clone();
+        async move {
+            let sql = match table {
+                "audit" => {
+                    "SELECT space FROM audit WHERE operation = $1 AND outcome = $2 ORDER BY id"
+                }
+                _ => {
+                    "SELECT space FROM audit_access WHERE operation = $1 AND outcome = $2 ORDER BY id"
+                }
+            };
+            sqlx::query_scalar::<_, Option<i16>>(sql)
+                .bind(operation)
+                .bind(outcome)
+                .fetch_all(&pool)
+                .await
+                .unwrap()
+        }
+    };
+
+    // grants.delete: refused, then done. The row is gone after the call;
+    // the audit rows still name its space.
+    let grant = post(
+        s,
+        "/v1/grants",
+        &alice,
+        json!({"subject": w.bob.to_string(), "role": "editor", "space": "net"}),
+    )
+    .await;
+    assert_eq!(grant.status, StatusCode::CREATED, "{:?}", grant.body);
+    let path = format!("/v1/grants/{}", grant.body["id"].as_str().unwrap());
+    let reply = call(s, Method::DELETE, &path, &bob, None).await;
+    assert_eq!(reply.status, StatusCode::FORBIDDEN, "{:?}", reply.body);
+    let reply = call(s, Method::DELETE, &path, &alice, None).await;
+    assert_eq!(reply.status, StatusCode::NO_CONTENT, "{:?}", reply.body);
+    assert_eq!(
+        space_of("audit_access", "grants.delete", "denied").await,
+        [Some(w.net)]
+    );
+    assert_eq!(
+        space_of("audit", "grants.delete", "ok").await,
+        [Some(w.net)]
+    );
+
+    // tokens.revoke: the space of the service of the token.
+    let service = post(
+        s,
+        "/v1/services",
+        &alice,
+        json!({"name": "chef", "space": "cfg"}),
+    )
+    .await;
+    assert_eq!(service.status, StatusCode::CREATED, "{:?}", service.body);
+    let subject = service.body["id"].as_str().unwrap();
+    let reply = post(
+        s,
+        "/v1/grants",
+        &alice,
+        json!({"subject": subject, "role": "enroller", "space": "cfg"}),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::CREATED, "{:?}", reply.body);
+    let token = post(
+        s,
+        "/v1/tokens",
+        &alice,
+        json!({"kind": "service", "subject": subject, "name": "chef", "scopes": ["enroll"]}),
+    )
+    .await;
+    assert_eq!(token.status, StatusCode::CREATED, "{:?}", token.body);
+    let path = format!("/v1/tokens/{}/revoke", token.body["id"].as_str().unwrap());
+    let reply = post(s, &path, &alice, json!({})).await;
+    assert_eq!(reply.status, StatusCode::OK, "{:?}", reply.body);
+    assert_eq!(
+        space_of("audit", "tokens.revoke", "ok").await,
+        [Some(w.cfg)]
+    );
+    // A personal token has no space.
+    let token = post(
+        s,
+        "/v1/tokens",
+        &alice,
+        json!({"kind": "personal", "name": "cli", "scopes": ["read"]}),
+    )
+    .await;
+    assert_eq!(token.status, StatusCode::CREATED, "{:?}", token.body);
+    let path = format!("/v1/tokens/{}/revoke", token.body["id"].as_str().unwrap());
+    assert_eq!(
+        post(s, &path, &alice, json!({})).await.status,
+        StatusCode::OK
+    );
+    assert_eq!(
+        space_of("audit", "tokens.revoke", "ok").await,
+        [Some(w.cfg), None]
+    );
+}
+
+#[sqlx::test(migrator = "bembel_store::MIGRATOR")]
 async fn grants_teams_and_permissions(pool: PgPool) {
     let w = world(pool).await;
     let s = &w.state;

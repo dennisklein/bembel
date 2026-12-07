@@ -31,6 +31,34 @@ pub fn needs_join_approve(access: &bembel_contract::Access) -> bool {
     }
 }
 
+/// The stored object that the access rule of an entry reads its space
+/// from, for example `grant`. `None` when no part of the rule names one.
+pub fn object_of(access: &Access) -> Option<&'static str> {
+    match access {
+        Access::Space(_, From::Object(object)) => Some(object),
+        Access::AnyOf(list) => list.iter().find_map(object_of),
+        _ => None,
+    }
+}
+
+/// The space of a stored object that a path parameter of the call names.
+/// `None`: the object has no space, for example a landscape grant. The
+/// audit log reads it before the handler can remove the object.
+pub async fn object_space(
+    state: &AppState,
+    actor: &Actor,
+    call: &CallInfo<'_>,
+    object: &str,
+) -> Result<Option<SpaceName>> {
+    let mut check = Check {
+        state,
+        actor,
+        call,
+        conn: None,
+    };
+    check.object_space(object).await
+}
+
 /// The authorizer of the binary.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct Rules;
@@ -335,6 +363,16 @@ mod tests {
         let batch = json!({"commands": [{"op": "conflict.resolve", "word": "config/host", "take": "ours"}]});
         assert!(has_word_ops(Some(&batch)));
         assert!(!has_word_ops(None));
+    }
+
+    #[test]
+    fn objects_of_access_rules() {
+        let registry = bembel_contract::Registry::standard();
+        let object = |name: &str| object_of(&registry.get(name).unwrap().access);
+        assert_eq!(object("grants.delete"), Some("grant"));
+        assert_eq!(object("tokens.revoke"), Some("token"));
+        assert_eq!(object("things.get"), Some("thing"));
+        assert_eq!(object("grants.create"), None);
     }
 
     #[test]

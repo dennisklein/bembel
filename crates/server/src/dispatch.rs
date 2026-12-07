@@ -10,7 +10,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{MethodFilter, on};
 use bembel_contract::{Body, Client, Header, Idempotency, Method, Operation};
 use bembel_core::id::CallId;
-use bembel_core::{Actor, Code, Origin, Problem};
+use bembel_core::{Actor, Code, Origin, Problem, SpaceName};
 use http::{HeaderMap, HeaderName, HeaderValue, StatusCode, header};
 use http_body_util::BodyExt;
 use tracing::Instrument;
@@ -19,7 +19,7 @@ use crate::call::{Answer, Call, Handler, Route};
 use crate::idempotency::{self, Begin, IDEMPOTENT_REPLAYED};
 use crate::security::{AuditEntry, CallInfo};
 use crate::state::AppState;
-use crate::{limits, metrics, problem};
+use crate::{audit, limits, metrics, problem};
 
 pub mod etag;
 
@@ -86,6 +86,8 @@ struct Outcome {
     actor: Option<Actor>,
     /// The JSON body, for the audit log.
     body: Option<serde_json::Value>,
+    /// The space of the object of the access rule, for the audit log.
+    object_space: Option<SpaceName>,
     replayed: bool,
 }
 
@@ -145,6 +147,7 @@ pub async fn execute(
         status,
         problem: failure,
         call_id: &call_id,
+        object_space: outcome.object_space.as_ref(),
     };
     state.audit.record(&state, &entry).await;
 
@@ -249,10 +252,22 @@ async fn call(
         query,
         body: json,
     };
-    state
+    let authorized = state
         .authz
         .authorize(state, &actor, &operation, &info)
-        .await?;
+        .await;
+    // The audit row names the space of the object. The handler can remove
+    // the object, so the dispatch reads its space first.
+    if let Some(object) = crate::access::rules::object_of(&operation.access)
+        && (audit::is_audited(operation.name)
+            || authorized.as_ref().is_err_and(|p| p.status == 403))
+    {
+        outcome.object_space = crate::access::rules::object_space(state, &actor, &info, object)
+            .await
+            .ok()
+            .flatten();
+    }
+    authorized?;
 
     let Some(handler) = handler else {
         return Err(Problem::not_implemented(operation.name));
