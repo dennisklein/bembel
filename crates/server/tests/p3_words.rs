@@ -157,8 +157,9 @@ async fn the_schema_of_the_fixture_words(pool: PgPool) {
         .header("if-none-match", &etag)
         .body(Body::empty())
         .unwrap();
-    let (status, _, body) = send(&f, cached).await;
+    let (status, headers, body) = send(&f, cached).await;
     assert_eq!((status, body), (StatusCode::NOT_MODIFIED, Value::Null));
+    assert_eq!(headers["etag"], etag.as_str());
     let stale = Request::get("/v1/spaces/cfg/schema")
         .header("if-none-match", "\"3-3\"")
         .body(Body::empty())

@@ -5,9 +5,9 @@ use bembel_core::dto::commands::SpacePath;
 use bembel_core::dto::words::{
     DeclarationCheck, SchemaQuery, WordGetQuery, WordPath, WordSearch, WordsQuery,
 };
-use http::header::ETAG;
 
 use crate::call::{Answer, Call, Route, route};
+use crate::dispatch::etag;
 
 pub fn routes() -> Vec<Route> {
     vec![
@@ -52,7 +52,8 @@ async fn usage(call: Call) -> Result<Answer> {
     Answer::json(&usage)
 }
 
-/// The schema with its `ETag`. A matching `If-None-Match` gives `304`.
+/// The schema with its `ETag`. A matching `If-None-Match` gives `304`
+/// with the tag.
 async fn schema(call: Call) -> Result<Answer> {
     let path: SpacePath = call.path()?;
     let query: SchemaQuery = call.query()?;
@@ -61,21 +62,13 @@ async fn schema(call: Call) -> Result<Answer> {
         .engine
         .words_schema(&call.actor, &path.space, &query)
         .await?;
-    if call
-        .header("if-none-match")
-        .is_some_and(|tags| matches_etag(tags, &document.etag))
-    {
-        return Ok(Answer::Empty(304));
+    if let Some(cached) = etag::if_none_match(&call, &document.etag) {
+        return Ok(cached);
     }
-    Ok(Answer::json(&document.schema)?.with_header(ETAG, &document.etag))
-}
-
-/// True when an `If-None-Match` list holds the tag, or is `*`. A weak tag
-/// matches too.
-fn matches_etag(tags: &str, etag: &str) -> bool {
-    tags.split(',')
-        .map(str::trim)
-        .any(|tag| tag == "*" || tag.strip_prefix("W/").unwrap_or(tag) == etag)
+    Ok(etag::with_tag(
+        Answer::json(&document.schema)?,
+        &document.etag,
+    ))
 }
 
 async fn search(call: Call) -> Result<Answer> {
@@ -92,17 +85,4 @@ async fn check(call: Call) -> Result<Answer> {
         .check_declarations(&call.actor, &check)
         .await?;
     Answer::json(&report)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn if_none_match_lists() {
-        assert!(matches_etag("\"4-9\"", "\"4-9\""));
-        assert!(matches_etag("\"1-1\", W/\"4-9\"", "\"4-9\""));
-        assert!(matches_etag("*", "\"4-9\""));
-        assert!(!matches_etag("\"4-8\"", "\"4-9\""));
-    }
 }
