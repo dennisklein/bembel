@@ -1,30 +1,39 @@
-//! The path of one call: call id, authentication, body, access check,
-//! handler, answer. See `design/contract#conventions`.
+//! The path of one call: call id, authentication, rate limit, body,
+//! access check, idempotency key, handler with time limit, answer, audit
+//! row, metrics and log line. See `design/contract#conventions`.
+
+use std::time::{Duration, Instant};
 
 use axum::Router;
 use axum::extract::{OriginalUri, RawPathParams, Request, State};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{MethodFilter, on};
-use bembel_contract::{Body, Method, Operation};
+use bembel_contract::{Body, Client, Method, Operation};
 use bembel_core::id::CallId;
-use bembel_core::{Actor, Code, Problem};
-use http::{HeaderName, HeaderValue, StatusCode, header};
+use bembel_core::{Actor, Code, Origin, Problem};
+use http::{HeaderMap, HeaderName, HeaderValue, StatusCode, header};
 use http_body_util::BodyExt;
+use tracing::Instrument;
 
 use crate::call::{Answer, Call, Handler, Route};
-use crate::problem;
+use crate::idempotency::{self, Begin, IDEMPOTENT_REPLAYED};
 use crate::security::{AuditEntry, CallInfo};
 use crate::state::AppState;
+use crate::{limits, metrics, problem};
+
+pub mod etag;
 
 pub const X_CALL_ID: HeaderName = HeaderName::from_static("x-call-id");
 pub const BEMBEL_ACTOR: HeaderName = HeaderName::from_static("bembel-actor");
 pub const BEMBEL_ACTS_FOR: HeaderName = HeaderName::from_static("bembel-acts-for");
+pub const BEMBEL_ORIGIN: HeaderName = HeaderName::from_static("bembel-origin");
+pub const TRACEPARENT: HeaderName = HeaderName::from_static("traceparent");
 
 /// The `/v1` router: one route for each registry entry with `rest`. An
 /// entry without a handler answers `500 server.error`.
 pub fn v1(state: &AppState, routes: Vec<Route>) -> Router<AppState> {
     let mut router = Router::new();
-    for operation in state.registry.iter().copied() {
+    for operation in state.registry.for_client(Client::Rest).copied() {
         let handler = routes
             .iter()
             .find(|r| r.operation == operation.name)
@@ -36,54 +45,95 @@ pub fn v1(state: &AppState, routes: Vec<Route>) -> Router<AppState> {
             Method::Patch => MethodFilter::PATCH,
             Method::Delete => MethodFilter::DELETE,
         };
-        let service = move |State(state): State<AppState>,
-                            OriginalUri(uri): OriginalUri,
-                            params: RawPathParams,
-                            request: Request| {
-            let handler = handler.clone();
-            async move { run(state, operation, handler, uri.path(), params, request).await }
-        };
+        let service =
+            move |State(state): State<AppState>, params: RawPathParams, request: Request| {
+                let handler = handler.clone();
+                let path = params
+                    .iter()
+                    .map(|(name, value)| (name.to_owned(), value.to_owned()))
+                    .collect();
+                async move { execute(state, operation, handler, path, request).await }
+            };
         router = router.route(operation.route, on(filter, service));
     }
-    router.fallback(
-        |State(state): State<AppState>, OriginalUri(uri): OriginalUri| async move {
-            let call_id = new_call_id(&state);
-            problem::response(Problem::not_found("no such path"), uri.path(), &call_id)
-        },
-    )
+    router
+        .fallback(no_route)
+        .method_not_allowed_fallback(no_route)
+}
+
+/// The answer of a path that names no operation.
+async fn no_route(State(state): State<AppState>, OriginalUri(uri): OriginalUri) -> Response {
+    let call_id = new_call_id(&state);
+    let mut response = problem::response(
+        Problem::not_found("no operation has this method and path"),
+        uri.path(),
+        &call_id,
+    );
+    if let Ok(value) = HeaderValue::from_str(&call_id) {
+        response.headers_mut().insert(X_CALL_ID, value);
+    }
+    metrics::observe_call("unmatched", "", 404, Duration::ZERO);
+    response
 }
 
 fn new_call_id(state: &AppState) -> String {
     CallId::from(state.engine.ids.ulid()).to_string()
 }
 
-/// Runs one call and writes its audit entry.
-async fn run(
+/// What the path of a call tells the log and the response.
+#[derive(Default)]
+struct Outcome {
+    actor: Option<Actor>,
+    replayed: bool,
+}
+
+/// Runs one call of an operation: the REST routes and the MCP tools use
+/// it. `path` holds the path parameters by name.
+pub async fn execute(
     state: AppState,
     operation: Operation,
     handler: Option<Handler>,
-    instance: &str,
-    params: RawPathParams,
+    path: Vec<(String, String)>,
     request: Request,
 ) -> Response {
+    let started = Instant::now();
     let call_id = new_call_id(&state);
-    let path: Vec<(String, String)> = params
-        .iter()
-        .map(|(name, value)| (name.to_owned(), value.to_owned()))
-        .collect();
+    let instance = request.extensions().get::<OriginalUri>().map_or_else(
+        || request.uri().path().to_owned(),
+        |u| u.0.path().to_owned(),
+    );
     let query = request.uri().query().map(str::to_owned);
+    let trace_id = trace_id(request.headers()).unwrap_or_default();
+    let route = format!("/v1{}", operation.route);
+    let span = tracing::info_span!(
+        "call",
+        call_id = %call_id,
+        op = operation.name,
+        route = %route,
+        trace_id = %trace_id,
+    );
 
-    let mut actor = None;
+    let mut outcome = Outcome::default();
     let result = call(
-        &state, operation, handler, &path, &query, request, &call_id, &mut actor,
+        &state,
+        operation,
+        handler,
+        &path,
+        &instance,
+        query.as_deref(),
+        request,
+        &call_id,
+        &mut outcome,
     )
+    .instrument(span.clone())
     .await;
+
     let (status, failure) = match &result {
         Ok(answer) => (status_of(answer), None),
         Err(problem) => (problem.status, Some(problem)),
     };
     let entry = AuditEntry {
-        actor: actor.as_ref(),
+        actor: outcome.actor.as_ref(),
         operation: operation.name,
         call: CallInfo {
             path: &path,
@@ -98,13 +148,23 @@ async fn run(
 
     let mut response = match result {
         Ok(answer) => answer_response(answer),
-        Err(problem) => problem::response(problem, instance, &call_id),
+        Err(problem) => {
+            let retry = problem.extra.get("retry_after").and_then(|v| v.as_u64());
+            let mut response = problem::response(problem, &instance, &call_id);
+            if let Some(Ok(value)) = retry.map(|s| HeaderValue::from_str(&s.to_string())) {
+                response.headers_mut().insert(header::RETRY_AFTER, value);
+            }
+            response
+        }
     };
     let headers = response.headers_mut();
     if let Ok(value) = HeaderValue::from_str(&call_id) {
         headers.insert(X_CALL_ID, value);
     }
-    if let Some(actor) = &actor {
+    if outcome.replayed {
+        headers.insert(IDEMPOTENT_REPLAYED, HeaderValue::from_static("true"));
+    }
+    if let Some(actor) = &outcome.actor {
         if let Ok(value) = HeaderValue::from_str(&actor.subject.to_string()) {
             headers.insert(BEMBEL_ACTOR, value);
         }
@@ -115,6 +175,20 @@ async fn run(
             headers.insert(BEMBEL_ACTS_FOR, value);
         }
     }
+
+    let status = response.status().as_u16();
+    let duration = started.elapsed();
+    metrics::observe_call(&route, operation.method.as_str(), status, duration);
+    metrics::observe_pool(state.pool());
+    let duration_ms = duration.as_millis() as u64;
+    let subject_kind = outcome.actor.as_ref().map(|a| a.kind().as_str());
+    // A log line names the subject only for refused and failed calls.
+    if matches!(status, 401 | 403 | 429) || status >= 500 {
+        let subject = outcome.actor.as_ref().map(|a| a.subject.to_string());
+        tracing::info!(parent: &span, status, duration_ms, subject_kind, subject, "call");
+    } else {
+        tracing::info!(parent: &span, status, duration_ms, subject_kind, "call");
+    }
     response
 }
 
@@ -124,19 +198,31 @@ async fn call(
     operation: Operation,
     handler: Option<Handler>,
     path: &[(String, String)],
-    query: &Option<String>,
+    instance: &str,
+    query: Option<&str>,
     request: Request,
     call_id: &str,
-    actor_out: &mut Option<Actor>,
+    outcome: &mut Outcome,
 ) -> Result<Answer, Problem> {
     let (parts, body) = request.into_parts();
-    let actor = state.auth.authenticate(&parts, &operation, call_id).await?;
-    *actor_out = Some(actor.clone());
+    origin(&parts.headers)?;
+    let limit = limits::body_limit(&state.config().limits, &operation);
+    if let (Some(limit), Some(length)) = (limit, content_length(&parts.headers))
+        && length > limit
+    {
+        return Err(limits::too_large(limit));
+    }
 
-    let (bytes, stream) = match operation.body {
-        Body::Json(_) => (read(body, state.config().limits.body_bytes).await?, None),
-        Body::None => (bytes::Bytes::new(), None),
-        Body::Multipart | Body::Stream(_) => (bytes::Bytes::new(), Some(body)),
+    let actor = state.auth.authenticate(&parts, &operation, call_id).await?;
+    outcome.actor = Some(actor.clone());
+    limits::check(state, &actor, &operation)?;
+
+    let (bytes, stream) = match (operation.body, limit) {
+        (Body::Json(_), Some(limit)) => (read(body, limit).await?, None),
+        (Body::Multipart | Body::Stream(_), Some(limit)) => {
+            (bytes::Bytes::new(), Some(limits::limit_stream(body, limit)))
+        }
+        _ => (bytes::Bytes::new(), None),
     };
     let json = match operation.body {
         Body::Json(_) => Some(
@@ -147,7 +233,7 @@ async fn call(
     };
     let info = CallInfo {
         path,
-        query: query.as_deref(),
+        query,
         body: json.as_ref(),
     };
     state
@@ -158,17 +244,98 @@ async fn call(
     let Some(handler) = handler else {
         return Err(Problem::not_implemented(operation.name));
     };
-    handler(Call {
+    let claim = match idempotency::key_of(&operation, &parts.headers, json.as_ref())? {
+        None => None,
+        Some(key) => {
+            let fingerprint = idempotency::fingerprint(
+                &operation,
+                instance,
+                query,
+                &parts.headers,
+                json.as_ref(),
+            );
+            match idempotency::begin(state, &actor, &operation, &key, &fingerprint).await? {
+                Begin::Run(claim) => Some(claim),
+                Begin::Replay(answer) => {
+                    outcome.replayed = true;
+                    return Ok(answer);
+                }
+            }
+        }
+    };
+
+    let work = handler(Call {
         state: state.clone(),
         actor,
         operation,
         path: path.to_vec(),
-        query: query.clone(),
+        query: query.map(str::to_owned),
         headers: parts.headers,
         body: bytes,
         stream,
-    })
-    .await
+    });
+    let result = match tokio::time::timeout(operation.timeout, work).await {
+        Ok(result) => result,
+        Err(_) => Err(Problem::new(Code::ServerUnavailable)
+            .detail(format!(
+                "the call reached its time limit of {} s",
+                operation.timeout.as_secs()
+            ))
+            .with("retry_after", 1)),
+    };
+    if let Some(claim) = claim {
+        claim.finish(&result).await;
+    }
+    result
+}
+
+/// Checks the form of `Bembel-Origin`. The authenticator checks the value
+/// against the token kind.
+pub fn origin(headers: &HeaderMap) -> Result<Option<Origin>, Problem> {
+    let Some(value) = headers.get(BEMBEL_ORIGIN) else {
+        return Ok(None);
+    };
+    value
+        .to_str()
+        .ok()
+        .and_then(|text| text.parse().ok())
+        .map(Some)
+        .ok_or_else(|| {
+            Problem::invalid_request("Bembel-Origin is ui, cli, mcp, chat or adapter:<name>")
+        })
+}
+
+/// The trace id of a valid W3C `traceparent` header. A bad header is
+/// ignored.
+pub fn trace_id(headers: &HeaderMap) -> Option<String> {
+    let text = headers.get(TRACEPARENT)?.to_str().ok()?;
+    let parts: Vec<&str> = text.trim().split('-').collect();
+    let hex = |s: &str, n: usize| {
+        s.len() == n && s.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+    };
+    match parts.as_slice() {
+        [version, trace, parent, flags, ..]
+            if hex(version, 2)
+                && *version != "ff"
+                && hex(trace, 32)
+                && hex(parent, 16)
+                && hex(flags, 2)
+                && trace.bytes().any(|b| b != b'0')
+                && parent.bytes().any(|b| b != b'0') =>
+        {
+            Some((*trace).to_owned())
+        }
+        _ => None,
+    }
+}
+
+fn content_length(headers: &HeaderMap) -> Option<usize> {
+    headers
+        .get(header::CONTENT_LENGTH)?
+        .to_str()
+        .ok()?
+        .parse()
+        .ok()
 }
 
 /// Reads a body up to the limit. A longer body gives `413`.
@@ -177,7 +344,7 @@ pub async fn read(body: axum::body::Body, limit: usize) -> Result<bytes::Bytes, 
     match limited.collect().await {
         Ok(collected) => Ok(collected.to_bytes()),
         Err(error) if error.is::<http_body_util::LengthLimitError>() => {
-            Err(Problem::new(Code::PayloadTooLarge).detail(format!("the limit is {limit} bytes")))
+            Err(limits::too_large(limit))
         }
         Err(error) => Err(Problem::invalid_request(format!("body: {error}"))),
     }
@@ -194,6 +361,12 @@ fn status_of(answer: &Answer) -> u16 {
 fn answer_response(answer: Answer) -> Response {
     let code = |status: u16| StatusCode::from_u16(status).unwrap_or(StatusCode::OK);
     let (mut response, extra) = match answer {
+        // `204` and `304` have no body, but they keep their headers.
+        Answer::Json {
+            status: status @ (204 | 304),
+            headers,
+            ..
+        } => (code(status).into_response(), headers),
         Answer::Json {
             status,
             body,
@@ -224,4 +397,49 @@ fn answer_response(answer: Answer) -> Response {
         response.headers_mut().insert(name, value);
     }
     response
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn headers(name: HeaderName, value: &str) -> HeaderMap {
+        let mut map = HeaderMap::new();
+        map.insert(name, HeaderValue::from_str(value).unwrap());
+        map
+    }
+
+    #[test]
+    fn traceparent_forms() {
+        let good = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01";
+        assert_eq!(
+            trace_id(&headers(TRACEPARENT, good)).as_deref(),
+            Some("4bf92f3577b34da6a3ce929d0e0e4736")
+        );
+        for bad in [
+            "00-00000000000000000000000000000000-00f067aa0ba902b7-01",
+            "ff-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
+            "00-4BF92F3577B34DA6A3CE929D0E0E4736-00f067aa0ba902b7-01",
+            "00-4bf92f3577b34da6-00f067aa0ba902b7-01",
+            "nonsense",
+        ] {
+            assert_eq!(trace_id(&headers(TRACEPARENT, bad)), None, "{bad}");
+        }
+        assert_eq!(trace_id(&HeaderMap::new()), None);
+    }
+
+    #[test]
+    fn origin_forms() {
+        assert_eq!(origin(&HeaderMap::new()).unwrap(), None);
+        assert_eq!(
+            origin(&headers(BEMBEL_ORIGIN, "adapter:fnt")).unwrap(),
+            Some(Origin::Adapter("fnt".into()))
+        );
+        assert_eq!(
+            origin(&headers(BEMBEL_ORIGIN, "browser"))
+                .unwrap_err()
+                .status,
+            400
+        );
+    }
 }
