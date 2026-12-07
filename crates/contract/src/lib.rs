@@ -3,6 +3,7 @@
 //! from the registry. See `design/contract#operation-registry`.
 
 pub mod cli;
+pub mod groups;
 pub mod mcp;
 pub mod openapi;
 pub mod operation;

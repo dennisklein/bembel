@@ -2,6 +2,7 @@
 
 use std::collections::BTreeMap;
 
+use crate::groups;
 use crate::operation::{Body, Client, Header, Idempotency, Method, Operation};
 use crate::ops;
 
@@ -91,6 +92,9 @@ impl Registry {
             }
             if op.summary.is_empty() {
                 fault("no summary");
+            }
+            if groups::about(op.group()).is_none() {
+                fault("the group has no purpose line");
             }
         }
         if self.for_client(Client::Mcp).count() > MCP_TOOLS_MAX {

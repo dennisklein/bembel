@@ -12,6 +12,7 @@ use clap::builder::PossibleValuesParser;
 use clap::{Arg, ArgAction, ArgMatches, Command};
 use serde_json::{Map, Value};
 
+use crate::groups;
 use crate::openapi::input::{Field, Input, Location, Upload, resolve};
 use crate::operation::{Client, Operation};
 use crate::registry::Registry;
@@ -45,7 +46,7 @@ pub fn commands(registry: &Registry) -> Vec<Command> {
         .into_iter()
         .map(|(group, verbs)| {
             Command::new(group)
-                .about(format!("Call the {group} operations."))
+                .about(groups::about(group).unwrap_or_default())
                 .subcommand_required(true)
                 .arg_required_else_help(true)
                 .subcommands(verbs)
@@ -240,7 +241,7 @@ fn field_arg(field: &Field, defs: &Map<String, Value>) -> Arg {
         Kind::Json => arg.value_name("JSON"),
     };
     match &kind {
-        Kind::Json => help = format!("{help} (JSON)").trim().to_owned(),
+        Kind::Json => help = format!("{help} A JSON value.").trim().to_owned(),
         Kind::List(item) if matches!(item.as_ref(), Kind::Json) => {
             help = format!("{help} One JSON value for each flag.")
                 .trim()

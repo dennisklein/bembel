@@ -9,6 +9,7 @@ use std::collections::BTreeMap;
 use bembel_core::Problem;
 use serde_json::{Map, Value, json};
 
+use crate::groups;
 use crate::operation::{
     Access, Auth, Body, Client, From, Header, Idempotency, Operation, Response, schema_of,
 };
@@ -86,6 +87,18 @@ pub fn document(registry: &Registry) -> Value {
         ordered.insert(name.clone(), schemas[name].clone());
     }
 
+    let mut tags: Vec<Value> = Vec::new();
+    for op in registry.for_client(Client::Rest) {
+        let group = op.group();
+        if !tags.iter().any(|t| t["name"] == group) {
+            let mut tag = json!({"name": group});
+            if let Some(about) = groups::about(group) {
+                tag["description"] = about.into();
+            }
+            tags.push(tag);
+        }
+    }
+
     let mut path_items = Map::new();
     for path in order {
         let mut item = Value::Object(paths.remove(&path).unwrap_or_default());
@@ -105,6 +118,7 @@ pub fn document(registry: &Registry) -> Value {
             "license": {"name": "Apache-2.0", "identifier": "Apache-2.0"},
         },
         "servers": [{"url": "/v1"}],
+        "tags": tags,
         "paths": path_items,
         "components": {
             "schemas": ordered,
