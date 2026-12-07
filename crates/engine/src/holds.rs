@@ -525,19 +525,23 @@ async fn change_set(conn: &mut Conn, id: Uuid) -> Result<ChangeSetRow> {
 }
 
 /// Only the change set author, the person the author acts for, or a holder
-/// of `space.admin` changes a change set hold. Agents never do.
+/// of `space.admin` changes a change set hold. Agents never do. The author
+/// also needs `branch.write` in the space of the hold: thus the scopes and
+/// the space list of a token apply.
 async fn check_owner(cx: &mut WriteCx<'_>, change_set: &ChangeSetRow) -> Result<()> {
     if cx.actor.is_agent() {
         return Err(Problem::denied(Permission::SpaceAdmin)
             .detail("an agent does not change change set holds"));
     }
     let me = cx.actor.subject.uuid();
-    if change_set.author == me || change_set.acts_for == Some(me) {
-        return Ok(());
-    }
+    let permission = if change_set.author == me || change_set.acts_for == Some(me) {
+        Permission::BranchWrite
+    } else {
+        Permission::SpaceAdmin
+    };
     let (access, space) = (cx.engine.access.clone(), cx.space_name.clone());
     access
-        .require(cx.conn, cx.actor, Some(&space), Permission::SpaceAdmin)
+        .require(cx.conn, cx.actor, Some(&space), permission)
         .await
 }
 

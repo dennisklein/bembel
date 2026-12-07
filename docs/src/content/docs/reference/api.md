@@ -86,10 +86,10 @@ Word changes are commands: `word.put`, `word.deprecate`, `word.retire`, `word.pu
 | `change-sets.add-space` | `POST /v1/change-sets/{cs}/branches` | `space` | Branch | `branch.write` in that space | required |
 | `change-sets.add-gate` † (Later) | `POST /v1/change-sets/{cs}/gates` | `space` (waits), `after` (space) | Gate | `join.approve` in `space` | required |
 | `change-sets.stop` | `POST /v1/change-sets/{cs}/stop` | `reason` | Change set | own (author), `landscape.admin` | required |
-| `holds.create` † | `POST /v1/spaces/{space}/holds` | `pool`, `size` or `span`, `change_set`, `expires_at` | Hold | own (change set author or the person the author acts for), or `space.admin` | required |
+| `holds.create` † | `POST /v1/spaces/{space}/holds` | `pool`, `size` or `span`, `change_set`, `expires_at` | Hold | own (change set author or the person the author acts for) with `branch.write`, or `space.admin` | required |
 | `holds.list` | `GET /v1/spaces/{space}/holds` | `change_set`, `state`, page | Page | `space.read` | none |
-| `holds.extend` † | `POST /v1/spaces/{space}/holds/{hold}/extend` | `expires_at` | Hold | own (change set author or the person the author acts for), or `space.admin` | required |
-| `holds.release` † | `POST /v1/spaces/{space}/holds/{hold}/release` | — | Hold | own (change set author or the person the author acts for), or `space.admin` | required |
+| `holds.extend` † | `POST /v1/spaces/{space}/holds/{hold}/extend` | `expires_at` | Hold | own (change set author or the person the author acts for) with `branch.write`, or `space.admin` | required |
+| `holds.release` † | `POST /v1/spaces/{space}/holds/{hold}/release` | — | Hold | own (change set author or the person the author acts for) with `branch.write`, or `space.admin` | required |
 
 ## Screens, queries and requests
 

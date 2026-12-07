@@ -100,7 +100,7 @@ Every client passes one access check in the engine: the web UI, the CLI, MCP, th
 | `landscape.admin` | Create spaces, manage teams, landscape grants, instance settings | `admin` |
 | `audit.read` | Read the audit log | `admin` |
 
-Every person may manage their own screens, saved queries, personal tokens, agents and chats. They may stop the change sets that they opened and manage their holds. These need no grant; in the registry, their access is `Own`.
+Every person may manage their own screens, saved queries, personal tokens, agents and chats, and stop the change sets that they opened. These need no grant; in the registry, their access is `Own`. The author of a change set also manages its holds, in each space where the author has `branch.write`.
 
 ## Roles
 

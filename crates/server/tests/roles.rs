@@ -1,6 +1,6 @@
 //! The role table of `design/access` through the real access evaluation:
 //! grants in the database, tokens and sessions, the registry check and the
-//! engine check.
+//! engine check. Also the access rules of holds.
 
 mod p6_common;
 
@@ -437,4 +437,104 @@ async fn a_writer_service_writes_main_with_its_token(pool: PgPool) {
     .await;
     assert_eq!(reply.status, StatusCode::FORBIDDEN, "{:?}", reply.body);
     assert_eq!(reply.body["required_permission"], "main.write");
+}
+
+/// A rack on main, written by a writer service.
+async fn rack_on_main(w: &World) -> String {
+    direct_main(w, &["rack-sync"]).await;
+    let mut c = conn(&w.state).await;
+    let id = service(&mut c, "rack-sync", w.cfg).await;
+    db::grant(&mut c, id, "writer", Some(w.cfg)).await;
+    let (token, _) = mint(
+        &mut c,
+        id,
+        TokenKind::Service,
+        &["read", "main"],
+        None,
+        TimeDelta::days(1),
+    )
+    .await;
+    let reply = post(
+        &w.state,
+        "/v1/spaces/cfg/branches/main/commands",
+        &Cred::Bearer(token),
+        json!({"commands": [{"op": "record.create", "kind": "infra/rack",
+                             "set": {"infra/rack.height": 42}}]}),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::OK, "{:?}", reply.body);
+    reply.body["events"][0]["subject"]
+        .as_str()
+        .unwrap()
+        .to_owned()
+}
+
+/// A personal token of a person.
+async fn personal(
+    c: &mut bembel_store::Conn,
+    person: SubjectId,
+    scopes: &[&str],
+    spaces: Option<&[i16]>,
+) -> Cred {
+    let kind = TokenKind::Personal;
+    let (token, _) = mint(c, person, kind, scopes, spaces, TimeDelta::days(1)).await;
+    Cred::Bearer(token)
+}
+
+#[sqlx::test(migrator = "bembel_store::MIGRATOR")]
+async fn holds_follow_the_scopes_and_spaces_of_a_token(pool: PgPool) {
+    let w = world(pool).await;
+    let s = &w.state;
+    let rack = rack_on_main(&w).await;
+    let mut c = conn(s).await;
+    let bob = person(&mut c, "bob").await;
+    db::grant(&mut c, bob, "editor", Some(w.cfg)).await;
+    let carol = person(&mut c, "carol").await;
+    db::grant(&mut c, carol, "editor", Some(w.cfg)).await;
+    let bob_session = session(s, bob, Kind::Cli).await;
+    let set = post(
+        s,
+        "/v1/change-sets",
+        &bob_session,
+        json!({"title": "Rack 12", "spaces": ["cfg"]}),
+    )
+    .await;
+    assert_eq!(set.status, StatusCode::CREATED, "{:?}", set.body);
+    let set = set.body["id"].as_str().unwrap().to_owned();
+    let hold =
+        |size: u32| json!({"pool": format!("{rack}#front"), "size": size, "change_set": set});
+
+    // A token of the author with the scope `read` writes no hold.
+    let read = personal(&mut c, bob, &["read"], None).await;
+    let reply = post(s, "/v1/spaces/cfg/holds", &read, hold(2)).await;
+    assert_eq!(reply.status, StatusCode::FORBIDDEN, "{:?}", reply.body);
+    assert_eq!(reply.body["required_permission"], "branch.write");
+    // A token for another space writes no hold in `cfg`.
+    let other = personal(&mut c, bob, &["read", "write"], Some(&[w.net])).await;
+    let reply = post(s, "/v1/spaces/cfg/holds", &other, hold(2)).await;
+    assert_eq!(reply.status, StatusCode::FORBIDDEN, "{:?}", reply.body);
+    // A write token for `cfg` does.
+    let write = personal(&mut c, bob, &["read", "write"], Some(&[w.cfg])).await;
+    let reply = post(s, "/v1/spaces/cfg/holds", &write, hold(2)).await;
+    assert_eq!(reply.status, StatusCode::CREATED, "{:?}", reply.body);
+    let id = reply.body["id"].as_str().unwrap().to_owned();
+
+    let later = (chrono::Utc::now() + TimeDelta::days(3)).to_rfc3339();
+    let extend = format!("/v1/spaces/cfg/holds/{id}/extend");
+    let reply = post(s, &extend, &read, json!({"expires_at": later})).await;
+    assert_eq!(reply.status, StatusCode::FORBIDDEN, "{:?}", reply.body);
+    // Another editor is no owner of the set; a space admin is.
+    let carol = session(s, carol, Kind::Cli).await;
+    let reply = post(s, &extend, &carol, json!({"expires_at": later})).await;
+    assert_eq!(reply.status, StatusCode::FORBIDDEN, "{:?}", reply.body);
+    assert_eq!(reply.body["required_permission"], "space.admin");
+    let alice = session(s, w.alice, Kind::Cli).await;
+    let reply = post(s, &extend, &alice, json!({"expires_at": later})).await;
+    assert_eq!(reply.status, StatusCode::OK, "{:?}", reply.body);
+    let release = format!("/v1/spaces/cfg/holds/{id}/release");
+    let reply = post(s, &release, &read, json!({})).await;
+    assert_eq!(reply.status, StatusCode::FORBIDDEN, "{:?}", reply.body);
+    let reply = post(s, &release, &write, json!({})).await;
+    assert_eq!(reply.status, StatusCode::OK, "{:?}", reply.body);
+    assert_eq!(reply.body["state"], "released");
 }
