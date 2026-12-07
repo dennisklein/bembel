@@ -30,6 +30,8 @@ CREATE TABLE forecast (
   hash        bytea NOT NULL,
   result      jsonb NOT NULL,
   read_set    jsonb NOT NULL,
+  counts      jsonb NOT NULL DEFAULT '{}',    -- created, changed, retired, deleted
+  four_eyes   boolean NOT NULL DEFAULT false, -- the forecast needs four-eyes
   created_at  timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (branch, hash)
 );
