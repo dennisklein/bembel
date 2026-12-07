@@ -1,23 +1,28 @@
 ---
 title: API
-description: All operations of the contract with method, path, input, output, access and idempotency, and the problem codes.
+description: Each operation of the contract with method, path, input, output, access and idempotency key, and the problem codes.
 sidebar:
   order: 2
 ---
 
-This page follows the operation registry. The [contract](/bembel/design/contract/) gives the rules. MCP tools: see [contract](/bembel/design/contract/#mcp).
+This page lists each operation of the contract. The server serves the full OpenAPI 3.1 document at `/v1/openapi.json`. The [contract](/bembel/design/contract/) gives the rules, and the [CLI](/bembel/reference/cli/) calls the operations from a shell.
 
-- †: the operation is not open to agents.
-- Access: the check runs in the space of the call. `own` means the own objects of the actor, with no grant.
-- Key: the `Idempotency-Key` header is `required`, `optional` or `none`.
-- `{thing}` in a path is the bare ULID of the thing.
+| Mark | Meaning |
+|---|---|
+| † | The operation is not open to agents. |
+| Access | The check runs in the space of the call. `own` means the own objects of the actor, with no grant. |
+| session only | The operation needs a browser or CLI session. A token gets `403 auth.session-required`. |
+| Key | The `Idempotency-Key` header is `required`, `optional` or `none`. |
+| `{thing}` | The bare ULID of the thing. |
+| page | The parameters `page_size` and `page_token`. |
+| (Later) | The operation comes after the first release. |
 
 ## Queries
 
 | Operation | Method and path | Input | Output | Access | Key |
 |---|---|---|---|---|---|
-| `records.get` | `GET /v1/spaces/{space}/records/{thing}` | `context`, `as_of`, `fields` | Record with `denied` | `space.read` | none |
-| `records.query` | `POST /v1/spaces/{space}/records/query` | `of`, `where`, `params`, `fields`, `sort`, `context`, `as_of`, `count`, page | Page of records, each with `denied` | `space.read` | none |
+| `records.get` | `GET /v1/spaces/{space}/records/{thing}` | `context`, `as_of`, `as_of_seq`, `fields` | Record with `denied` | `space.read` | none |
+| `records.query` | `POST /v1/spaces/{space}/records/query` | `of`, `where`, `params`, `fields`, `sort`, `context`, `as_of`, `as_of_seq`, `count`, page | Page of records, each with `denied` | `space.read` | none |
 | `records.history` | `GET /v1/spaces/{space}/records/{thing}/history` | `branch`, page | Page of events | `space.read` | none |
 | `records.backlinks` | `GET /v1/spaces/{space}/records/{thing}/backlinks` | page | Page of `{space, thing, field}` | `space.read` | none |
 | `records.profile-gap` | `GET /v1/spaces/{space}/records/{thing}/profiles/{profile}` | `context` | Gap | `space.read` | none |
@@ -52,10 +57,10 @@ The command ops are listed in [branch and join](/bembel/design/branch-and-join/#
 | `words.list` | `GET /v1/spaces/{space}/words` | `context`, `type`, `state`, `published`, page | Page of words | `space.read` | none |
 | `words.get` | `GET /v1/spaces/{space}/words/{team}/{name}` | `release`, `context` | Word | `space.read` | none |
 | `words.use` | `GET /v1/spaces/{space}/words/{team}/{name}/use` | — | Use counts | `space.read` | none |
-| `words.search` | `POST /v1/words/search` | `q`, `spaces`, `types` | Hits in front doors and readable spaces | `space.read` | none |
-| `words.schema` | `GET /v1/spaces/{space}/schema` | `context` | JSON Schema 2020-12; `ETag` = words version + last word `seq` of the branch | `space.read` | none |
+| `words.search` | `POST /v1/words/search` | `q`, `spaces`, `types`, `limit` | Hits in front doors and readable spaces | `space.read` | none |
+| `words.schema` | `GET /v1/spaces/{space}/schema` | `context`, `If-None-Match` | JSON Schema 2020-12, or `304`. `ETag`: the words version and the last word `seq` of the branch. | `space.read` | none |
 | `words.openapi` (Later) | `GET /v1/spaces/{space}/openapi.json` | — | OpenAPI 3.1 with typed records | `space.read` | none |
-| `declarations.check` | `POST /v1/declarations/check` | `space`, `declaration` | `{ok, errors, cost}` | `space.read` | none |
+| `declarations.check` | `POST /v1/declarations/check` | `space`, `declaration`, `context` | `{ok, errors, cost}` | `space.read` | none |
 
 Word changes are commands: `word.put`, `word.deprecate`, `word.retire`, `word.publish`.
 
@@ -68,7 +73,7 @@ Word changes are commands: `word.put`, `word.deprecate`, `word.retire`, `word.pu
 | `branches.get` | `GET /v1/spaces/{space}/branches/{branch}` | — | Branch | `space.read` | none |
 | `branches.diff` | `GET /v1/spaces/{space}/branches/{branch}/diff` | page | Changed records and words with `base`, `ours`, `theirs` | `space.read` | none |
 | `branches.evidence-add` | `POST /v1/spaces/{space}/branches/{branch}/evidence` | `title`, `media`, `body` | Evidence | `branch.write` | required |
-| `branches.evidence-list` | `GET /v1/spaces/{space}/branches/{branch}/evidence` | — | List | `space.read` | none |
+| `branches.evidence-list` | `GET /v1/spaces/{space}/branches/{branch}/evidence` | page | List | `space.read` | none |
 | `branches.forecast` | `POST /v1/spaces/{space}/branches/{branch}/forecast` | — | Forecast with hash and read set | `join.request` | none |
 | `branches.request-review` | `POST /v1/spaces/{space}/branches/{branch}/request-review` | `note` | Branch | `join.request` | required |
 | `branches.close` | `POST /v1/spaces/{space}/branches/{branch}/close` | `reason` | Branch | `join.request` (own), `space.admin` (any) | required |
@@ -101,10 +106,10 @@ Word changes are commands: `word.put`, `word.deprecate`, `word.retire`, `word.pu
 | `screens.delete` | `DELETE /v1/screens/{name}` | — | — | own | none |
 | `screens.share` † | `POST /v1/screens/{name}/share` | `team` | Team default | own, member of the team | required |
 | `queries.list` | `GET /v1/queries` | `space` | Own and team queries | own | none |
-| `queries.get` | `GET /v1/queries/{name}` | `revision` | Query | own, or `space.read` (team) | none |
+| `queries.get` | `GET /v1/queries/{name}` | `revision`, `space` | Query | own, or `space.read` (team) | none |
 | `queries.put` | `PUT /v1/queries/{name}` | Declaration, `If-Match` | Query, new revision | own; team queries: `branch.write`, † | required |
-| `queries.delete` | `DELETE /v1/queries/{name}` | — | — | own; team queries: `branch.write`, † | none |
-| `queries.run` | `POST /v1/queries/{name}/run` | `revision`, `context`, `as_of`, `params`, page | Page of records | `space.read` | none |
+| `queries.delete` | `DELETE /v1/queries/{name}` | `space` | — | own; team queries: `branch.write`, † | none |
+| `queries.run` | `POST /v1/queries/{name}/run` | `revision`, `space`, `context`, `as_of`, `as_of_seq`, `params`, `count`, page | Page of records | own, or `space.read` (team); `space.read` for the records | none |
 | `requests.create` | `POST /v1/requests` | `title`, `wish`, `case` | Request | own | required |
 | `requests.list` | `GET /v1/requests` | `state`, page | Page | own | none |
 | `requests.vote` † | `POST /v1/requests/{req}/vote` | `note` | Request | own | required |
@@ -118,9 +123,9 @@ Word changes are commands: `word.put`, `word.deprecate`, `word.retire`, `word.pu
 | `observations.list` | `GET /v1/spaces/{space}/records/{thing}/observations` | `field`, `source`, `as_of` | Latest per source, raw within retention | `space.read` | none |
 | `drift.list` | `GET /v1/spaces/{space}/drift` | `kind`, `field`, page | Page of drifting records | `space.read` | none |
 | `inventory.ansible` | `GET /v1/spaces/{space}/inventory/ansible` | `query` (pinned: `name@revision`), `context`, `as_of` | Ansible script JSON | `space.read` | none |
-| `inventory.ansible-host` | `GET /v1/spaces/{space}/inventory/ansible/hosts/{name}` | `query` (pinned: `name@revision`), `context` | Host variables | `space.read` | none |
-| `inventory.chef-node` | `GET /v1/spaces/{space}/inventory/chef/nodes/{name}` | `context` | Node JSON | `space.read`, or a record-bound token for its record | none |
-| `chef.data-collector` | `POST /v1/integrations/chef/data-collector` | Chef run messages; header `x-data-collector-token` or a record-bound token; at most 16 MiB | `204` | `observe.write` | none |
+| `inventory.ansible-host` | `GET /v1/spaces/{space}/inventory/ansible/hosts/{name}` | `query` (pinned: `name@revision`), `context`, `as_of` | Host variables | `space.read` | none |
+| `inventory.chef-node` | `GET /v1/spaces/{space}/inventory/chef/nodes/{name}` | `context`, `secret_refs` | Node JSON | `space.read`, or a record-bound token for its record | none |
+| `chef.data-collector` † | `POST /v1/integrations/chef/data-collector` | Chef run messages; header `x-data-collector-token` or a record-bound token; at most 16 MiB | `204` | `observe.write` | none |
 
 ## Exports, imports and adapters
 
@@ -131,12 +136,13 @@ Word changes are commands: `word.put`, `word.deprecate`, `word.retire`, `word.pu
 | `exports.delete` † | `DELETE /v1/spaces/{space}/exports/{target}` | — | — | `export.admin` | none |
 | `exports.build` † | `POST /v1/spaces/{space}/exports/{target}/build` | — | Operation | `export.admin` | required |
 | `exports.builds` | `GET /v1/spaces/{space}/exports/{target}/builds` | page | Builds with deploy reports | `space.read` | none |
-| `exports.bundle` | `GET /v1/spaces/{space}/exports/{target}/bundle` | `If-None-Match` | Signed bundle (`application/x-tar`), also for `git` targets, or `304` | `export.pull` | none |
-| `exports.report` | `POST /v1/spaces/{space}/exports/{target}/reports` | `build`, `result`, `detail` | `204` | `export.pull` | required |
+| `exports.bundle` † | `GET /v1/spaces/{space}/exports/{target}/bundle` | `generation`, `serials`, `If-None-Match` | Signed bundle (`application/x-tar`), also for `git` targets, or `304` | `export.pull` | none |
+| `exports.report` † | `POST /v1/spaces/{space}/exports/{target}/reports` | `build`, `result`, `detail` | `204` | `export.pull` | required |
 | `exports.pin` † | `PUT /v1/spaces/{space}/exports/{target}/pin` | `build`, `reason` | Target | `export.admin` | required |
 | `exports.unpin` † | `DELETE /v1/spaces/{space}/exports/{target}/pin` | — | Target | `export.admin` | none |
 | `imports.create` | `POST /v1/spaces/{space}/imports` | `multipart/form-data`: command file | Operation; result is a branch | `branch.write` | required |
 | `operations.get` | `GET /v1/operations/{op}` | — | State, progress, result | own | none |
+| `openapi.get` | `GET /v1/openapi.json` | — | The OpenAPI 3.1 document of the contract | any signed-in caller | none |
 | `adapters.list` (Later) | `GET /v1/adapters` | `space` | Adapters | `space.read` | none |
 | `adapters.get` (Later) | `GET /v1/adapters/{adapter}` | — | Manifest, field map, cursor, lag | `space.read` | none |
 | `adapters.put` † (Later) | `PUT /v1/adapters/{adapter}` | Manifest, field map, `If-Match` | Adapter | `space.admin` | required |
@@ -169,17 +175,17 @@ Webhooks come after the first release.
 | `me.get` | `GET /v1/me` | — | Subject, teams, grants, CSRF value, the ends of the session (`session`), the links of the UI (`ui`) | own | none |
 | `me.permissions` | `GET /v1/me/permissions` | `space` | Permissions | own | none |
 | `teams.list` | `GET /v1/teams` | — | Teams | own | none |
-| `teams.create` † | `POST /v1/teams` | `handle`, `oidc_group`, `title` | Team, with its subject `id` (`team:<ULID>`) | `landscape.admin` | required |
-| `grants.list` † | `GET /v1/grants` | `space`, `subject` | Grants | `space.admin` | none |
-| `grants.create` † | `POST /v1/grants` | `subject` (`person:<ULID>`, `service:<ULID>`, `team:<ULID>` or `team:<handle>`), `role`, `space`, `targets`, `expires_at` | Grant | `space.admin`; `landscape.admin` for landscape grants | required |
-| `grants.delete` † | `DELETE /v1/grants/{grant}` | — | — | `space.admin` | none |
-| `services.create` † | `POST /v1/services` | `name`, `description`, `space`, `sources` | Service | `space.admin` in `space` | required |
-| `agents.create` † | `POST /v1/agents` | `name`, `description` | Agent | own | required |
+| `teams.create` † | `POST /v1/teams` | `handle`, `oidc_group`, `title` | Team, with its subject `id` (`team:<ULID>`) | `landscape.admin`, session only | required |
+| `grants.list` † | `GET /v1/grants` | `space`, `subject` | Grants | `space.admin`, session only | none |
+| `grants.create` † | `POST /v1/grants` | `subject` (`person:<ULID>`, `service:<ULID>`, `team:<ULID>` or `team:<handle>`), `role`, `space`, `targets`, `expires_at` | Grant | `space.admin`; `landscape.admin` for landscape grants; session only | required |
+| `grants.delete` † | `DELETE /v1/grants/{grant}` | — | — | `space.admin`, session only | none |
+| `services.create` † | `POST /v1/services` | `name`, `description`, `space`, `sources` | Service | `space.admin` in `space`, session only | required |
+| `agents.create` † | `POST /v1/agents` | `name`, `description` | Agent | own, session only | required |
 | `agents.list` | `GET /v1/agents` | — | Own agents | own | none |
-| `agents.disable` † | `POST /v1/agents/{agent}/disable` | — | Agent | own, `landscape.admin` | required |
-| `tokens.create` † | `POST /v1/tokens` | `subject`, `kind`, `scopes` (see [access](/bembel/design/access/#tokens)), `spaces`, `record`, `expires_at`, `name` | Token (shown once) | own (personal, agent); `space.admin` in each listed space (service) | none |
+| `agents.disable` † | `POST /v1/agents/{agent}/disable` | — | Agent | own, `landscape.admin`; session only | required |
+| `tokens.create` † | `POST /v1/tokens` | `subject`, `kind`, `scopes` (see [access](/bembel/design/access/#tokens)), `spaces`, `record`, `expires_at`, `name` | Token (shown once) | own (personal, agent); `space.admin` in each listed space (service); session only | none |
 | `tokens.enroll` † | `POST /v1/spaces/{space}/tokens/enroll` | `records[]` or `query` | Record-bound tokens (shown once) | `token.enroll` | none |
-| `tokens.rotate` | `POST /v1/tokens/self/rotate` | — | New token (shown once); the old one stays valid 7 days | Record-bound token, own | none |
+| `tokens.rotate` | `POST /v1/tokens/self/rotate` | — | New token (shown once); the old one stays valid 7 days | own token; no session | none |
 | `tokens.list` † | `GET /v1/tokens` | `subject` | Tokens without secrets | own, `landscape.admin` | none |
 | `tokens.revoke` † | `POST /v1/tokens/{token}/revoke` | — | Token | own, `space.admin`, `landscape.admin` | required |
 | `subjects.forget` † | `POST /v1/subjects/{subject}/forget` | `reason` | Subject with handle `former-<8 hex>` | `landscape.admin`, session only | required |
@@ -188,7 +194,7 @@ Webhooks come after the first release.
 | `spaces.create` † | `POST /v1/spaces` | `name`, `title`, `kind`, `owner_team`, `packs` | Space | `landscape.admin` | required |
 | `spaces.update` † | `PATCH /v1/spaces/{space}` | `title`, `settings` (join policy, direct-main policy, profile gates, `languages`, `chat`) | Space | `space.admin` | optional |
 | `spaces.rebuild` † (Later) | `POST /v1/spaces/{space}/rebuild` | — | Operation | `landscape.admin` | required |
-| `audit.list` † | `GET /v1/audit` | `reason` (required), `actor`, `operation`, `space`, `from`, `to`, page | Page of audit rows. Each call writes an `audit_access` row. | `audit.read` | none |
+| `audit.list` † | `GET /v1/audit` | `reason` (required), `table`, `actor`, `operation`, `space`, `from`, `to`, page | Page of audit rows. Each call writes an `audit_access` row. | `audit.read`, session only | none |
 
 ## Chat
 
