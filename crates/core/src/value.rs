@@ -204,8 +204,16 @@ pub fn check_value(def: &FieldDef, value: &Value, cx: &dyn ValueContext) -> Resu
             .ok_or("expected a boolean".into()),
         FieldType::Date => {
             let text = string(value, "a date")?;
-            text.parse::<jiff::civil::Date>()
-                .map_err(|_| format!("{text:?} is not an RFC 3339 full date"))?;
+            // The parser of `jiff` also takes `20261207` and a date with a
+            // time; the field stores its text, so only `YYYY-MM-DD` passes.
+            let full_date = text.len() == 10
+                && text.bytes().enumerate().all(|(i, b)| match i {
+                    4 | 7 => b == b'-',
+                    _ => b.is_ascii_digit(),
+                });
+            if !full_date || text.parse::<jiff::civil::Date>().is_err() {
+                return Err(format!("{text:?} is not an RFC 3339 full date"));
+            }
             Ok(value.clone())
         }
         FieldType::Timestamp => {
@@ -433,6 +441,17 @@ mod tests {
         assert!(check("{type: boolean}", json!(true)).is_ok());
         assert!(check("{type: date}", json!("2026-02-30")).is_err());
         assert!(check("{type: date}", json!("2026-02-28")).is_ok());
+        for other in [
+            "20261207",
+            "2026-12-07T10:00:00",
+            "2026-12-07 10:00",
+            "2026-12-07[Europe/Berlin]",
+            "2026-1-7",
+            "+2026-12-07",
+            " 2026-12-07",
+        ] {
+            assert!(check("{type: date}", json!(other)).is_err(), "{other}");
+        }
         assert!(check("{type: duration}", json!("PT10M")).is_ok());
         assert!(check("{type: url}", json!("https://example.org/a")).is_ok());
         assert!(check("{type: url}", json!("ftp://example.org/a")).is_err());
