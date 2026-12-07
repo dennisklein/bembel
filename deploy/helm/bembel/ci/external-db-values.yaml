@@ -1,0 +1,12 @@
+# A database that the operator runs, with a separate server account.
+postgresql:
+  mode: external
+  external:
+    host: db.example.org
+    port: 5433
+    name: bembel
+    existingSecret: bembel-db-owner
+    runtimeSecret: bembel-db-runtime
+networkPolicy:
+  databaseTo:
+    - ipBlock: {cidr: 192.0.2.10/32}

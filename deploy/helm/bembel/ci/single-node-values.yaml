@@ -1,0 +1,14 @@
+# One replica and one database instance without backup, on a node port.
+replicaCount: 1
+publicUrl: http://localhost:8080
+service: {type: NodePort, nodePort: 30080}
+postgresql:
+  cnpg:
+    instances: 1
+    storage: {size: 1Gi}
+    backup: {enabled: false}
+networkPolicy: {enabled: false}
+config:
+  auth:
+    allow_http_issuer: true
+  log: {format: text}

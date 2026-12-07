@@ -1,0 +1,60 @@
+suite: values schema
+templates: [configmap.yaml, validate.yaml]
+capabilities: {majorVersion: "1", minorVersion: "37"}
+tests:
+  - it: refuses an unknown value
+    set:
+      colour: red
+    asserts:
+      - failedTemplate: {}
+
+  - it: refuses a bad instance name
+    set:
+      instance: DC1
+    asserts:
+      - failedTemplate: {}
+
+  - it: refuses an unknown database mode
+    set:
+      postgresql.mode: mysql
+    asserts:
+      - failedTemplate: {}
+
+  - it: needs a host and a secret for an external database
+    set:
+      postgresql.mode: external
+    asserts:
+      - failedTemplate: {}
+
+  - it: refuses the chat, which comes later
+    set:
+      chat.enabled: true
+    asserts:
+      - failedTemplate: {}
+
+  - it: needs the OIDC client secret
+    set:
+      auth.clientSecret.existingSecret: ""
+    asserts:
+      - failedTemplate: {}
+
+  - it: needs complete credentials
+    set:
+      credentials:
+        git: {existingSecret: bembel-git}
+    asserts:
+      - failedTemplate: {}
+
+  - it: refuses a node port out of range
+    set:
+      service: {type: NodePort, nodePort: 80}
+    asserts:
+      - failedTemplate: {}
+
+  - it: refuses a node port without type NodePort
+    template: validate.yaml
+    set:
+      service.nodePort: 30080
+    asserts:
+      - failedTemplate:
+          errorMessage: service.nodePort needs service.type NodePort

@@ -1,0 +1,104 @@
+suite: database
+templates: [cnpg-cluster.yaml, cnpg-backup.yaml, validate.yaml]
+capabilities: {majorVersion: "1", minorVersion: "37"}
+tests:
+  - it: keeps the Cluster on uninstall
+    template: cnpg-cluster.yaml
+    documentSelector: {path: kind, value: Cluster}
+    asserts:
+      - equal: {path: 'metadata.annotations["helm.sh/resource-policy"]', value: keep}
+      - equal: {path: spec.instances, value: 3}
+      - equal: {path: spec.bootstrap.initdb.owner, value: bembel}
+      - equal: {path: 'spec.managed.roles[0].name', value: bembel_rt}
+      - equal: {path: 'spec.managed.roles[0].passwordSecret.name', value: bembel-db-runtime}
+
+  - it: makes a synchronous replica only with 2 or more instances
+    template: cnpg-cluster.yaml
+    documentSelector: {path: kind, value: Cluster}
+    asserts:
+      - equal: {path: spec.postgresql.synchronous, value: {method: any, number: 1}}
+
+  - it: makes no synchronous replica with 1 instance
+    template: cnpg-cluster.yaml
+    documentSelector: {path: kind, value: Cluster}
+    set:
+      postgresql.cnpg.instances: 1
+    asserts:
+      - notExists: {path: spec.postgresql.synchronous}
+
+  - it: makes the runtime secret once and keeps it
+    template: cnpg-cluster.yaml
+    documentSelector: {path: kind, value: Secret}
+    asserts:
+      - equal: {path: metadata.name, value: bembel-db-runtime}
+      - equal: {path: 'metadata.annotations["helm.sh/resource-policy"]', value: keep}
+      - equal: {path: data.username, value: YmVtYmVsX3J0}
+      - exists: {path: data.password}
+
+  - it: renders no Cluster with an external database
+    set:
+      postgresql:
+        mode: external
+        external: {host: db.example.org, existingSecret: owner}
+    asserts:
+      - hasDocuments: {count: 0}
+
+  - it: renders the backup objects with backup on
+    template: cnpg-backup.yaml
+    asserts:
+      - hasDocuments: {count: 2}
+      - containsDocument: {kind: ObjectStore, apiVersion: barmancloud.cnpg.io/v1, name: bembel-s3, any: true}
+      - containsDocument: {kind: ScheduledBackup, apiVersion: postgresql.cnpg.io/v1, name: bembel-db-daily, any: true}
+
+  - it: keeps the ObjectStore on uninstall
+    template: cnpg-backup.yaml
+    documentSelector: {path: kind, value: ObjectStore}
+    asserts:
+      - equal: {path: 'metadata.annotations["helm.sh/resource-policy"]', value: keep}
+      - equal: {path: spec.retentionPolicy, value: 30d}
+
+  - it: archives WAL through the plugin with backup on
+    template: cnpg-cluster.yaml
+    documentSelector: {path: kind, value: Cluster}
+    asserts:
+      - equal:
+          path: spec.plugins
+          value:
+            - name: barman-cloud.cloudnative-pg.io
+              isWALArchiver: true
+              parameters: {barmanObjectName: bembel-s3}
+
+  - it: renders no backup objects with backup off
+    set:
+      postgresql.cnpg.backup.enabled: false
+    asserts:
+      - hasDocuments: {count: 0}
+        template: cnpg-backup.yaml
+      - notExists: {path: spec.plugins}
+        template: cnpg-cluster.yaml
+        documentSelector: {path: kind, value: Cluster}
+
+  - it: recovers from the object store of the source
+    template: cnpg-cluster.yaml
+    documentSelector: {path: kind, value: Cluster}
+    set:
+      postgresql.cnpg.name: bembel-db-r1
+      postgresql.cnpg.recovery: {enabled: true, sourceName: bembel-db, targetTime: "2026-01-31T12:00:00Z"}
+    asserts:
+      - notExists: {path: spec.bootstrap.initdb}
+      - equal: {path: spec.bootstrap.recovery.source, value: bembel-db}
+      - equal: {path: spec.bootstrap.recovery.recoveryTarget.targetTime, value: "2026-01-31T12:00:00Z"}
+      - equal:
+          path: spec.externalClusters[0]
+          value:
+            name: bembel-db
+            plugin:
+              name: barman-cloud.cloudnative-pg.io
+              parameters: {barmanObjectName: bembel-s3, serverName: bembel-db}
+
+  - it: refuses a recovery into the same cluster name
+    template: validate.yaml
+    set:
+      postgresql.cnpg.recovery: {enabled: true, sourceName: bembel-db}
+    asserts:
+      - failedTemplate: {}

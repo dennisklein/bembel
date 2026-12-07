@@ -1,0 +1,84 @@
+suite: network policy
+templates: [networkpolicy.yaml]
+capabilities: {majorVersion: "1", minorVersion: "37"}
+tests:
+  - it: limits ingress and egress
+    asserts:
+      - equal: {path: spec.policyTypes, value: [Ingress, Egress]}
+      - lengthEqual: {path: spec.egress, count: 3}
+
+  - it: allows egress to DNS
+    asserts:
+      - contains:
+          path: spec.egress
+          content:
+            ports:
+              - {port: 53, protocol: UDP}
+              - {port: 53, protocol: TCP}
+            to:
+              - namespaceSelector:
+                  matchLabels: {kubernetes.io/metadata.name: kube-system}
+                podSelector:
+                  matchLabels: {k8s-app: kube-dns}
+
+  - it: allows egress only to the database pods
+    asserts:
+      - contains:
+          path: spec.egress
+          content:
+            ports: [{port: 5432, protocol: TCP}]
+            to:
+              - podSelector:
+                  matchLabels: {cnpg.io/cluster: bembel-db}
+
+  - it: allows HTTPS to the named peers
+    set:
+      networkPolicy.httpsTo: [{ipBlock: {cidr: 198.51.100.0/24}}]
+    asserts:
+      - contains:
+          path: spec.egress
+          content:
+            ports: [{port: 443, protocol: TCP}]
+            to: [{ipBlock: {cidr: 198.51.100.0/24}}]
+
+  - it: allows the external database port
+    set:
+      postgresql:
+        mode: external
+        external: {host: db.example.org, port: 5433, existingSecret: owner}
+      networkPolicy.databaseTo: [{ipBlock: {cidr: 192.0.2.10/32}}]
+    asserts:
+      - contains:
+          path: spec.egress
+          content:
+            ports: [{port: 5433, protocol: TCP}]
+            to: [{ipBlock: {cidr: 192.0.2.10/32}}]
+
+  - it: appends extra egress rules
+    set:
+      networkPolicy.extraEgress:
+        - to: [{ipBlock: {cidr: 198.51.100.20/32}}]
+          ports: [{port: 22, protocol: TCP}]
+    asserts:
+      - lengthEqual: {path: spec.egress, count: 4}
+      - contains:
+          path: spec.egress
+          content:
+            to: [{ipBlock: {cidr: 198.51.100.20/32}}]
+            ports: [{port: 22, protocol: TCP}]
+
+  - it: lets only Prometheus reach the metrics port
+    asserts:
+      - contains:
+          path: spec.ingress
+          content:
+            ports: [{port: metrics, protocol: TCP}]
+            from:
+              - namespaceSelector:
+                  matchLabels: {kubernetes.io/metadata.name: monitoring}
+
+  - it: renders nothing when off
+    set:
+      networkPolicy.enabled: false
+    asserts:
+      - hasDocuments: {count: 0}

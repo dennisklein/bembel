@@ -1,0 +1,104 @@
+suite: other objects
+templates:
+  - serviceaccount.yaml
+  - service.yaml
+  - ingress.yaml
+  - pdb.yaml
+  - servicemonitor.yaml
+  - podmonitor.yaml
+  - prometheusrule.yaml
+  - smoke-test.yaml
+capabilities: {majorVersion: "1", minorVersion: "37"}
+tests:
+  - it: gives the service account no token
+    template: serviceaccount.yaml
+    asserts:
+      - equal: {path: automountServiceAccountToken, value: false}
+
+  - it: serves the contract and the metrics
+    template: service.yaml
+    asserts:
+      - equal: {path: 'spec.ports[0]', value: {name: http, port: 8080, targetPort: http, protocol: TCP}}
+      - equal: {path: 'spec.ports[1]', value: {name: metrics, port: 9090, targetPort: metrics, protocol: TCP}}
+
+  - it: sets the node port
+    template: service.yaml
+    set:
+      service: {type: NodePort, nodePort: 30080}
+    asserts:
+      - equal: {path: 'spec.ports[0].nodePort', value: 30080}
+
+  - it: puts only port 8080 in the ingress
+    template: ingress.yaml
+    set:
+      ingress: {enabled: true, host: bembel.example.org, tlsSecret: bembel-tls}
+    asserts:
+      - equal: {path: 'spec.rules[0].http.paths[0].backend.service.port.name', value: http}
+      - equal: {path: 'spec.tls[0].secretName', value: bembel-tls}
+
+  - it: renders no ingress by default
+    template: ingress.yaml
+    asserts:
+      - hasDocuments: {count: 0}
+
+  - it: keeps one replica of two
+    template: pdb.yaml
+    asserts:
+      - equal: {path: spec.minAvailable, value: 1}
+
+  - it: keeps all replicas but one
+    template: pdb.yaml
+    set:
+      replicaCount: 4
+    asserts:
+      - equal: {path: spec.minAvailable, value: 3}
+
+  - it: renders no budget for one replica
+    template: pdb.yaml
+    set:
+      replicaCount: 1
+    asserts:
+      - hasDocuments: {count: 0}
+
+  - it: renders the monitors and the alerts when asked
+    templates: [servicemonitor.yaml, podmonitor.yaml, prometheusrule.yaml]
+    set:
+      metrics: {serviceMonitor: true, podMonitor: true, prometheusRule: true, labels: {release: prometheus}}
+    asserts:
+      - hasDocuments: {count: 1}
+      - equal: {path: metadata.labels.release, value: prometheus}
+
+  - it: has the five alerts with backup on
+    template: prometheusrule.yaml
+    set:
+      metrics.prometheusRule: true
+    asserts:
+      - lengthEqual: {path: 'spec.groups[0].rules', count: 2}
+      - equal: {path: 'spec.groups[0].rules[0].alert', value: BembelDown}
+      - equal: {path: 'spec.groups[0].rules[1].alert', value: BembelExportNotPulled}
+      - lengthEqual: {path: 'spec.groups[1].rules', count: 3}
+      - equal: {path: 'spec.groups[1].rules[0].alert', value: BembelBackupMissing}
+      - equal: {path: 'spec.groups[1].rules[1].alert', value: BembelWalArchiveFailing}
+      - equal: {path: 'spec.groups[1].rules[2].alert', value: BembelDbReplicaLag}
+
+  - it: has no backup alerts with backup off
+    template: prometheusrule.yaml
+    set:
+      metrics.prometheusRule: true
+      postgresql.cnpg.backup.enabled: false
+    asserts:
+      - lengthEqual: {path: 'spec.groups[1].rules', count: 1}
+      - equal: {path: 'spec.groups[1].rules[0].alert', value: BembelDbReplicaLag}
+
+  - it: renders no monitors by default
+    templates: [servicemonitor.yaml, podmonitor.yaml, prometheusrule.yaml]
+    asserts:
+      - hasDocuments: {count: 0}
+
+  - it: runs a smoke test that does not match the Service
+    template: smoke-test.yaml
+    asserts:
+      - equal: {path: 'metadata.annotations["helm.sh/hook"]', value: test}
+      - notExists: {path: 'metadata.labels["app.kubernetes.io/name"]'}
+      - equal: {path: 'spec.containers[0].securityContext.readOnlyRootFilesystem', value: true}
+      - contains: {path: 'spec.containers[0].args', content: "http://RELEASE-NAME-bembel:8080/readyz"}

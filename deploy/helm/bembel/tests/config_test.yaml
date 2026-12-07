@@ -1,0 +1,41 @@
+suite: configuration
+templates: [configmap.yaml]
+capabilities: {majorVersion: "1", minorVersion: "37"}
+tests:
+  - it: points the server at the files of the secrets
+    asserts:
+      - matchRegex: {path: 'data["bembel.yaml"]', pattern: "host: bembel-db-rw"}
+      - matchRegex: {path: 'data["bembel.yaml"]', pattern: "ssl_mode: verify-full"}
+      - matchRegex: {path: 'data["bembel.yaml"]', pattern: "ssl_root_cert_file: /run/secrets/db/ca.crt"}
+      - matchRegex: {path: 'data["bembel.yaml"]', pattern: "client_secret_file: /run/secrets/oidc/client-secret"}
+      - matchRegex: {path: 'data["bembel.yaml"]', pattern: "signing_key_file: /run/secrets/export/ed25519.pem"}
+      - matchRegex: {path: 'data["bembel.yaml"]', pattern: "instance: dc1"}
+
+  - it: lets config go over the keys of the chart
+    set:
+      config:
+        db: {max_conns: 10}
+        auth: {issuer: "http://localhost:8180/realms/dev", allow_http_issuer: true}
+    asserts:
+      - matchRegex: {path: 'data["bembel.yaml"]', pattern: "max_conns: 10"}
+      - matchRegex: {path: 'data["bembel.yaml"]', pattern: "host: bembel-db-rw"}
+      - matchRegex: {path: 'data["bembel.yaml"]', pattern: "issuer: http://localhost:8180/realms/dev"}
+      - matchRegex: {path: 'data["bembel.yaml"]', pattern: "allow_http_issuer: true"}
+
+  - it: names the credentials by their files
+    set:
+      credentials:
+        git-cluster-state: {existingSecret: bembel-git, key: token, allowedHosts: [git.example.org], spaces: [cfg]}
+    asserts:
+      - matchRegex:
+          path: data["bembel.yaml"]
+          pattern: "git-cluster-state:\\n    allowed_hosts:\\n    - git.example.org\\n    file: /run/secrets/bembel/cred/git-cluster-state\\n    spaces:\\n    - cfg"
+
+  - it: connects to the external database
+    set:
+      postgresql:
+        mode: external
+        external: {host: db.example.org, port: 5433, existingSecret: owner}
+    asserts:
+      - matchRegex: {path: 'data["bembel.yaml"]', pattern: "host: db.example.org"}
+      - matchRegex: {path: 'data["bembel.yaml"]', pattern: "port: 5433"}

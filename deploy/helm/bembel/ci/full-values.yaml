@@ -1,0 +1,36 @@
+# Ingress, monitoring, credentials and all options.
+replicaCount: 3
+image:
+  tag: 0.1.0
+  digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+imagePullSecrets: [{name: ghcr}]
+ingress:
+  enabled: true
+  className: nginx
+  host: bembel.example.org
+  tlsSecret: bembel-tls
+  annotations: {nginx.ingress.kubernetes.io/proxy-body-size: 64m}
+credentials:
+  git-cluster-state:
+    existingSecret: bembel-git
+    key: token
+    allowedHosts: [git.example.org]
+    spaces: [cfg]
+metrics:
+  serviceMonitor: true
+  podMonitor: true
+  prometheusRule: true
+  labels: {release: prometheus}
+networkPolicy:
+  httpsTo:
+    - ipBlock: {cidr: 198.51.100.0/24}
+  extraEgress:
+    - to: [{ipBlock: {cidr: 198.51.100.20/32}}]
+      ports: [{port: 22, protocol: TCP}]
+config:
+  limits: {calls_per_second: 100}
+  ui: {help_url: https://wiki.example.org/bembel}
+podAnnotations: {example.org/team: infra}
+nodeSelector: {kubernetes.io/os: linux}
+tolerations:
+  - {key: dedicated, operator: Equal, value: bembel, effect: NoSchedule}

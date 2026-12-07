@@ -1,0 +1,9 @@
+# Point-in-time recovery into a new cluster, with no replica running.
+replicaCount: 0
+postgresql:
+  cnpg:
+    name: bembel-db-r1
+    recovery:
+      enabled: true
+      sourceName: bembel-db
+      targetTime: "2026-01-31T12:00:00Z"
