@@ -269,14 +269,8 @@
               }
             },
             "runtimeRole": {
-              "type": "string",
-              "pattern": "^[a-z_][a-z0-9_]{0,62}$",
-              "not": {
-                "enum": [
-                  "bembel",
-                  "postgres"
-                ]
-              }
+              "const": "bembel_rt",
+              "description": "The migrations grant the runtime rights to this role; the binary fixes its name."
             },
             "storage": {
               "type": "object",

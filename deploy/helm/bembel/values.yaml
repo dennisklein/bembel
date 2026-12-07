@@ -55,8 +55,9 @@ postgresql:
     instances: 3
     image: ghcr.io/cloudnative-pg/postgresql:17.11@sha256:70664ebcfa1100361b5bdc28bbf06fdbe08db2dc4ad7bd14de33c5e05fe8ea8e
     parameters: {archive_timeout: "60s", max_connections: "200"}
-    # The login role of the server. The chart makes the secret
-    # <name>-runtime with a random password and keeps it.
+    # The login role of the server. The migrations grant to this name, so
+    # it is fixed. The chart makes the secret <name>-runtime with a random
+    # password and keeps it.
     runtimeRole: bembel_rt
     storage: {size: 20Gi, storageClass: ""}
     backup:
@@ -83,8 +84,8 @@ postgresql:
     # Keys: username, password, ca.crt. The init container migrates with
     # this account.
     existingSecret: ""
-    # Optional. The account of the server, with the same keys. Default:
-    # existingSecret.
+    # Optional. The account of the server, with the same keys: the role
+    # bembel_rt, which the migrations grant to. Default: existingSecret.
     runtimeSecret: ""
 
 ingress:
