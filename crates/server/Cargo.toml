@@ -32,6 +32,7 @@ http-body-util.workspace = true
 jsonwebtoken.workspace = true
 prometheus.workspace = true
 rand.workspace = true
+regex.workspace = true
 reqwest.workspace = true
 rmcp.workspace = true
 schemars.workspace = true

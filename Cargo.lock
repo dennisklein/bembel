@@ -493,6 +493,7 @@ dependencies = [
  "jsonwebtoken",
  "prometheus",
  "rand",
+ "regex",
  "reqwest",
  "rmcp",
  "schemars",
