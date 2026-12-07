@@ -1,0 +1,237 @@
+//! The words of one space as one branch sees them.
+
+use std::collections::BTreeMap;
+
+use bembel_core::field::{FieldDef, FieldType};
+use bembel_core::id::{FieldPath, WordName, WordRef};
+use bembel_core::value::ValueContext;
+use bembel_core::word::{Declaration, Word, WordState, WordType};
+use bembel_core::{Problem, Result, SpaceName};
+use bembel_rules::WordLookup;
+use bembel_store::state::{self, WordRow};
+use bembel_store::{Conn, DbResultExt};
+use serde_json::Value;
+use uuid::Uuid;
+
+use crate::pack::PackRegistry;
+
+/// The words that commands, rules and queries of one branch see: the words
+/// of the space, and the pinned published words of other spaces.
+#[derive(Debug, Clone)]
+pub struct WordSet {
+    space: SpaceName,
+    words: BTreeMap<WordName, Word>,
+    /// Published words of other spaces, by their pin.
+    pins: BTreeMap<WordRef, Word>,
+    packs: PackRegistry,
+    secret_ref_schemes: Vec<String>,
+}
+
+/// The word of a stored row. A bad row is a fault.
+pub fn word_of_row(row: &WordRow) -> Result<Word> {
+    let fault = |what: &str| Problem::internal(format!("word {}: bad {what}", row.name));
+    Ok(Word {
+        name: row.name.parse().map_err(|_| fault("name"))?,
+        wtype: row.wtype.parse().map_err(|_| fault("type"))?,
+        release: u32::try_from(row.release).map_err(|_| fault("release"))?,
+        revision: u32::try_from(row.revision).map_err(|_| fault("revision"))?,
+        state: row.state.parse().map_err(|_| fault("state"))?,
+        published: row.published,
+        seq: row.seq,
+        declaration: serde_json::from_value(row.body.clone()).map_err(|_| fault("body"))?,
+    })
+}
+
+impl WordSet {
+    pub fn new(space: SpaceName, words: impl IntoIterator<Item = Word>) -> Self {
+        Self {
+            space,
+            words: words.into_iter().map(|w| (w.name.clone(), w)).collect(),
+            pins: BTreeMap::new(),
+            packs: PackRegistry::default(),
+            secret_ref_schemes: vec!["vault".into(), "k8s".into()],
+        }
+    }
+
+    /// Sets the packs that check values of pack types.
+    pub fn with_packs(mut self, packs: PackRegistry) -> Self {
+        self.packs = packs;
+        self
+    }
+
+    pub fn with_secret_ref_schemes(mut self, schemes: Vec<String>) -> Self {
+        self.secret_ref_schemes = schemes;
+        self
+    }
+
+    /// Loads the words of a branch: each overlay row, else the main row.
+    pub async fn load(
+        conn: &mut Conn,
+        space: &SpaceName,
+        id: i16,
+        branch: Uuid,
+        main: Uuid,
+    ) -> Result<Self> {
+        let rows = state::words_on_branch(conn, id, branch, main).await.db()?;
+        let words = rows.iter().map(word_of_row).collect::<Result<Vec<_>>>()?;
+        Ok(Self::new(space.clone(), words))
+    }
+
+    pub fn space(&self) -> &SpaceName {
+        &self.space
+    }
+
+    pub fn get(&self, name: &WordName) -> Option<&Word> {
+        self.words.get(name)
+    }
+
+    pub fn iter(&self) -> impl Iterator<Item = &Word> {
+        self.words.values()
+    }
+
+    pub fn of_type(&self, wtype: WordType) -> impl Iterator<Item = &Word> {
+        self.words.values().filter(move |w| w.wtype == wtype)
+    }
+
+    /// Adds or replaces a word of the space.
+    pub fn put(&mut self, word: Word) {
+        self.words.insert(word.name.clone(), word);
+    }
+
+    /// Adds a pinned published word of another space.
+    pub fn pin(&mut self, pin: WordRef, word: Word) {
+        self.pins.insert(pin, word);
+    }
+
+    /// The word that a reference names. A word in state `retired` counts.
+    pub fn resolve(&self, name: &WordRef) -> Option<&Word> {
+        match &name.space {
+            Some(space) if *space != self.space => self.pins.get(name),
+            _ => self
+                .words
+                .get(&name.name)
+                .filter(|w| name.release.is_none_or(|r| r == w.release)),
+        }
+    }
+
+    /// The fields of a kind with the fields of its aspects, by path.
+    pub fn fields_of(&self, kind: &WordName) -> BTreeMap<FieldPath, &FieldDef> {
+        let mut fields = BTreeMap::new();
+        let own = self.words.get(kind).into_iter();
+        let aspects = self.aspects_of(&WordRef::local(kind.clone()));
+        for word in own.chain(aspects) {
+            for (name, def) in word.declaration.fields().into_iter().flatten() {
+                if let Ok(path) = FieldPath::new(word.name.clone(), name) {
+                    fields.insert(path, def);
+                }
+            }
+        }
+        fields
+    }
+}
+
+impl WordLookup for WordSet {
+    fn word(&self, name: &WordRef) -> Option<&Word> {
+        self.resolve(name)
+    }
+
+    fn field(&self, path: &FieldPath) -> Option<&FieldDef> {
+        self.words
+            .get(&path.word)
+            .or_else(|| self.pins.values().find(|w| w.name == path.word))?
+            .declaration
+            .fields()?
+            .get(&path.field)
+    }
+
+    fn aspects_of(&self, kind: &WordRef) -> Vec<&Word> {
+        self.words
+            .values()
+            .filter(|w| w.state != WordState::Retired)
+            .filter(|w| match &w.declaration {
+                Declaration::Aspect(aspect) => {
+                    aspect.applies_to.iter().any(|k| k.name == kind.name)
+                }
+                _ => false,
+            })
+            .collect()
+    }
+
+    fn list_has(&self, list: &WordRef, value: &str) -> Option<bool> {
+        match &self.resolve(list)?.declaration {
+            Declaration::List(decl) => Some(decl.values.iter().any(|v| v.value == value)),
+            _ => None,
+        }
+    }
+}
+
+impl ValueContext for WordSet {
+    fn list_has(&self, list: &WordRef, value: &str) -> Option<bool> {
+        WordLookup::list_has(self, list, value)
+    }
+
+    fn secret_ref_schemes(&self) -> &[String] {
+        &self.secret_ref_schemes
+    }
+
+    fn pack_value(&self, ty: FieldType, value: &Value) -> std::result::Result<Value, String> {
+        self.packs.check_value(ty, value)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn word(yaml: &str) -> Word {
+        let declaration: Declaration = serde_yaml_ng_free(yaml);
+        Word {
+            name: declaration.name().clone(),
+            wtype: declaration.word_type(),
+            release: 1,
+            revision: 1,
+            state: WordState::Active,
+            published: declaration.published(),
+            seq: 1,
+            declaration,
+        }
+    }
+
+    // JSON is enough here; the engine has no YAML reader.
+    fn serde_yaml_ng_free(json: &str) -> Declaration {
+        serde_json::from_str(json).unwrap()
+    }
+
+    #[test]
+    fn lookup_of_words_fields_and_lists() {
+        let set = WordSet::new(
+            "cfg".parse().unwrap(),
+            [
+                word(
+                    r#"{"word": "kind", "name": "config/host", "description": "A host.",
+                    "fields": {"fqdn": {"type": "string"}}}"#,
+                ),
+                word(
+                    r#"{"word": "aspect", "name": "config/patching", "description": "Patch data.",
+                    "applies_to": ["config/host"], "fields": {"ring": {"type": "enum", "list": "config/ring"}}}"#,
+                ),
+                word(
+                    r#"{"word": "list", "name": "config/ring", "description": "Rings.",
+                    "values": ["early", "late"]}"#,
+                ),
+            ],
+        );
+        let host: WordName = "config/host".parse().unwrap();
+        assert_eq!(set.fields_of(&host).len(), 2);
+        let ring: FieldPath = "config/patching.ring".parse().unwrap();
+        assert_eq!(WordLookup::field(&set, &ring).unwrap().ty, FieldType::Enum);
+        let list: WordRef = "config/ring".parse().unwrap();
+        assert_eq!(WordLookup::list_has(&set, &list, "late"), Some(true));
+        assert_eq!(WordLookup::list_has(&set, &list, "never"), Some(false));
+        assert!(set.resolve(&"config/host@2".parse().unwrap()).is_none());
+        assert!(
+            set.pack_value(FieldType::Cidr, &"192.0.2.0/24".into())
+                .is_err()
+        );
+    }
+}

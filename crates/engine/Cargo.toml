@@ -1,0 +1,38 @@
+[package]
+name = "bembel-engine"
+description = "Bembel engine: commands, primitives, branches, forecast and join, rule runs, queries, the pack interface"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+bembel-core.workspace = true
+bembel-rules.workspace = true
+bembel-store.workspace = true
+async-trait.workspace = true
+chrono.workspace = true
+chrono-tz.workspace = true
+futures.workspace = true
+hex.workspace = true
+jsonschema.workspace = true
+regex.workspace = true
+rrule.workspace = true
+schemars.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+serde_json_canonicalizer.workspace = true
+sha2.workspace = true
+sqlx.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+bembel-testkit.workspace = true
+proptest.workspace = true

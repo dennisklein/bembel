@@ -1,0 +1,167 @@
+//! The context of one write transaction: a command batch or a join.
+
+use std::collections::BTreeSet;
+
+use bembel_core::event::{Event, EventType};
+use bembel_core::id::{ChangeSetId, CommandId, ThingId, Ulid, WordName};
+use bembel_core::{Actor, BranchSel, Result, SpaceName, Timestamp, limits};
+use bembel_store::error::Outcome;
+use bembel_store::landscape::SpaceRow;
+use bembel_store::state::{self, BranchRow, EventRow};
+use bembel_store::{Conn, DbResultExt, SeqLock, transact};
+use serde_json::Value;
+use uuid::Uuid;
+
+use crate::engine::Engine;
+use crate::wordset::WordSet;
+
+/// What the steps of one write transaction share. The transaction holds
+/// the sequence lock of the space. The caller builds it as a literal with
+/// empty `events`, `touched` and `words_touched`.
+pub struct WriteCx<'a> {
+    pub engine: &'a Engine,
+    /// The connection of the transaction.
+    pub conn: &'a mut Conn,
+    pub actor: &'a Actor,
+    pub space: &'a SpaceRow,
+    pub space_name: SpaceName,
+    /// The branch that the transaction writes. Main for a join.
+    pub branch: &'a BranchRow,
+    /// The id of the main branch of the space.
+    pub main: Uuid,
+    pub lock: &'a mut SeqLock,
+    /// The words as the branch sees them. Word commands change it.
+    pub words: &'a mut WordSet,
+    /// The id of the command in work. `None` in a join.
+    pub command: Option<CommandId>,
+    /// The events of the transaction, in order.
+    pub events: Vec<Event>,
+    /// The records that the transaction changed: the input of the rule run.
+    pub touched: BTreeSet<Ulid>,
+    /// The words that the transaction changed.
+    pub words_touched: BTreeSet<WordName>,
+}
+
+impl<'a> WriteCx<'a> {
+    pub fn on_main(&self) -> bool {
+        self.branch.is_main
+    }
+
+    /// The time of the transaction: the `last_at` of the space.
+    pub fn now(&self) -> Timestamp {
+        self.lock.at()
+    }
+
+    /// Appends one event with the next sequence number and returns the
+    /// number. The payload gets the format version `v`.
+    pub async fn emit(
+        &mut self,
+        etype: EventType,
+        thing: Option<&ThingId>,
+        word: Option<&WordName>,
+        mut payload: Value,
+    ) -> Result<i64> {
+        if let Value::Object(map) = &mut payload {
+            map.entry("v").or_insert(limits::EVENT_FORMAT.into());
+        }
+        let seq = self.lock.next_seq();
+        let row = EventRow {
+            space: self.space.id,
+            seq,
+            branch: self.branch.id,
+            command: self.command.map(|c| c.uuid()),
+            etype: etype.to_string(),
+            thing: thing.map(ThingId::uuid),
+            word: word.map(WordName::to_string),
+            payload: payload.clone(),
+            actor: self.actor.subject.uuid(),
+            acts_for: self.actor.acts_for.map(|s| s.uuid()),
+            origin: self.actor.origin.to_string(),
+            call_id: Some(self.actor.call_id.clone()),
+            at: self.now(),
+        };
+        state::append_event(self.conn, &row).await.db()?;
+        self.events.push(Event {
+            space: self.space_name.clone(),
+            seq,
+            branch: if self.branch.is_main {
+                "main".into()
+            } else {
+                bembel_core::BranchId::from_uuid(self.branch.id).to_string()
+            },
+            command: self.command,
+            etype,
+            thing: thing.cloned(),
+            word: word.cloned(),
+            payload,
+            actor: self.actor.subject,
+            acts_for: self.actor.acts_for,
+            origin: self.actor.origin.clone(),
+            change_set: self.branch.change_set.map(ChangeSetId::from_uuid),
+            call_id: Some(self.actor.call_id.clone()),
+            at: self.now(),
+        });
+        Ok(seq)
+    }
+}
+
+impl Engine {
+    /// Runs `body` in one write transaction on a branch: it takes the
+    /// sequence lock of the space, loads the words of the branch, runs the
+    /// body, writes the new `last_seq` and the head of the branch, and
+    /// commits. `dry_run` rolls back and still returns the value. A
+    /// serialisation failure runs the body again.
+    pub async fn write<T>(
+        &self,
+        actor: &Actor,
+        space: &SpaceName,
+        branch: &BranchSel,
+        dry_run: bool,
+        mut body: impl AsyncFnMut(&mut WriteCx<'_>) -> Result<T>,
+    ) -> Result<T> {
+        transact(&self.pool, async |tx| {
+            let conn: &mut Conn = tx;
+            let space_row = self.space(conn, space).await?;
+            let wait = self.config.limits.lock_wait;
+            let mut lock = SeqLock::acquire(conn, space_row.id, wait).await?;
+            let branch_row = self.branch(conn, &space_row, branch).await?;
+            let main = if branch_row.is_main {
+                branch_row.id
+            } else {
+                state::main_branch(conn, space_row.id).await?.id
+            };
+            let mut words = WordSet::load(conn, space, space_row.id, branch_row.id, main)
+                .await?
+                .with_packs(self.packs.clone())
+                .with_secret_ref_schemes(self.config.secret_ref_schemes.clone());
+            let mut cx = WriteCx {
+                engine: self,
+                conn: &mut *conn,
+                actor,
+                space: &space_row,
+                space_name: space.clone(),
+                branch: &branch_row,
+                main,
+                lock: &mut lock,
+                words: &mut words,
+                command: None,
+                events: Vec::new(),
+                touched: BTreeSet::new(),
+                words_touched: BTreeSet::new(),
+            };
+            let value = body(&mut cx).await?;
+            let wrote = !cx.events.is_empty();
+            let at = lock.at();
+            let head = lock.finish(conn).await?;
+            if wrote {
+                state::set_branch_head(conn, branch_row.id, head, at).await?;
+            }
+            Ok(if dry_run {
+                Outcome::Rollback(value)
+            } else {
+                Outcome::Commit(value)
+            })
+        })
+        .await
+    }
+}
