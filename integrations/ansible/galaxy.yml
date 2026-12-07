@@ -1,0 +1,18 @@
+namespace: bembel
+name: core
+version: 0.1.0
+readme: README.md
+authors:
+  - Bembel contributors
+description: Read hosts from Bembel and send facts and run status back.
+license:
+  - Apache-2.0
+tags: [inventory, cmdb, sourceoftruth]
+dependencies: {}
+repository: https://github.com/dennisklein/bembel
+documentation: https://dennisklein.github.io/bembel/design/integrations/#ansible
+homepage: https://github.com/dennisklein/bembel
+issues: https://github.com/dennisklein/bembel/issues
+build_ignore:
+  - tests/output
+  - "*.tar.gz"
