@@ -1,13 +1,31 @@
 //! The rule run: impact set, snapshot loader, evaluation and findings.
 //! See `design/branch-and-join#rules-step` and `design/rules#rule-snapshot`.
 
-use std::collections::BTreeSet;
+pub(crate) mod compile;
+pub(crate) mod impact;
+pub(crate) mod loader;
 
-use bembel_core::Result;
-use bembel_core::id::{Ulid, WordName};
-use bembel_core::record::FindingsDelta;
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
 
+use bembel_core::id::{SpaceName, Ulid, WordName};
+use bembel_core::record::{Finding, FindingsDelta, Level, Record, finding_rule};
+use bembel_core::{BranchId, Code, Problem, Result, Timestamp};
+use bembel_rules::{EvalError, EvalInput, RuleContext, RuleEngine, Snapshot, Value};
+use bembel_store::landscape::SpaceRow;
+use bembel_store::{Conn, DbResultExt};
+use tokio::sync::Semaphore;
+use uuid::Uuid;
+
+use crate::engine::Engine;
+use crate::findings::{self, NewFinding};
+use crate::wordset::WordSet;
 use crate::write::WriteCx;
+use compile::Rule;
+
+/// The evaluations that run at one time, over all spaces.
+static EVALUATIONS: Semaphore = Semaphore::const_new(8);
 
 /// What a run starts from. The run adds the records that read the changed
 /// records through the relation calls of the rules.
@@ -30,10 +48,393 @@ impl Impact {
             full: false,
         }
     }
+
+    /// All records of the space.
+    pub fn full() -> Self {
+        Self {
+            full: true,
+            ..Self::default()
+        }
+    }
+}
+
+/// What a run reads: one branch of one space, at one time.
+pub(crate) struct Scope<'a> {
+    pub engine: &'a Engine,
+    pub space: &'a SpaceRow,
+    pub space_name: &'a SpaceName,
+    pub branch: Uuid,
+    pub main: Uuid,
+    pub words: &'a WordSet,
+    pub now: Timestamp,
+    pub ctx: RuleContext,
+}
+
+impl Scope<'_> {
+    pub fn rule_context(
+        space: &SpaceName,
+        branch: Uuid,
+        main: Uuid,
+        change_set: Option<Uuid>,
+    ) -> RuleContext {
+        RuleContext {
+            space: space.clone(),
+            branch: if branch == main {
+                "main".into()
+            } else {
+                BranchId::from_uuid(branch).to_string()
+            },
+            change_set: change_set.map(|c| bembel_core::id::ChangeSetId::from_uuid(c).to_string()),
+        }
+    }
+}
+
+/// The result of one rule for one record.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum Outcome {
+    /// `when` is false.
+    Skip,
+    Pass,
+    Fail,
+    Error(String),
+    CostExceeded,
+}
+
+/// Evaluates `when` and `check` of a rule for one record.
+pub(crate) fn outcome(
+    engine: &dyn RuleEngine,
+    rule: &Rule,
+    this: &Arc<Record>,
+    now: Timestamp,
+    ctx: &RuleContext,
+    snapshot: &Snapshot,
+) -> Outcome {
+    let input = EvalInput {
+        this,
+        now,
+        ctx,
+        params: None,
+        snapshot,
+    };
+    let boolean = |result: std::result::Result<Value, EvalError>, what: &str| match result {
+        Ok(Value::Bool(b)) => Ok(b),
+        Ok(other) => Err(Outcome::Error(format!(
+            "{what} gives {}, not a bool",
+            other.to_json()
+        ))),
+        Err(EvalError::CostExceeded) => Err(Outcome::CostExceeded),
+        Err(EvalError::Error(message)) => Err(Outcome::Error(message)),
+    };
+    if let Some(when) = &rule.when {
+        match boolean(engine.eval(when, &input), "when") {
+            Ok(true) => {}
+            Ok(false) => return Outcome::Skip,
+            Err(outcome) => return outcome,
+        }
+    }
+    match boolean(engine.eval(&rule.check, &input), "check") {
+        Ok(true) => Outcome::Pass,
+        Ok(false) => Outcome::Fail,
+        Err(outcome) => outcome,
+    }
+}
+
+/// The outcomes of the rules for the targets, by thing and rule index.
+/// The things that the time limit left out come back as well.
+pub(crate) struct Evaluated {
+    pub outcomes: Vec<(Ulid, usize, Outcome)>,
+    pub unchecked: Vec<Ulid>,
+}
+
+/// Evaluates the rules for the targets on the blocking pool. A thing that
+/// is not in the snapshot has no outcome.
+pub(crate) async fn evaluate(
+    scope: &Scope<'_>,
+    rules: &Arc<Vec<Rule>>,
+    snapshot: &Arc<Snapshot>,
+    targets: &[Ulid],
+    limit: Option<Duration>,
+) -> Result<Evaluated> {
+    let _permit = EVALUATIONS
+        .acquire()
+        .await
+        .map_err(|e| Problem::internal(e.to_string()))?;
+    let engine = scope.engine.rules.clone();
+    let (rules, snapshot) = (rules.clone(), snapshot.clone());
+    let (now, ctx) = (scope.now, scope.ctx.clone());
+    let targets = targets.to_vec();
+    let started = Instant::now();
+    tokio::task::spawn_blocking(move || {
+        let mut outcomes = Vec::new();
+        let mut unchecked = Vec::new();
+        for (index, thing) in targets.iter().enumerate() {
+            if limit.is_some_and(|limit| started.elapsed() > limit) {
+                unchecked.extend_from_slice(&targets[index..]);
+                break;
+            }
+            let Some(record) = snapshot.record(*thing) else {
+                continue;
+            };
+            for (i, rule) in rules.iter().enumerate() {
+                if rule.applies_to(record) {
+                    let result = outcome(engine.as_ref(), rule, record, now, &ctx, &snapshot);
+                    outcomes.push((*thing, i, result));
+                }
+            }
+        }
+        Evaluated {
+            outcomes,
+            unchecked,
+        }
+    })
+    .await
+    .map_err(|e| Problem::internal(e.to_string()))
+}
+
+/// The names of the words that a branch other than main changed.
+async fn overlay_words(conn: &mut Conn, space: i16, branch: Uuid) -> Result<BTreeSet<String>> {
+    let names: Vec<String> =
+        sqlx::query_scalar("SELECT name FROM word WHERE space = $1 AND branch = $2")
+            .bind(space)
+            .bind(branch)
+            .fetch_all(conn)
+            .await
+            .db()?;
+    Ok(names.into_iter().collect())
+}
+
+/// The findings of the outcomes. The errors of one record merge into one
+/// `rule.error` and one `rule.cost-exceeded` finding.
+fn findings_of(
+    scope: &Scope<'_>,
+    rules: &[Rule],
+    snapshot: &Snapshot,
+    evaluated: &Evaluated,
+) -> Vec<NewFinding> {
+    let mut found = Vec::new();
+    let mut errors: BTreeMap<Ulid, Vec<String>> = BTreeMap::new();
+    let mut costly: BTreeMap<Ulid, Vec<String>> = BTreeMap::new();
+    for (thing, index, result) in &evaluated.outcomes {
+        let rule = &rules[*index];
+        let Some(record) = snapshot.record(*thing) else {
+            continue;
+        };
+        match result {
+            Outcome::Skip | Outcome::Pass => {}
+            Outcome::Fail => found.push(NewFinding {
+                thing: record.id.clone(),
+                rule: rule.key.clone(),
+                level: rule.level,
+                message: compile::message(rule, scope.words, record),
+            }),
+            Outcome::Error(message) => errors
+                .entry(*thing)
+                .or_default()
+                .push(format!("{}: {message}", rule.key)),
+            Outcome::CostExceeded => costly.entry(*thing).or_default().push(rule.key.clone()),
+        }
+    }
+    for (rule, merged) in [
+        (finding_rule::RULE_ERROR, errors),
+        (finding_rule::RULE_COST_EXCEEDED, costly),
+    ] {
+        for (thing, parts) in merged {
+            if let Some(record) = snapshot.record(thing) {
+                let message = if rule == finding_rule::RULE_ERROR {
+                    parts.join("; ")
+                } else {
+                    format!("the evaluation exceeded its budget: {}", parts.join(", "))
+                };
+                found.push(NewFinding {
+                    thing: record.id.clone(),
+                    rule: rule.to_owned(),
+                    level: Level::Warning,
+                    message,
+                });
+            }
+        }
+    }
+    found
 }
 
 /// Runs the rules for the impact set on the branch of the transaction,
 /// stores the findings and returns what changed.
-pub async fn run(_cx: &mut WriteCx<'_>, _impact: &Impact) -> Result<FindingsDelta> {
-    Ok(FindingsDelta::default())
+///
+/// The time limit is `rules.command_timeout` for a command and
+/// `join.rules_timeout` for a join. A command gives `rule.cost-exceeded`
+/// for the records that it did not check; a join fails with
+/// `409 join.rules-timeout`.
+pub async fn run(cx: &mut WriteCx<'_>, impact: &Impact) -> Result<FindingsDelta> {
+    let joining = cx.command.is_none() && cx.on_main() && !impact.full;
+    let limit = if impact.full {
+        None
+    } else if joining {
+        Some(cx.engine.config.join.rules_timeout)
+    } else {
+        Some(cx.engine.config.rules.command_timeout)
+    };
+    let overlay = if cx.on_main() {
+        BTreeSet::new()
+    } else {
+        overlay_words(cx.conn, cx.space.id, cx.branch.id).await?
+    };
+    let first_seq = cx.events.first().map(|e| e.seq);
+    let now = cx.now();
+    let (mut found, checked, gone) = {
+        let scope = Scope {
+            engine: cx.engine,
+            space: cx.space,
+            space_name: &cx.space_name,
+            branch: cx.branch.id,
+            main: cx.main,
+            words: &*cx.words,
+            now,
+            ctx: Scope::rule_context(&cx.space_name, cx.branch.id, cx.main, cx.branch.change_set),
+        };
+        let rules = Arc::new(compile::rules(
+            scope.engine.rules.as_ref(),
+            scope.words,
+            scope.space_name,
+            &overlay,
+        ));
+        let targets = impact::targets(cx.conn, &scope, &rules, impact, first_seq).await?;
+        let calls = rules
+            .iter()
+            .flat_map(Rule::calls)
+            .cloned()
+            .collect::<Vec<_>>();
+        let things: Vec<Ulid> = targets.things.iter().copied().collect();
+        let snapshot = Arc::new(loader::load(cx.conn, &scope, &calls, &things, 0).await?);
+        let evaluated = evaluate(&scope, &rules, &snapshot, &things, limit).await?;
+        if joining && !evaluated.unchecked.is_empty() {
+            let names: Vec<String> = evaluated
+                .unchecked
+                .iter()
+                .filter_map(|t| snapshot.record(*t).map(|r| r.id.to_string()))
+                .collect();
+            return Err(Problem::new(Code::JoinRulesTimeout)
+                .detail(format!("{} records were not checked", names.len()))
+                .with("things", names));
+        }
+        let mut found = findings_of(&scope, &rules, &snapshot, &evaluated);
+        for thing in &evaluated.unchecked {
+            if let Some(record) = snapshot.record(*thing) {
+                found.push(NewFinding {
+                    thing: record.id.clone(),
+                    rule: finding_rule::RULE_COST_EXCEEDED.to_owned(),
+                    level: Level::Warning,
+                    message: "the rule run reached its time limit before this record".into(),
+                });
+            }
+        }
+        (found, targets.things, targets.gone)
+    };
+    let things: Vec<Ulid> = checked.iter().copied().collect();
+    let packs: Vec<_> = cx.engine.packs.of_space(&cx.space.packs).cloned().collect();
+    for pack in packs {
+        for finding in pack.findings(cx, &things).await? {
+            found.push(NewFinding {
+                thing: finding.thing,
+                rule: finding.rule,
+                level: finding.level,
+                message: finding.message,
+            });
+        }
+    }
+    let head = cx.lock.head();
+    findings::store(
+        cx.conn,
+        &findings::Target {
+            space: cx.space.id,
+            branch: cx.branch.id,
+            main: cx.main,
+            first_seq: head,
+        },
+        &checked,
+        &gone,
+        found,
+    )
+    .await
+}
+
+/// The problem of a command batch on main whose delta adds a `stop`
+/// finding: `422 rule.stop` with the findings. `None` when the delta adds
+/// no `stop` finding.
+pub fn stop_problem(delta: &FindingsDelta) -> Option<Problem> {
+    let stops: Vec<&Finding> = delta
+        .added
+        .iter()
+        .filter(|f| f.level == Level::Stop)
+        .collect();
+    if stops.is_empty() {
+        return None;
+    }
+    let detail = stops
+        .iter()
+        .map(|f| format!("{} on {}: {}", f.rule, f.thing, f.message))
+        .collect::<Vec<_>>()
+        .join("; ");
+    Some(
+        Problem::new(Code::RuleStop)
+            .detail(detail)
+            .with("findings", serde_json::to_value(&stops).unwrap_or_default()),
+    )
+}
+
+/// The time between two full runs of a space.
+pub const FULL_RUN_EVERY: Duration = Duration::from_secs(24 * 3600);
+
+impl Engine {
+    /// The spaces whose last full rule run is older than
+    /// [`FULL_RUN_EVERY`], or that had none.
+    pub async fn rules_due(&self) -> Result<Vec<SpaceName>> {
+        let mut conn = self.pool.acquire().await.db()?;
+        let since = self.clock.now()
+            - chrono::TimeDelta::from_std(FULL_RUN_EVERY).unwrap_or(chrono::TimeDelta::days(1));
+        let names: Vec<String> = sqlx::query_scalar(
+            "SELECT s.name FROM space s LEFT JOIN rule_run r ON r.space = s.id \
+             WHERE r.full_at IS NULL OR r.full_at <= $1 ORDER BY s.name",
+        )
+        .bind(since)
+        .fetch_all(&mut *conn)
+        .await
+        .db()?;
+        names
+            .iter()
+            .map(|n| {
+                n.parse()
+                    .map_err(|_| Problem::internal(format!("bad space name {n}")))
+            })
+            .collect()
+    }
+
+    /// The full rule run of main of a space: all rules for all records. It
+    /// replaces the findings of main and notes the run in `rule_run`.
+    pub async fn rules_full_run(
+        &self,
+        actor: &bembel_core::Actor,
+        space: &SpaceName,
+    ) -> Result<FindingsDelta> {
+        self.write(
+            actor,
+            space,
+            &bembel_core::BranchSel::Main,
+            false,
+            async |cx| {
+                let delta = run(cx, &Impact::full()).await?;
+                sqlx::query(
+                    "INSERT INTO rule_run (space, full_at, seq) VALUES ($1, $2, $3) \
+                 ON CONFLICT (space) DO UPDATE SET full_at = EXCLUDED.full_at, seq = EXCLUDED.seq",
+                )
+                .bind(cx.space.id)
+                .bind(cx.engine.clock.now())
+                .bind(cx.lock.head())
+                .execute(&mut *cx.conn)
+                .await
+                .db()?;
+                Ok(delta)
+            },
+        )
+        .await
+    }
 }

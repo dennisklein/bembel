@@ -28,3 +28,19 @@ CREATE TABLE task (
 );
 CREATE INDEX task_space ON task (space, state);
 CREATE UNIQUE INDEX task_dedupe ON task (space, dedupe) WHERE dedupe IS NOT NULL AND state = 'open';
+
+-- The things whose findings a branch other than main computed. For the
+-- other things the branch sees the findings of main.
+CREATE TABLE finding_scope (
+  space   smallint NOT NULL,
+  branch  uuid NOT NULL REFERENCES branch,
+  thing   uuid NOT NULL,
+  PRIMARY KEY (space, branch, thing)
+);
+
+-- The last full rule run of each space (worker `rules.full_run`).
+CREATE TABLE rule_run (
+  space    smallint PRIMARY KEY REFERENCES space,
+  full_at  timestamptz NOT NULL,
+  seq      bigint NOT NULL
+);
