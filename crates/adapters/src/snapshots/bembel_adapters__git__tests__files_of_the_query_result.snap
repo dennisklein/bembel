@@ -1,0 +1,16 @@
+---
+source: crates/adapters/src/git.rs
+expression: text.unwrap()
+---
+id: dc1/cfg:host/01JF3Z7T5K8M2Q9W4X6Y1B0C3A
+kind: config/host
+state: active
+values:
+  config/host.fqdn: cn-017.example.org
+  config/host.labels:
+    alpha:
+    - 2
+    - a: 0
+      b: 1
+    zeta: 1
+  config/host.role: compute
