@@ -199,10 +199,40 @@ async fn prefix(cx: &mut WriteCx<'_>, change: &RecordChange<'_>) -> Result<()> {
     };
     place_in(cx, &sc, parent_pool.as_ref(), &new).await?;
     rows::put_prefix(cx, &new).await?;
+    if let Some(old) = old.filter(|o| o.vrf != new.vrf || o.cidr != new.cidr) {
+        leave(cx, &sc, &old, &new).await?;
+    }
     // The direct children of the prefix lie in its pool, if it has one.
     let pool = (!new.is_subnet() && now_pool).then(|| new.clone());
     for child in direct(inner) {
         place_in(cx, &sc, pool.as_ref(), &child).await?;
+    }
+    Ok(())
+}
+
+/// A prefix that moves to another CIDR or VRF leaves its old place. Its
+/// old direct children that the new range does not hold move to the pool
+/// of their new parent, as when the prefix goes away. The prefix row
+/// already holds the new place.
+async fn leave(cx: &mut WriteCx<'_>, sc: &Scope, old: &Prefix, new: &Prefix) -> Result<()> {
+    let inner: Vec<Prefix> = rows::inside(cx.conn, sc, old.vrf, &old.cidr)
+        .await?
+        .into_iter()
+        .filter(|p| p.thing != new.thing)
+        .collect();
+    for child in direct(inner) {
+        if child.vrf == new.vrf && new.cidr.contains(&child.cidr) {
+            continue;
+        }
+        let parent = rows::containing(cx.conn, sc, child.vrf, &child.cidr)
+            .await?
+            .into_iter()
+            .find(|p| p.thing != child.thing && p.cidr != child.cidr);
+        let pool = match &parent {
+            Some(p) if is_pool(cx, sc, p).await? => Some(p.clone()),
+            _ => None,
+        };
+        place_in(cx, sc, pool.as_ref(), &child).await?;
     }
     Ok(())
 }

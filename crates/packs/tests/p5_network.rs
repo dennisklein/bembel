@@ -1079,3 +1079,115 @@ async fn an_address_in_use_again_outlives_its_grace(pool: PgPool) {
         "allocated"
     );
 }
+
+/// The first free /26 of a pool.
+async fn first_free(fx: &Fixture, pool: &ThingId) -> Value {
+    let kind: WordName = "network/prefix".parse().unwrap();
+    let size = PoolSize::Text("/26".into());
+    fx.write(&BranchSel::Main, |cx| {
+        Box::pin(async {
+            Network
+                .choose_span(
+                    cx,
+                    &request(pool, &kind, Some(&size), None, Strategy::First),
+                )
+                .await
+        })
+    })
+    .await
+    .unwrap()
+    .unwrap()
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_prefix_that_moves_re_places_its_children(pool: PgPool) {
+    let mut fx = Fixture::new(pool, "net", &Network).await;
+    let (vrf, container, subnet) = base(&fx).await;
+    assert_eq!(
+        spans(&mut fx, &container).await,
+        [("192.0.2.0-192.0.2.63".to_owned(), true)]
+    );
+    assert_eq!(first_free(&fx, &container).await, json!("192.0.2.64/26"));
+
+    // Another VRF for the container: the child stays in its own VRF, so
+    // it leaves the pool.
+    let lab = fx
+        .write(&BranchSel::Main, |cx| {
+            Box::pin(async { create(cx, "network/vrf", json!({"network/vrf.name": "lab"})).await })
+        })
+        .await
+        .unwrap();
+    fx.write(&BranchSel::Main, |cx| {
+        Box::pin(async {
+            update(
+                cx,
+                &container,
+                json!({"network/prefix.vrf": lab.to_string()}),
+                &[],
+            )
+            .await
+        })
+    })
+    .await
+    .unwrap();
+    assert!(spans(&mut fx, &container).await.is_empty());
+    assert_eq!(first_free(&fx, &container).await, json!("192.0.2.0/26"));
+
+    // Back in the VRF of the child: the pool holds the child again.
+    fx.write(&BranchSel::Main, |cx| {
+        Box::pin(async {
+            update(
+                cx,
+                &container,
+                json!({"network/prefix.vrf": vrf.to_string()}),
+                &[],
+            )
+            .await
+        })
+    })
+    .await
+    .unwrap();
+    assert_eq!(
+        spans(&mut fx, &container).await,
+        [("192.0.2.0-192.0.2.63".to_owned(), true)]
+    );
+
+    // Another CIDR for the container: the child is outside it now.
+    fx.write(&BranchSel::Main, |cx| {
+        Box::pin(async {
+            update(
+                cx,
+                &container,
+                json!({"network/prefix.cidr": "198.51.100.0/24"}),
+                &[],
+            )
+            .await
+        })
+    })
+    .await
+    .unwrap();
+    assert!(spans(&mut fx, &container).await.is_empty());
+    assert_eq!(first_free(&fx, &container).await, json!("198.51.100.0/26"));
+    // The free space of the old range takes a new subnet.
+    fx.write(&BranchSel::Main, |cx| {
+        Box::pin(async {
+            create(
+                cx,
+                "network/prefix",
+                prefix(&vrf, "192.0.2.64/26", "subnet"),
+            )
+            .await
+        })
+    })
+    .await
+    .unwrap();
+    // The old child keeps its place in the tree.
+    let child: Option<String> = sqlx::query_scalar(
+        "SELECT host(lower(span)) FROM net_span WHERE holder = $1 AND NOT deleted",
+    )
+    .bind(subnet.uuid())
+    .fetch_optional(&mut *fx.conn)
+    .await
+    .unwrap();
+    assert_eq!(child, None);
+}
