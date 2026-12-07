@@ -289,7 +289,7 @@ run = "deploy/dev/down.sh"
 | `mise run test:chart`, `test:integrations` | The chart checks; the tests of the Ansible collection and the Cinc cookbook. |
 | `mise run lint` | `cargo fmt --check`, `cargo clippy -D warnings`, UI lint, `helm lint --strict`, `ansible-test sanity` for the Ansible collection, `rubocop` for the Ohai plugin. |
 | `mise run docs` | Builds this site. |
-| `mise run db:up`, `db:down` | Starts or stops a PostgreSQL container for local mode. |
+| `mise run db:up`, `db:down` | Starts a PostgreSQL container for local mode and applies the migrations, or removes the container. |
 | `mise run dev:up` | Creates the kind cluster `bembel-dev` (see below). |
 | `mise run dev:down` | Deletes the kind cluster. |
 
@@ -304,4 +304,4 @@ The SQL queries are checked at run time. The database tests run each query, so a
 5. Install the chart with `deploy/dev/values.yaml`: 1 replica, 1 database instance, no backup, ingress off, `service: {type: NodePort, nodePort: 30080}`, `publicUrl: http://localhost:8080`. The config sets `auth.issuer: http://localhost:8180/realms/dev`, `auth.discovery_url` to the Keycloak Service in the cluster, and `auth.allow_http_issuer: true`.
 6. Run `bembel admin bootstrap --team infra --oidc-group bembel-admins` in the cluster and print the URL.
 
-Local mode without Kubernetes: `mise run db:up`, then `cargo run -- migrate up` and `cargo run -- server --config deploy/dev/bembel.yaml`. Tests: see [testing](/bembel/design/testing/).
+Local mode without Kubernetes: `mise run db:up` starts PostgreSQL and applies the migrations. Then run `cargo run -p bembel -- server --config deploy/dev/bembel.local.yaml`. Tests: see [testing](/bembel/design/testing/).
