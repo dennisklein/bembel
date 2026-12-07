@@ -393,7 +393,7 @@ An import creates a branch with commands. `imports.create` takes only command fi
 - Each imported record gets the landscape key `ona-ref` = `ona:<table>:<id>`. A second import updates records by this key. The kinds of the Network pack declare the key field `ona-ref`; the kinds of other teams need it too.
 - The map file gives what OpenNetAdmin cannot hold: the VRF of each subnet, the owner team, which domains are zones.
 - The helper reports each data problem with the table and the row id. It uploads the rows without problems.
-- Parallel run: the helper imports again each night into a new branch. An empty diff means no difference. After `clean_nights` (default 14) runs with no difference, the team freezes OpenNetAdmin and hands it over.
+- Parallel run: the team runs the import again each night into a new branch, for example from cron. An empty diff means no difference. After 14 nights with no difference, the team freezes OpenNetAdmin and hands it over.
 
 ### DCIM CSV import
 
