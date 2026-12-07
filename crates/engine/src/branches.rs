@@ -570,10 +570,12 @@ impl Engine {
     }
 
     /// `branches.get-by-id`: a branch by its id, in the space that holds
-    /// it. A branch in a space that the actor cannot read is `404`, as an
-    /// unknown id is, so that the answer does not tell that it exists.
+    /// it. A branch in a space that the actor cannot read and a private
+    /// branch of another author give the `404` of an unknown id, with the
+    /// detail of the object check of the server, so that the answer does
+    /// not tell that it exists.
     pub async fn branch_get_by_id(&self, actor: &Actor, id: &BranchId) -> Result<Branch> {
-        let gone = || Problem::not_found(format!("no branch {id}"));
+        let gone = || Problem::not_found("no branch");
         let mut conn = self.pool.acquire().await.db()?;
         let space: Option<String> = sqlx::query_scalar(
             "SELECT s.name FROM branch b JOIN space s ON s.id = b.space WHERE b.id = $1",
@@ -588,7 +590,8 @@ impl Engine {
         }
         let (_, full) = self
             .read_branch(&mut conn, actor, &space, &BranchSel::Id(*id))
-            .await?;
+            .await
+            .map_err(|p| if p.status == 404 { gone() } else { p })?;
         full.answer()
     }
 

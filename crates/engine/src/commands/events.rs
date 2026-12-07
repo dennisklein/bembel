@@ -131,7 +131,14 @@ impl Engine {
             return Err(Problem::not_found(format!("no space {space}")));
         }
         let branch = match &query.branch {
-            Some(sel) => Some(self.branch(&mut conn, &row, sel).await?.id),
+            Some(sel) => {
+                let found = self.branch(&mut conn, &row, sel).await?;
+                // A hidden branch gives the answer of an unknown one.
+                if !crate::branches::sees(actor, &found) {
+                    return Err(Problem::not_found(format!("no branch {sel} in {space}")));
+                }
+                Some(found.id)
+            }
             None => None,
         };
         if query.after > 0 && query.after <= row.last_seq {

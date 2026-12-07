@@ -733,6 +733,8 @@ async fn reads_hide_a_private_branch_of_another_author(pool: PgPool) {
             format!("/v1/spaces/net/records/{thing}?context=branch:{branch}"),
             format!("/v1/spaces/net/words?context=branch:{branch}"),
             format!("/v1/spaces/net/branches/{branch}/diff"),
+            format!("/v1/spaces/net/events?branch={branch}"),
+            format!("/v1/branches/{branch}"),
         ]
     };
     for (hidden, absent) in paths(&private).iter().zip(paths(&unknown).iter()) {
