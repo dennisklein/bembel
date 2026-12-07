@@ -12,6 +12,7 @@ pub mod command_file;
 pub mod csv_import;
 pub mod detach;
 pub mod git;
+pub mod imports;
 pub mod kea;
 pub mod lint;
 pub mod ona;
