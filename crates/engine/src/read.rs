@@ -28,6 +28,7 @@ use serde_json::{Value, json};
 use sqlx::FromRow;
 use uuid::Uuid;
 
+use crate::branches::readable;
 use crate::engine::Engine;
 use crate::query::{Columns, PageToken};
 use crate::wordset::WordSet;
@@ -196,20 +197,6 @@ pub struct KindPage {
 pub struct KindKey {
     pub home: i16,
     pub kind: WordName,
-}
-
-/// True when the actor may read a branch of a space it can read: a branch
-/// of `space` visibility, or its own private branch.
-pub fn branch_readable(row: &BranchRow, actor: &Actor) -> bool {
-    if row.is_main || row.visibility == "space" {
-        return true;
-    }
-    let mine = |id: Option<Uuid>| {
-        id.is_some_and(|id| {
-            id == actor.subject.uuid() || actor.person().is_some_and(|p| p.uuid() == id)
-        })
-    };
-    mine(row.author) || mine(row.acts_for)
 }
 
 /// The record answer of a row. A bad row is a fault.
@@ -403,7 +390,7 @@ impl Engine {
                 let row = state::branch(conn, id.uuid())
                     .await
                     .db()?
-                    .filter(|row| branch_readable(row, actor))
+                    .filter(|row| readable(actor, row))
                     .ok_or_else(|| Problem::not_found(format!("no branch {id}")))?;
                 let space = landscape::space_by_id(conn, row.space)
                     .await
@@ -492,7 +479,7 @@ impl Engine {
             _ => rx
                 .change_set
                 .iter()
-                .find(|b| b.space == row.id && branch_readable(b, rx.actor))
+                .find(|b| b.space == row.id && readable(rx.actor, b))
                 .cloned(),
         };
         let as_of_seq = match (rx.params.as_of_seq, rx.params.as_of) {
@@ -868,7 +855,7 @@ impl Engine {
                     Some(id) => state::branch(conn, id).await.db()?,
                     None => None,
                 };
-                if branch.is_some_and(|b| branch_readable(&b, actor)) {
+                if branch.is_some_and(|b| readable(actor, &b)) {
                     Ok(())
                 } else {
                     Err(Problem::not_found("no such thing"))
@@ -910,8 +897,9 @@ impl Engine {
             None => None,
             Some(sel) => {
                 let row = self.branch(conn, &row, &sel).await?;
-                if !branch_readable(&row, actor) {
-                    return Err(Problem::not_found(format!("no branch {sel}")));
+                if !readable(actor, &row) {
+                    // The answer of an unknown branch.
+                    return Err(Problem::not_found(format!("no branch {sel} in {space}")));
                 }
                 Some(row.id)
             }
@@ -1090,7 +1078,7 @@ impl HistoryRow {
             head_seq: 0,
             head_at: None,
         };
-        branch_readable(&row, actor)
+        readable(actor, &row)
     }
 
     /// The CloudEvents form. A subject that no table holds is a system

@@ -226,18 +226,15 @@ async fn admit(cx: &mut WriteCx<'_>, commands: &[Command]) -> Result<Option<Vec<
 async fn check_branch(cx: &mut WriteCx<'_>) -> Result<()> {
     let branch = cx.branch;
     let me = cx.actor.subject.uuid();
-    let own = branch.author == Some(me) || branch.acts_for == Some(me);
-    if branch.visibility == "private" && !own {
-        return Err(if branch.state == "open" {
-            Problem::not_found(format!(
-                "no branch {} in {}",
-                bembel_core::BranchId::from_uuid(branch.id),
-                cx.space_name
-            ))
-        } else {
-            Problem::denied(Permission::BranchWrite)
-                .detail("only the author writes on a private branch")
-        });
+    // A branch that the actor does not read gives the answer of an unknown
+    // branch in each state. A person reads a private branch only as its
+    // author or as the person it acts for, so it also writes there.
+    if !branches::readable(cx.actor, branch) {
+        return Err(Problem::not_found(format!(
+            "no branch {} in {}",
+            bembel_core::BranchId::from_uuid(branch.id),
+            cx.space_name
+        )));
     }
     if cx.actor.is_agent() && branch.author != Some(me) {
         return Err(Problem::denied(Permission::BranchWrite)

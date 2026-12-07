@@ -208,8 +208,8 @@ pub async fn gap(cx: &mut WriteCx<'_>, thing: &ThingId, profile: &WordRef) -> Re
 
 impl Engine {
     /// `records.profile-gap`: the gap of a record to a profile in a context.
-    /// A private branch of another author gives the `404` of an unknown
-    /// branch, as in the other reads. An agent gets `[redacted]` for the
+    /// A private branch that the actor does not read gives the `404` of an
+    /// unknown branch, as in the other reads. An agent gets `[redacted]` for the
     /// error texts.
     pub async fn profile_gap(
         &self,

@@ -80,6 +80,7 @@ Every client passes one access check in the engine: the web UI, the CLI, MCP, th
 - A person creates an agent identity with `agents.create`. The agent acts only for that person.
 - An agent has no grants. Its permissions are the permissions of its person (own and team grants), cut to the token scopes and spaces, minus the forbidden list.
 - Forbidden for agents: `join.approve`, `main.write`, `space.admin`, `export.admin`, `landscape.admin`, `audit.read`, `token.enroll`.
+- An agent reads the `private` branches that its person reads; see [who reads](/bembel/design/branch-and-join/#branches).
 - An agent changes state only on branches that it opened, and on the screens and saved queries of its person with reach `me`. Change set holds, `tasks.close`, `screens.share`, team queries and `requests.vote` are not open to agents (†).
 - An agent stops a change set that it opened only when the set has no active hold and no open branch of another author. A stop closes these branches and releases these holds, so the person does it. Else the stop answers `403 permission.denied`.
 - A branch of an agent records the agent as author and the person in `acts_for`. Each event and audit row records the actor and the person it acts for.

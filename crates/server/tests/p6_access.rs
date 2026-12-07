@@ -948,6 +948,324 @@ async fn reads_hide_a_private_branch_of_another_author(pool: PgPool) {
     assert_eq!(reply.status, StatusCode::OK, "{:?}", reply.body);
 }
 
+/// A reader of the branch tests: a name for messages, a credential, and
+/// whether the rule lets it read the branch.
+struct Reader<'a> {
+    name: &'a str,
+    cred: &'a Cred,
+    reads: bool,
+}
+
+/// An agent of a person with a token for `read` and `write`.
+async fn agent_of(conn: &mut bembel_store::Conn, handle: &str, person: SubjectId) -> Cred {
+    let agent = db::subject(conn, SubjectKind::Agent, handle, Some(person)).await;
+    let (token, _) = mint(
+        conn,
+        agent,
+        TokenKind::Agent,
+        &["read", "write"],
+        None,
+        days(1),
+    )
+    .await;
+    Cred::Bearer(token)
+}
+
+/// Runs a command batch on a branch of `net` and gives the answer.
+async fn submit(s: &bembel_server::AppState, branch: &str, cred: &Cred, commands: Value) -> Reply {
+    post(
+        s,
+        &format!("/v1/spaces/net/branches/{branch}/commands"),
+        cred,
+        json!({ "commands": commands }),
+    )
+    .await
+}
+
+/// A hidden branch gives the answer of an unknown branch: the same status,
+/// code and detail, with the other id.
+fn same_as_unknown(what: &str, hidden: &Reply, unknown: &Reply, id: &str, other: &str) {
+    assert_eq!(
+        (hidden.status, hidden.code()),
+        (unknown.status, unknown.code()),
+        "{what}: {:?} {:?}",
+        hidden.body,
+        unknown.body
+    );
+    assert_eq!(
+        hidden.body["detail"].as_str().map(|d| d.replace(id, other)),
+        unknown.body["detail"].as_str().map(str::to_owned),
+        "{what}"
+    );
+}
+
+/// Checks each read of a branch for each reader: a reader of the rule gets
+/// the answer, any other reader the answer of an unknown branch. `thing`
+/// is the id of a thing on the branch; `seen` of a thing on a branch that
+/// all readers read.
+async fn check_reads(
+    s: &bembel_server::AppState,
+    branch: &str,
+    thing: Option<&str>,
+    seen: &str,
+    readers: &[Reader<'_>],
+) {
+    let unknown = format!("br_{ULID}");
+    let ulid = |id: &str| id.rsplit('/').next().unwrap().to_owned();
+    let seen = ulid(seen);
+    let paths = |b: &str| {
+        let mut paths = vec![
+            format!("/v1/spaces/net/branches/{b}"),
+            format!("/v1/branches/{b}"),
+            format!("/v1/spaces/net/branches/{b}/diff"),
+            format!("/v1/spaces/net/findings?branch={b}"),
+            format!("/v1/spaces/net/events?branch={b}"),
+            format!("/v1/spaces/net/words?context=branch:{b}"),
+            format!("/v1/spaces/net/records/{seen}/history?branch={b}"),
+        ];
+        if let Some(id) = thing {
+            let (t, full) = (ulid(id), id.replace('/', "%2F"));
+            paths.extend([
+                format!("/v1/spaces/net/records/{t}?context=branch:{b}"),
+                format!("/v1/spaces/net/records/{t}/history?branch={b}"),
+                format!("/v1/spaces/net/records/{full}/profiles/infra%2Fready?context=branch:{b}"),
+            ]);
+        }
+        paths
+    };
+    let query = |b: &str| json!({"of": "infra/box", "context": format!("branch:{b}")});
+    for reader in readers {
+        let who = reader.name;
+        for (path, absent) in paths(branch).iter().zip(paths(&unknown).iter()) {
+            let reply = get(s, path, reader.cred).await;
+            if reader.reads {
+                assert_eq!(
+                    reply.status,
+                    StatusCode::OK,
+                    "{who} {path}: {:?}",
+                    reply.body
+                );
+            } else {
+                let other = get(s, absent, reader.cred).await;
+                assert_eq!(reply.status, StatusCode::NOT_FOUND, "{who} {path}");
+                same_as_unknown(&format!("{who} {path}"), &reply, &other, branch, &unknown);
+            }
+        }
+        if thing.is_some() {
+            let reply = post(
+                s,
+                "/v1/spaces/net/records/query",
+                reader.cred,
+                query(branch),
+            )
+            .await;
+            if reader.reads {
+                assert_eq!(reply.status, StatusCode::OK, "{who}: {:?}", reply.body);
+                assert_eq!(reply.body["items"].as_array().map(Vec::len), Some(1));
+            } else {
+                let other = post(
+                    s,
+                    "/v1/spaces/net/records/query",
+                    reader.cred,
+                    query(&unknown),
+                )
+                .await;
+                assert_eq!(reply.status, StatusCode::NOT_FOUND, "{who} records.query");
+                same_as_unknown(
+                    &format!("{who} records.query"),
+                    &reply,
+                    &other,
+                    branch,
+                    &unknown,
+                );
+            }
+        }
+        // The lists show the branch and its events to its readers only.
+        let list = get(s, "/v1/spaces/net/branches", reader.cred).await;
+        assert_eq!(list.status, StatusCode::OK, "{who}: {:?}", list.body);
+        let listed = list.body["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|b| b["id"] == branch);
+        assert_eq!(listed, reader.reads, "{who}: branches.list");
+        let feed = get(s, "/v1/spaces/net/events", reader.cred).await;
+        assert_eq!(feed.status, StatusCode::OK, "{who}: {:?}", feed.body);
+        let shown = feed.body["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|e| e["bembelbranch"] == branch);
+        assert_eq!(shown, reader.reads, "{who}: events.list");
+    }
+}
+
+/// One rule decides each read of a private branch: its author and the
+/// person it acts for read it, and an agent reads what its person reads.
+/// Another person, an agent of another person and a space admin get the
+/// answer of an unknown branch, also for a write.
+#[sqlx::test(migrator = "bembel_store::MIGRATOR")]
+async fn one_rule_decides_each_read_of_a_private_branch(pool: PgPool) {
+    let w = world(pool).await;
+    let s = &w.state;
+    let mut c = conn(s).await;
+    // bob reads net; carol owns net and so holds space.admin there.
+    db::grant(&mut c, w.bob, "viewer", Some(w.net)).await;
+    let carol = person(&mut c, "carol").await;
+    db::grant(&mut c, carol, "owner", Some(w.net)).await;
+    let alice = session(s, w.alice, Kind::Cli).await;
+    let bob = session(s, w.bob, Kind::Cli).await;
+    let carol = session(s, carol, Kind::Cli).await;
+    let helper = agent_of(&mut c, "alice/helper", w.alice).await;
+    let second = agent_of(&mut c, "alice/second", w.alice).await;
+    let bots = agent_of(&mut c, "bob/helper", w.bob).await;
+    let reply = get(s, "/v1/me/permissions?space=net", &carol).await;
+    assert!(
+        reply.body["permissions"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("space.admin"))
+    );
+
+    // A private branch of alice with a word, a profile and a record.
+    let open = |cred: &Cred, name: &str| {
+        let body = json!({"name": name, "visibility": "private"});
+        let cred = cred.clone();
+        async move {
+            let reply = post(s, "/v1/spaces/net/branches", &cred, body).await;
+            assert_eq!(reply.status, StatusCode::CREATED, "{:?}", reply.body);
+            reply.body["id"].as_str().unwrap().to_owned()
+        }
+    };
+    let words = json!([
+        {"op": "word.put", "declaration": {"word": "kind", "name": "infra/box",
+            "description": "A box.", "fields": {"name": {"type": "string"}}}},
+        {"op": "word.put", "declaration": {"word": "profile", "name": "infra/ready",
+            "description": "A box that is ready.", "applies_to": ["infra/box"],
+            "requires": ["infra/box.name"]}}
+    ]);
+    let create = json!([{"op": "record.create", "kind": "infra/box",
+                         "set": {"infra/box.name": "b-1"}}]);
+    let fill = |branch: String| {
+        let (alice, words, create) = (alice.clone(), words.clone(), create.clone());
+        async move {
+            let reply = submit(s, &branch, &alice, words).await;
+            assert!(reply.status.is_success(), "{:?}", reply.body);
+            let reply = submit(s, &branch, &alice, create).await;
+            assert!(reply.status.is_success(), "{:?}", reply.body);
+            reply.body["events"][0]["subject"]
+                .as_str()
+                .unwrap()
+                .to_owned()
+        }
+    };
+    let mine = open(&alice, "draft").await;
+    let thing = fill(mine.clone()).await;
+    // A record on a branch that all readers read.
+    let reply = post(
+        s,
+        "/v1/spaces/net/branches",
+        &alice,
+        json!({"name": "open"}),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::CREATED, "{:?}", reply.body);
+    let seen = fill(reply.body["id"].as_str().unwrap().to_owned()).await;
+
+    let readers = |reads: [bool; 6]| {
+        let creds = [&alice, &helper, &second, &bob, &bots, &carol];
+        let names = [
+            "alice",
+            "agent of alice",
+            "other agent of alice",
+            "bob",
+            "agent of bob",
+            "space admin",
+        ];
+        (0..6)
+            .map(|i| Reader {
+                name: names[i],
+                cred: creds[i],
+                reads: reads[i],
+            })
+            .collect::<Vec<_>>()
+    };
+    let rule = [true, true, true, false, false, false];
+    check_reads(s, &mine, Some(&thing), &seen, &readers(rule)).await;
+
+    // A private branch of an agent: the agent, its person and another
+    // agent of the person read it.
+    let theirs = open(&helper, "agent-draft").await;
+    check_reads(s, &theirs, None, &seen, &readers(rule)).await;
+
+    // A write on a hidden branch gives the answer of an unknown branch. An
+    // agent that reads the branch of its person still writes only on its
+    // own branches.
+    let unknown = format!("br_{ULID}");
+    for (name, cred) in [
+        ("bob", &bob),
+        ("agent of bob", &bots),
+        ("space admin", &carol),
+    ] {
+        let hidden = submit(s, &mine, cred, create.clone()).await;
+        let absent = submit(s, &unknown, cred, create.clone()).await;
+        same_as_unknown(
+            &format!("{name} commands.submit"),
+            &hidden,
+            &absent,
+            &mine,
+            &unknown,
+        );
+        let close = |b: &str| format!("/v1/spaces/net/branches/{b}/close");
+        let hidden = post(s, &close(&theirs), cred, json!({})).await;
+        let absent = post(s, &close(&unknown), cred, json!({})).await;
+        same_as_unknown(
+            &format!("{name} branches.close"),
+            &hidden,
+            &absent,
+            &theirs,
+            &unknown,
+        );
+    }
+    let reply = submit(s, &mine, &helper, create.clone()).await;
+    assert_eq!(
+        (reply.status, reply.code()),
+        (StatusCode::FORBIDDEN, "permission.denied"),
+        "{:?}",
+        reply.body
+    );
+
+    // A closed private branch stays hidden, for reads and writes.
+    let reply = post(
+        s,
+        &format!("/v1/spaces/net/branches/{mine}/close"),
+        &alice,
+        json!({}),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::OK, "{:?}", reply.body);
+    for cred in [&bob, &carol] {
+        let hidden = submit(s, &mine, cred, create.clone()).await;
+        let absent = submit(s, &unknown, cred, create.clone()).await;
+        same_as_unknown(
+            "commands.submit after a close",
+            &hidden,
+            &absent,
+            &mine,
+            &unknown,
+        );
+        let hidden = get(s, &format!("/v1/branches/{mine}"), cred).await;
+        let absent = get(s, &format!("/v1/branches/{unknown}"), cred).await;
+        same_as_unknown(
+            "branches.get-by-id after a close",
+            &hidden,
+            &absent,
+            &mine,
+            &unknown,
+        );
+    }
+}
+
 /// A statement timeout gives `503 server.unavailable` and a lock timeout
 /// gives `409 space.busy`, both with `Retry-After`, never a `500`.
 #[sqlx::test(migrator = "bembel_store::MIGRATOR")]

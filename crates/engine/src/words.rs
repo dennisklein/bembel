@@ -19,9 +19,9 @@ use bembel_store::{Conn, DbResultExt};
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 
+use crate::branches::readable;
 use crate::declare;
 use crate::engine::Engine;
-use crate::read::branch_readable;
 use crate::wordset::{WordSet, word_of_row};
 
 /// The pattern of a thing id in a schema.
@@ -33,8 +33,8 @@ const SEARCH_DEFAULT: u32 = 50;
 
 impl Engine {
     /// The branch that a context reads in a space, and the words that it
-    /// sees. A private branch of another author gives the `404` of an
-    /// unknown branch; in a change set, the space then reads main, as
+    /// sees. A private branch that the actor does not read gives the `404`
+    /// of an unknown branch; in a change set, the space then reads main, as
     /// [`Engine::read_cx`] does.
     pub async fn context_words(
         &self,
@@ -48,7 +48,7 @@ impl Engine {
             Context::Main => main.clone(),
             Context::Branch(id) => {
                 let row = state::branch(conn, id.uuid()).await.db()?;
-                row.filter(|b| b.space == space.id && branch_readable(b, actor))
+                row.filter(|b| b.space == space.id && readable(actor, b))
                     .ok_or_else(|| {
                         Problem::not_found(format!("no branch {id} in {}", space.name))
                     })?
@@ -70,7 +70,7 @@ impl Engine {
                     ),
                     None => None,
                 };
-                row.filter(|b| branch_readable(b, actor))
+                row.filter(|b| readable(actor, b))
                     .unwrap_or_else(|| main.clone())
             }
         };

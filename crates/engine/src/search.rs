@@ -14,9 +14,9 @@ use serde_json::{Value, json};
 use sqlx::FromRow;
 use uuid::Uuid;
 
+use crate::branches::readable;
 use crate::engine::Engine;
 use crate::query::PageToken;
-use crate::read::branch_readable;
 use crate::wordset::WordSet;
 
 /// The longest search text.
@@ -181,7 +181,7 @@ impl Engine {
             (ThingState::Proposed, Some(branch)) => Ok(state::branch(conn, branch.uuid())
                 .await
                 .db()?
-                .is_some_and(|b| branch_readable(&b, actor))),
+                .is_some_and(|b| readable(actor, &b))),
             _ => Ok(true),
         }
     }

@@ -27,7 +27,7 @@ use uuid::Uuid;
 use crate::branches::{
     BranchFull, NewBranch, agent_owns, branch_answer, branches_of_change_set, check_agent_limit,
     check_new_name, close_branch, emit_on, end_change_set_holds, holds_of_change_set,
-    is_own as is_own_branch, open_branch, sees, state_of,
+    is_own as is_own_branch, open_branch, readable as reads_branch, state_of,
 };
 use crate::engine::Engine;
 use crate::query::PageToken;
@@ -280,7 +280,7 @@ impl Engine {
             {
                 continue;
             }
-            if sees(actor, &branch.row) {
+            if reads_branch(actor, &branch.row) {
                 branches.push(branch.answer()?);
             }
         }
@@ -399,7 +399,7 @@ impl Engine {
                 let row = state::branch(&mut conn, id.uuid())
                     .await
                     .db()?
-                    .filter(|r| sees(actor, r) && !r.is_main)
+                    .filter(|r| reads_branch(actor, r) && !r.is_main)
                     .ok_or_else(|| Problem::validation(pointer.clone(), "no such branch"))?;
                 let space_row = state_space(&mut conn, row.space).await?;
                 let name: SpaceName = space_row.parse().map_err(Problem::internal)?;

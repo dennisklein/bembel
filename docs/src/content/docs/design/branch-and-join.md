@@ -75,7 +75,7 @@ A command on main reads the thing of each reference and facet with a share lock,
 | `author` | The subject that opened it. |
 | `acts_for` | The person, when the author is an agent. |
 | `change_set` | Optional. At most one branch per space in one change set. |
-| `visibility` | `space` (default): all readers of the space see it. `private`: only the author and the person it acts for, until a review request. |
+| `visibility` | `space` (default): all readers of the space see it. `private`: only the author and the person it acts for, until a review request. See [who reads](#branches). |
 | `state` | `open`, `review`, `approved`, `joined`, `closed`. |
 
 | Transition | Trigger |
@@ -88,6 +88,8 @@ A command on main reads the thing of each reference and facet with a share lock,
 | `open`, `review` → `joined` | `branches.join` by a valid approver under the policy `owner`. It approves and joins in one call. |
 | `open`, `review`, `approved` → `closed` | `branches.close`, or the stop of its change set |
 
+- Who reads a `private` branch: its author, the person it acts for, and each agent of these persons, because an agent reads what its person reads. No other subject reads it, also no holder of `space.admin`.
+- One rule decides each read of a branch: `branches.list`, `branches.get`, `branches.get-by-id`, `branches.diff`, `branches.evidence-list`, `findings.list`, `events.list`, record reads and queries in a branch context, `records.history`, `words.list` and `records.profile-gap`. A branch that the rule hides gives the answer of an unknown id, also to a write such as a command or a close.
 - Who writes: a person with `branch.write` on any open branch with visibility `space`; on a `private` branch only its author and the person it acts for; an agent only on branches that it opened.
 - The event feed hides the events of a private branch from other readers, also after a close. After the review request, a reader whose cursor passed them gets the changes through `branches.diff`, not through the feed. See [contract](/bembel/design/contract/#events).
 - A closed branch keeps its events. Its proposed things go to state `discarded`; their ids stay reserved.

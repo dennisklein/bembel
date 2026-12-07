@@ -52,7 +52,7 @@ pub(crate) struct BranchFull {
 
 /// The select of a [`BranchFull`], with a tail.
 macro_rules! select_branch {
-    ($tail:literal) => {
+    ($($tail:expr),+) => {
         concat!(
             "SELECT b.id, b.space, b.name, b.is_main, b.author, b.acts_for, b.change_set, ",
             "b.visibility, b.state, b.opened_seq, b.joined_seq, b.head_seq, b.head_at, ",
@@ -60,10 +60,25 @@ macro_rules! select_branch {
             "FROM branch b JOIN space s ON s.id = b.space ",
             "LEFT JOIN subject sa ON sa.id = b.author ",
             "LEFT JOIN subject sf ON sf.id = b.acts_for ",
-            $tail
+            $($tail),+
         )
     };
 }
+
+/// The SQL form of [`readable`] for the branch `b`. The parameter binds
+/// [`readers`] of the actor.
+macro_rules! readable_sql {
+    ($ids:literal) => {
+        concat!(
+            "(b.is_main OR b.visibility = 'space' OR b.author = ANY(",
+            $ids,
+            "::uuid[]) OR b.acts_for = ANY(",
+            $ids,
+            "::uuid[]))"
+        )
+    };
+}
+pub(crate) use readable_sql;
 
 impl BranchFull {
     /// The contract form. A bad stored row is a fault.
@@ -132,20 +147,49 @@ pub(crate) fn is_own(actor: &Actor, row: &BranchRow) -> bool {
     row.author == me || row.acts_for == me
 }
 
-/// True when the actor sees the branch. A private branch is seen only by
-/// its author and the person it acts for.
-pub(crate) fn sees(actor: &Actor, row: &BranchRow) -> bool {
-    row.visibility != Visibility::Private.as_str() || is_own(actor, row)
+/// The subjects whose private branches the actor reads: the actor, and
+/// the person of an agent.
+pub(crate) fn readers(actor: &Actor) -> Vec<Uuid> {
+    let mut ids = vec![actor.subject.uuid()];
+    ids.extend(
+        actor
+            .person()
+            .map(|p| p.uuid())
+            .filter(|p| !ids.contains(p)),
+    );
+    ids
 }
 
-/// The branch of a path that the actor sees, under the lock of `cx`, or
+/// True when the actor reads the branch, in a space that it reads. Main
+/// and a branch with `space` visibility are open to all readers of the
+/// space. A private branch is open only to its author and the person it
+/// acts for; an agent reads what its person reads. Each read of a branch,
+/// and each SQL filter through [`readable_sql`], uses this rule. A branch
+/// that it hides gives the answer of an unknown branch. See
+/// `design/branch-and-join#branches`.
+pub fn readable(actor: &Actor, row: &BranchRow) -> bool {
+    if row.is_main || row.visibility == Visibility::Space.as_str() {
+        return true;
+    }
+    let ids = readers(actor);
+    [row.author, row.acts_for]
+        .into_iter()
+        .flatten()
+        .any(|id| ids.contains(&id))
+}
+
+/// The branch of a path that the actor reads, under the lock of `cx`, or
 /// `404`.
 pub(crate) async fn branch_in(cx: &mut WriteCx<'_>, branch: &BranchSel) -> Result<BranchRow> {
     let row = cx.engine.branch(cx.conn, cx.space, branch).await?;
-    if sees(cx.actor, &row) {
+    if readable(cx.actor, &row) {
         Ok(row)
     } else {
-        Err(Problem::not_found(format!("no branch {branch}")))
+        // The answer of an unknown branch.
+        Err(Problem::not_found(format!(
+            "no branch {branch} in {}",
+            cx.space.name
+        )))
     }
 }
 
@@ -445,7 +489,7 @@ impl Engine {
             .await
     }
 
-    /// Loads a space and a branch that the actor sees, outside a write.
+    /// Loads a space and a branch that the actor reads, outside a write.
     pub(crate) async fn read_branch(
         &self,
         conn: &mut Conn,
@@ -458,7 +502,7 @@ impl Engine {
         // A hidden branch gives the answer of an unknown one.
         let gone = || Problem::not_found(format!("no branch {branch} in {space}"));
         let full = load_branch(conn, row.id).await?.ok_or_else(gone)?;
-        if !sees(actor, &full.row) {
+        if !readable(actor, &full.row) {
             return Err(gone());
         }
         Ok((space_row, full))
@@ -496,7 +540,7 @@ impl Engine {
         .await
     }
 
-    /// `branches.list`: the branches of a space that the actor sees, in id
+    /// `branches.list`: the branches of a space that the actor reads, in id
     /// order.
     pub async fn branch_list(
         &self,
@@ -527,15 +571,15 @@ impl Engine {
         let rows: Vec<BranchFull> = sqlx::query_as(select_branch!(
             "WHERE b.space = $1 AND ($2::uuid IS NULL OR b.id > $2) \
              AND ($3::text IS NULL OR b.state = $3) \
-             AND ($4::uuid IS NULL OR b.author = $4) \
-             AND (b.visibility = 'space' OR b.author = $5 OR b.acts_for = $5) \
-             ORDER BY b.id LIMIT $6"
+             AND ($4::uuid IS NULL OR b.author = $4) AND ",
+            readable_sql!("$5"),
+            " ORDER BY b.id LIMIT $6"
         ))
         .bind(space_row.id)
         .bind(after)
         .bind(query.state.map(|s| s.as_str()))
         .bind(author)
-        .bind(actor.subject.uuid())
+        .bind(readers(actor))
         .bind(i64::from(size))
         .fetch_all(&mut *conn)
         .await
@@ -571,7 +615,7 @@ impl Engine {
 
     /// `branches.get-by-id`: a branch by its id, in the space that holds
     /// it. A branch in a space that the actor cannot read and a private
-    /// branch of another author give the `404` of an unknown id, with the
+    /// branch that it does not read give the `404` of an unknown id, with the
     /// detail of the object check of the server, so that the answer does
     /// not tell that it exists.
     pub async fn branch_get_by_id(&self, actor: &Actor, id: &BranchId) -> Result<Branch> {

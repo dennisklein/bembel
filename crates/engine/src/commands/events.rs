@@ -15,6 +15,7 @@ use sqlx::FromRow;
 use uuid::Uuid;
 
 use super::redact;
+use crate::branches;
 use crate::engine::Engine;
 use crate::wordset::WordSet;
 
@@ -103,9 +104,10 @@ fn to_event(space: &SpaceName, line: EventLine) -> Result<Event> {
 
 impl Engine {
     /// `events.list`: the events after `after`, in `seq` order. A private
-    /// branch shows its events only to its author and the person it acts
-    /// for, also after a close or a join without a review request. The
-    /// review request makes the branch readable to all readers.
+    /// branch shows its events only to the readers of
+    /// [`branches::readable`], also after a close or a join without a
+    /// review request. The review request makes the branch readable to all
+    /// readers.
     pub async fn events_list(
         &self,
         actor: &Actor,
@@ -134,7 +136,7 @@ impl Engine {
             Some(sel) => {
                 let found = self.branch(&mut conn, &row, sel).await?;
                 // A hidden branch gives the answer of an unknown one.
-                if !crate::branches::sees(actor, &found) {
+                if !branches::readable(actor, &found) {
                     return Err(Problem::not_found(format!("no branch {sel} in {space}")));
                 }
                 Some(found.id)
@@ -155,8 +157,7 @@ impl Engine {
                     .detail("the cursor is in a gap of a restore; read the lists again"));
             }
         }
-        let me = actor.subject.uuid();
-        let lines: Vec<EventLine> = sqlx::query_as(
+        let lines: Vec<EventLine> = sqlx::query_as(concat!(
             "SELECT e.seq, e.branch, b.is_main, b.change_set, e.command, e.type AS etype, \
                t.id_text AS thing_text, e.word, e.payload, e.actor, s.kind AS actor_kind, \
                e.acts_for, e.origin, e.call_id, e.at \
@@ -165,16 +166,16 @@ impl Engine {
                LEFT JOIN subject s ON s.id = e.actor \
              WHERE e.space = $1 AND e.seq > $2 AND ($3::uuid IS NULL OR e.branch = $3) \
                AND (cardinality($4::text[]) + cardinality($5::text[]) = 0 \
-                    OR e.type = ANY($4) OR e.type LIKE ANY($5)) \
-               AND (b.visibility <> 'private' OR b.author = $6 OR b.acts_for = $6) \
-             ORDER BY e.seq LIMIT $7",
-        )
+                    OR e.type = ANY($4) OR e.type LIKE ANY($5)) AND ",
+            branches::readable_sql!("$6"),
+            " ORDER BY e.seq LIMIT $7"
+        ))
         .bind(row.id)
         .bind(query.after)
         .bind(branch)
         .bind(&exact)
         .bind(&prefixes)
-        .bind(me)
+        .bind(branches::readers(actor))
         .bind(i64::from(size))
         .fetch_all(&mut *conn)
         .await
