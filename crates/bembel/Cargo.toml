@@ -1,0 +1,42 @@
+[package]
+name = "bembel"
+description = "Bembel: the server, the CLI, the migrations and the helpers in one binary"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+bembel-adapters.workspace = true
+bembel-contract.workspace = true
+bembel-core.workspace = true
+bembel-engine.workspace = true
+bembel-packs.workspace = true
+bembel-puller.workspace = true
+bembel-rules.workspace = true
+bembel-server.workspace = true
+bembel-store.workspace = true
+anyhow.workspace = true
+chrono.workspace = true
+clap.workspace = true
+reqwest.workspace = true
+rust-embed.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+serde_yaml_ng.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+url.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+bembel-testkit.workspace = true
+sqlx.workspace = true
+tempfile.workspace = true
