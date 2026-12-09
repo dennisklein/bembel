@@ -207,6 +207,26 @@
         ]
       }
     },
+    "outbound": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "allowPrivate": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "deny": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
     "chat": {
       "type": "object",
       "additionalProperties": false,

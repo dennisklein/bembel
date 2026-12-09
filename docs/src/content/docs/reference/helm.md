@@ -44,6 +44,9 @@ The table comes from `values.yaml` and `values.schema.json`. A value is required
 | `exports.signingKey.key` | string, not empty | `ed25519.pem` | Required. |
 | `exports.signingKey.keyId` | string, not empty | `export-1` | Required. |
 | `credentials` | object, names `^[a-z][a-z0-9-]{0,62}$` | `{}` | Named outbound credentials. Each is mounted at /run/secrets/bembel/cred/&lt;name&gt;. |
+| `outbound` | object | — | The deny list of the outbound client. It always denies loopback, link-local, special ranges and the database. |
+| `outbound.allowPrivate` | array | `[]` | Private ranges that outbound calls may reach, for example the forge at 10.20.0.0/16. |
+| `outbound.deny` | array | `[]` | Ranges that outbound calls never reach: set the pod and service ranges of the cluster, for example [10.244.0.0/16, 10.96.0.0/12]. |
 | `chat` | object | — | Later: the chat. The chart renders nothing for it. |
 | `chat.enabled` | always `false` | `false` | Later: the chat comes after the first release. |
 | `chat.endpoint` | string | `""` | — |

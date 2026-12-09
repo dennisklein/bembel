@@ -1,0 +1,26 @@
+[package]
+name = "bembel-outbound"
+description = "Bembel outbound client: one HTTP client for all outbound calls, with a deny list of addresses and named credentials"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+bembel-core.workspace = true
+bytes.workspace = true
+http.workspace = true
+ipnet.workspace = true
+reqwest.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+url.workspace = true
+
+[dev-dependencies]
+axum.workspace = true

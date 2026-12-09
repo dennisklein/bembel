@@ -39,3 +39,12 @@ tests:
     asserts:
       - matchRegex: {path: 'data["bembel.yaml"]', pattern: "host: db.example.org"}
       - matchRegex: {path: 'data["bembel.yaml"]', pattern: "port: 5433"}
+
+  - it: sets the deny list of the outbound client
+    set:
+      outbound: {allowPrivate: [10.20.0.0/16], deny: [10.244.0.0/16, 10.96.0.0/12]}
+    asserts:
+      - matchRegex:
+          path: data["bembel.yaml"]
+          pattern: "outbound:\\n  allow_private:\\n  - 10.20.0.0/16\\n  deny:\\n  - 10.244.0.0/16\\n  - 10.96.0.0/12"
+      - notMatchRegex: {path: 'data["bembel.yaml"]', pattern: "secret_key_file"}

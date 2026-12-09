@@ -150,6 +150,9 @@ section! {
     OutboundConfig {
         /// Private ranges that outbound calls may reach.
         allow_private: Vec<String> = Vec::new(),
+        /// Ranges that no outbound call reaches, also when
+        /// `allow_private` lists them: the pod and service ranges.
+        deny: Vec<String> = Vec::new(),
     }
 }
 
@@ -433,6 +436,19 @@ impl Config {
         }
         if !matches!(self.log.format.as_str(), "json" | "text") {
             return Err(invalid("log.format", "must be json or text"));
+        }
+        for (key, list) in [
+            ("outbound.allow_private", &self.outbound.allow_private),
+            ("outbound.deny", &self.outbound.deny),
+        ] {
+            for text in list {
+                let text = text.trim();
+                if text.parse::<ipnet::IpNet>().is_err()
+                    && text.parse::<std::net::IpAddr>().is_err()
+                {
+                    return Err(invalid(key, format!("{text:?} is no CIDR range")));
+                }
+            }
         }
         Ok(())
     }

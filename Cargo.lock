@@ -389,6 +389,7 @@ dependencies = [
 name = "bembel-core"
 version = "0.1.0"
 dependencies = [
+ "ipnet",
  "jiff",
  "jiff-sqlx",
  "regex",
@@ -428,6 +429,22 @@ dependencies = [
  "tokio",
  "tracing",
  "uuid",
+]
+
+[[package]]
+name = "bembel-outbound"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "bembel-core",
+ "bytes",
+ "http",
+ "ipnet",
+ "reqwest",
+ "thiserror",
+ "tokio",
+ "tracing",
+ "url",
 ]
 
 [[package]]
@@ -500,6 +517,7 @@ dependencies = [
  "bembel-contract",
  "bembel-core",
  "bembel-engine",
+ "bembel-outbound",
  "bembel-rules",
  "bembel-store",
  "bembel-testkit",

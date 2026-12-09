@@ -12,6 +12,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+ipnet.workspace = true
 jiff.workspace = true
 jiff-sqlx = { workspace = true, optional = true }
 regex.workspace = true

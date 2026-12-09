@@ -43,6 +43,8 @@ pub struct Metrics {
     pub export_builds: IntCounterVec,
     /// `target`.
     pub export_last_pull: IntGaugeVec,
+    /// `purpose`, `result`.
+    pub outbound_calls: IntCounterVec,
     /// `state`: `active`, `idle`.
     pub db_pool: IntGaugeVec,
     /// `dependency`.
@@ -165,6 +167,13 @@ static METRICS: LazyLock<(Metrics, Vec<About>)> = LazyLock::new(|| {
             "The time of the last pull of an export target.",
             &["target"],
         ),
+        outbound_calls: b.counter(
+            "bembel_outbound_calls_total",
+            "Calls of the outbound client. `purpose`: for example `webhook`. `result`: \
+             `ok` (any HTTP answer), `denied` (the deny list or the host list), `timeout` \
+             or `failed`.",
+            &["purpose", "result"],
+        ),
         db_pool: b.gauge(
             "bembel_db_pool_connections",
             "Connections of the database pool. `state`: `active` or `idle`.",
@@ -229,6 +238,29 @@ pub fn observe_pull(space: &bembel_core::SpaceName, target: &str, at: bembel_cor
         .export_last_pull
         .with_label_values(&[&format!("{space}/{target}")])
         .set(at.as_second());
+}
+
+/// The observer of the outbound client: counts each call.
+pub fn outbound_observer() -> bembel_outbound::Observer {
+    std::sync::Arc::new(|purpose, result| {
+        metrics()
+            .outbound_calls
+            .with_label_values(&[purpose, result])
+            .inc();
+    })
+}
+
+/// The outbound client of a configuration, with the metric.
+pub fn outbound_client(config: &bembel_core::Config) -> bembel_outbound::Outbound {
+    match bembel_outbound::from_config(config) {
+        Ok(client) => client,
+        Err(error) => {
+            // `config check` refuses a bad list; deny all private ranges.
+            tracing::error!(%error, "the outbound configuration is not valid");
+            bembel_outbound::Outbound::new(bembel_outbound::Policy::default(), None)
+        }
+    }
+    .with_observer(outbound_observer())
 }
 
 /// Samples the connections of the pool.

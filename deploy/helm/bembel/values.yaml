@@ -39,6 +39,16 @@ exports:
 #     spaces: [cfg]
 credentials: {}
 
+# The deny list of the outbound client. It always denies loopback,
+# link-local, special ranges and the database.
+outbound:
+  # Private ranges that outbound calls may reach, for example the forge
+  # at 10.20.0.0/16.
+  allowPrivate: []
+  # Ranges that outbound calls never reach: set the pod and service
+  # ranges of the cluster, for example [10.244.0.0/16, 10.96.0.0/12].
+  deny: []
+
 # Later: the chat. The chart renders nothing for it.
 chat:
   enabled: false

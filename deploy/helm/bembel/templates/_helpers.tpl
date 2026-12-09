@@ -126,6 +126,9 @@ server.
     "signing_key_file" "/run/secrets/export/ed25519.pem"
     "key_id" $v.exports.signingKey.keyId)
   "credentials" $credentials
+  "outbound" (dict
+    "allow_private" $v.outbound.allowPrivate
+    "deny" $v.outbound.deny)
 -}}
 {{- toYaml (mustMergeOverwrite $base (deepCopy $v.config)) -}}
 {{- end -}}

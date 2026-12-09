@@ -16,6 +16,7 @@ bembel-adapters = { path = "crates/adapters" }
 bembel-contract = { path = "crates/contract" }
 bembel-core = { path = "crates/core" }
 bembel-engine = { path = "crates/engine" }
+bembel-outbound = { path = "crates/outbound" }
 bembel-packs = { path = "crates/packs" }
 bembel-puller = { path = "crates/puller" }
 bembel-rules = { path = "crates/rules" }

@@ -16,6 +16,7 @@ bembel-adapters.workspace = true
 bembel-contract.workspace = true
 bembel-core.workspace = true
 bembel-engine.workspace = true
+bembel-outbound.workspace = true
 bembel-rules.workspace = true
 bembel-store.workspace = true
 aes-gcm.workspace = true

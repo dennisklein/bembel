@@ -157,8 +157,33 @@ credentials:
 - An empty `spaces` list allows the credential in every space.
 - The server never reads a path from a declaration.
 - (Later) `exports.put` and `adapters.put` refuse a host outside `allowed_hosts`.
-- (Later) One outbound HTTP client sends all outbound calls. It resolves the host and checks each address against a deny list: loopback, link-local, the pod and service ranges, the database, and private ranges unless `outbound.allow_private` lists them. It connects to the checked address and follows no redirect.
-- The only outbound client of the server calls the OIDC provider. It has a time limit and follows no redirect.
+- The OIDC client has a time limit and follows no redirect.
+
+### Outbound calls
+
+One outbound HTTP client sends all other calls of the server.
+
+```text
+URL ──► scheme https? user info? host in allowed_hosts?
+         │
+         ▼
+resolve the host ──► each address: denied? ──yes──► refuse the whole call
+         │ no
+         ▼
+connect to a checked address ──► no proxy, no redirect, time limit, body limit
+```
+
+| Class | Ranges | Reachable |
+|---|---|---|
+| Special | Loopback, link-local (also `169.254.169.254`), `0.0.0.0/8`, multicast, documentation and benchmark ranges, `::/96`, `fe80::/10`, `ff00::/8`. IPv4-mapped and NAT64 addresses count as their IPv4 address. | Never |
+| Database | The addresses of `db.host` | Never |
+| Cluster | `outbound.deny`: set the pod and service ranges | Never |
+| Private | `10.0.0.0/8`, `100.64.0.0/10`, `172.16.0.0/12`, `192.168.0.0/16`, `fc00::/7` | Only the ranges in `outbound.allow_private` |
+
+- One denied address of a name denies the call, also when other addresses are allowed. This stops a name that resolves to a public and a private address.
+- A redirect answer (`3xx`) is the answer: the client never follows it.
+- A credential sends only to the hosts of its `allowed_hosts`. An empty list allows no host.
+- The metric `bembel_outbound_calls_total{purpose,result}` counts the calls. `denied` shows a refusal by the deny list or the host list.
 
 ### Secret files
 
@@ -171,7 +196,7 @@ The server reads each secret file at a fixed time. A changed file that the serve
 | `auth.client_secret_file` | At each login | No restart |
 | `auth.session_key_file` | Once, at start | Restart. A login in progress fails. |
 | `exports.signing_key_file` | Once, at the first build after start | Restart. First give the pullers the new key as a second trusted key. |
-| `credentials.<name>.file` | (Later) For each outbound call | — |
+| `credentials.<name>.file` | For each outbound call | No restart |
 
 On Kubernetes, a restart is a rolling update. With `maxUnavailable: 0` the replicas keep answering:
 
@@ -261,7 +286,7 @@ Not in the database: the configuration, the secrets, the export signing key, the
 | UI headers | `Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; font-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin`. The slot (Later) adds `frame-src <slot.origin>`. |
 | Calls | Rate limits per subject; body and time limits; bounded queries and CEL costs. |
 | Data | Database constraints for uniqueness and no overlap. The runtime role has no DDL. Event and audit logs are append-only for it. |
-| Outbound | Named [credentials](#credentials) only. The OIDC client follows no redirect. (Later) One outbound client with a deny list and checked addresses. |
+| Outbound | Named [credentials](#credentials) only. One [outbound client](#outbound-calls) with a deny list and checked addresses. No client follows a redirect. |
 | Supply chain | `cargo audit` and `cargo deny` in CI; SBOM for the binary and the image; signed images and chart (cosign, keyless). |
 
 ## Development setup
