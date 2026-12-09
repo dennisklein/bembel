@@ -45,3 +45,7 @@ pub const POOL_COUNT_MAX: u64 = 65_536;
 pub const RESTORE_SEQ_GAP: i64 = 1_000_000;
 /// Format version `v` of event payloads.
 pub const EVENT_FORMAT: u32 = 1;
+
+/// The most FQDNs in the payload of `branch.joined`. More set
+/// `fqdns_truncated`.
+pub const JOINED_FQDNS: usize = 500;

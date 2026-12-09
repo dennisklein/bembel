@@ -2,7 +2,7 @@
 title: Make a release
 description: Set the version, push a tag, and let the release workflow publish the image, the chart, the binaries and the integration packages.
 sidebar:
-  order: 13
+  order: 14
 ---
 
 :::tip[What you learn]

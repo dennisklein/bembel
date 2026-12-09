@@ -122,7 +122,7 @@ The chat and the workers call operations through the same dispatch, steps 2 to 1
 | Primitives and packs | All seven primitives; Network pack; Physical pack | Power feeds A and B, phase balance, chassis bays, cable trace, breakouts, VIP and anycast addresses, views `ip-map` and `prefix-tree` |
 | Contract | REST, OpenAPI 3.1, CLI, `events.list`, webhooks, words JSON Schema, MCP with a small tool set | Landscape feed, SSE, space OpenAPI, MCP OAuth, `records.aggregate` |
 | Access | OIDC login; personal, service, agent and node tokens; roles, grants, audit; `subjects.forget` | — |
-| Ansible | Inventory plugin, fact callback, `bembel lint ansible` | Jobs that a join starts |
+| Ansible | Inventory plugin, fact callback, `bembel lint ansible`, jobs that a join starts | — |
 | Cinc | Ohai plugin, data collector endpoint | Data bags |
 | DNS and DHCP | BIND and Kea bundles, puller | Lease observations |
 | GitOps | Git targets as signed file sets, `bembel exports sync` | Merge requests from the server, controller status |

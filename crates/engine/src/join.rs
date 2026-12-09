@@ -12,7 +12,7 @@ use bembel_core::dto::branches::JoinRequest;
 use bembel_core::event::EventType;
 use bembel_core::id::{BranchId, SpaceName};
 use bembel_core::space::JoinPolicy;
-use bembel_core::{Actor, BranchSel, Code, Permission, Problem, Result};
+use bembel_core::{Actor, BranchSel, Code, Permission, Problem, Result, limits};
 use bembel_store::state::{self, BranchRow};
 use bembel_store::{Conn, DbResultExt};
 use serde_json::{Value, json};
@@ -256,12 +256,15 @@ async fn join_body(
         .execute(&mut *cx.conn)
         .await
         .db()?;
+    let (fqdns, fqdns_truncated) = joined_fqdns(cx, first_seq).await?;
     let payload = json!({
         "forecast_hash": steps.hash,
         "first_seq": first_seq,
         "last_seq": last_seq,
         "words_version": words_version,
         "counts": steps.counts,
+        "fqdns": fqdns,
+        "fqdns_truncated": fqdns_truncated,
     });
     let joined = emit_on(cx, &row, EventType::BranchJoined, None, None, payload).await?;
     cx.events.push(joined);
@@ -272,6 +275,36 @@ async fn join_body(
         last_seq,
         words_version,
     })
+}
+
+/// The `fqdn` keys of the things that the events of the join changed, in
+/// order, at most [`limits::JOINED_FQDNS`]. A job that the event starts
+/// passes them as `limit`. The flag says that more exist. Only things with
+/// their home in the space count: a reader of the event reads them.
+async fn joined_fqdns(cx: &mut WriteCx<'_>, first_seq: i64) -> Result<(Vec<String>, bool)> {
+    let things: Vec<uuid::Uuid> = cx
+        .events
+        .iter()
+        .filter(|e| e.seq >= first_seq)
+        .filter_map(|e| e.thing.as_ref().map(|t| t.uuid()))
+        .collect();
+    if things.is_empty() {
+        return Ok((Vec::new(), false));
+    }
+    let mut fqdns: Vec<String> = sqlx::query_scalar(
+        "SELECT DISTINCT k.value FROM thing_key k JOIN thing t ON t.ulid = k.thing \
+         WHERE k.name = 'fqdn' AND k.thing = ANY($1) AND t.home_space = $3 \
+         ORDER BY k.value LIMIT $2",
+    )
+    .bind(&things)
+    .bind(limits::JOINED_FQDNS as i64 + 1)
+    .bind(cx.space.id)
+    .fetch_all(&mut *cx.conn)
+    .await
+    .db()?;
+    let truncated = fqdns.len() > limits::JOINED_FQDNS;
+    fqdns.truncate(limits::JOINED_FQDNS);
+    Ok((fqdns, truncated))
 }
 
 /// Writes the outbox rows of the events of the join.

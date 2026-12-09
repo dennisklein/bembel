@@ -21,7 +21,7 @@ use bembel_store::MIGRATOR;
 use bembel_store::landscape;
 use bembel_testkit::{db, fixtures};
 use p1_support::{Fx, LINK, NODE, person, values};
-use serde_json::json;
+use serde_json::{Value, json};
 use sqlx::PgPool;
 
 fn approve(hash: &str) -> ApproveRequest {
@@ -267,7 +267,27 @@ async fn a_join_writes_main_with_gap_free_events(pool: PgPool) {
         .unwrap()
         .unwrap();
 
+    // The payload of branch.joined names the hosts that the join changed.
+    for (thing, fqdn) in [(&x, "b.example.org"), (&new, "a.example.org")] {
+        sqlx::query(
+            "INSERT INTO thing_key (thing, name, value, active) VALUES ($1, 'fqdn', $2, true)",
+        )
+        .bind(thing.uuid())
+        .bind(fqdn)
+        .execute(&mut *conn)
+        .await
+        .unwrap();
+    }
+
     let result = fx.review_and_join(&branch).await;
+    let (payload,): (Value,) =
+        sqlx::query_as("SELECT payload FROM event WHERE space = $1 AND type = 'branch.joined'")
+            .bind(fx.space.id)
+            .fetch_one(&mut *conn)
+            .await
+            .unwrap();
+    assert_eq!(payload["fqdns"], json!(["a.example.org", "b.example.org"]));
+    assert_eq!(payload["fqdns_truncated"], false);
     assert_eq!(
         fx.main_values(&x).await.unwrap(),
         values(json!({"test/item.a": "y", "test/item.b": "z"}))
@@ -335,6 +355,52 @@ async fn a_join_writes_main_with_gap_free_events(pool: PgPool) {
         .await
         .unwrap();
     assert_eq!(second, result);
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn the_joined_fqdns_keep_to_things_of_the_space(pool: PgPool) {
+    let fx = Fx::new(pool.clone(), "cfg").await;
+    let own = fx
+        .create_main("test/item", json!({"test/item.a": "x"}))
+        .await;
+    let foreign = fx
+        .create_main("test/item", json!({"test/item.a": "x"}))
+        .await;
+    let branch = fx.branch("cfg/fqdns").await;
+    let on = BranchSel::Id(branch.id);
+    for thing in [&own, &foreign] {
+        fx.edit(&on, thing, Some(values(json!({"test/item.a": "y"}))))
+            .await;
+    }
+    let mut conn = fx.conn().await;
+    for (thing, fqdn) in [(&own, "own.example.org"), (&foreign, "foreign.example.org")] {
+        sqlx::query(
+            "INSERT INTO thing_key (thing, name, value, active) VALUES ($1, 'fqdn', $2, true)",
+        )
+        .bind(thing.uuid())
+        .bind(fqdn)
+        .execute(&mut *conn)
+        .await
+        .unwrap();
+    }
+    // A reader of the event in `cfg` does not read a thing of `net`.
+    let team = db::team(&mut conn, "net-team").await;
+    let net = db::space(&mut conn, "net", &team, &[]).await;
+    sqlx::query("UPDATE thing SET home_space = $1 WHERE ulid = $2")
+        .bind(net.id)
+        .bind(foreign.uuid())
+        .execute(&mut *conn)
+        .await
+        .unwrap();
+
+    fx.review_and_join(&branch).await;
+    let (payload,): (Value,) =
+        sqlx::query_as("SELECT payload FROM event WHERE space = $1 AND type = 'branch.joined'")
+            .bind(fx.space.id)
+            .fetch_one(&mut *conn)
+            .await
+            .unwrap();
+    assert_eq!(payload["fqdns"], json!(["own.example.org"]));
 }
 
 #[sqlx::test(migrator = "MIGRATOR")]

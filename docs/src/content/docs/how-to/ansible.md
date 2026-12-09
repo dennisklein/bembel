@@ -122,6 +122,7 @@ bembel: 1 bembel_* names are set in the Ansible files
 Other runners without the plugin use the script `scripts/bembel-inventory --list` of the collection. It reads `BEMBEL_URL`, `BEMBEL_TOKEN` and `BEMBEL_QUERY`. It marks each value as unsafe, so Ansible never templates a value from Bembel.
 
 :::tip[Next]
+- [Start jobs after a join](/bembel/how-to/jobs-after-joins/)
 - [Ansible in the design](/bembel/design/integrations/#ansible)
 - [Inventory operations](/bembel/reference/api/#observed-facts-and-inventory)
 :::

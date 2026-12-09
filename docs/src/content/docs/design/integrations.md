@@ -190,13 +190,18 @@ compose:
 
 ### Jobs after joins
 
-:::note[Later]
-Webhooks come after the first release. Then a webhook on `branch.joined` can start a job in Event-Driven Ansible.
-:::
+A [webhook](/bembel/design/contract/#webhooks) on `branch.joined` starts a job in the runner of the team. The [how-to](/bembel/how-to/jobs-after-joins/) gives the recipes.
 
-- Bembel never starts a job by itself.
-- The event will carry the `fqdn` keys of the changed hosts; the rulebook passes them as `limit`.
+| Runner | Receiver | Signature header | Hosts of the job |
+|---|---|---|---|
+| ansible-rulebook with ansible-core | Rulebook `bembel.core.branch_joined`, source `ansible.eda.webhook` | `X-Bembel-Signature` | `hosts:` from `bembel_event_fqdns` |
+| AAP or AWX job template | EDA controller with `bembel.core.branch_joined_job_template`, action `run_job_template` | `X-Bembel-Signature` | `limit` |
+| Semaphore | Integration with an HMAC header | `X-Bembel-Hmac-Sha256` | From `BEMBEL_EVENT` |
+
+- Bembel never starts a job by itself. The runner holds the job and its credentials.
+- `branch.joined` carries `fqdns`: the sorted `fqdn` keys of the things that the join changed, at most 500. With more, `fqdns_truncated` is `true` and the job runs on all its hosts.
 - Only an event-started job sets `bembel_event_*` variables, as extra vars. The inventory never sets them.
+- A duplicate delivery starts the job again on the same hosts. Playbooks stay idempotent.
 
 ## Chef and Cinc
 
@@ -439,4 +444,4 @@ devices.csv:
 | Monitoring, discovery | L1 (Later) | Observed values |
 | DNS and DHCP servers | Export | Signed bundles out; later leases in |
 | Git state repository | Export | File sets out; later controller status in |
-| Ansible, Cinc | Client; L4 Later | Inventory and node data, facts and run reports; later jobs after joins |
+| Ansible, Cinc | Client; L4 | Inventory and node data, facts and run reports; jobs after joins through webhooks |

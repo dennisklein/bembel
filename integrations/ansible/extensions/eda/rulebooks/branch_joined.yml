@@ -1,0 +1,47 @@
+---
+# Runs a playbook with ansible-rulebook for each branch.joined event of
+# Bembel. The webhook of Bembel uses `signature: body-hmac`.
+#
+#   ansible-rulebook -r bembel.core.branch_joined -i inventory/bembel.yml \
+#     --env-vars BEMBEL_WEBHOOK_SECRET,BEMBEL_PLAYBOOK,BEMBEL_TLS_CERT,BEMBEL_TLS_KEY
+#
+# The playbook gets the bembel_event_* extra vars. It sets
+# `hosts: "{{ bembel_event_fqdns | default('bembel_all') }}"`.
+- name: Bembel joins
+  hosts: all
+  sources:
+    - name: Bembel webhook
+      ansible.eda.webhook:
+        host: 0.0.0.0
+        port: 5000
+        certfile: "{{ BEMBEL_TLS_CERT }}"
+        keyfile: "{{ BEMBEL_TLS_KEY }}"
+        hmac_secret: "{{ BEMBEL_WEBHOOK_SECRET }}"
+        hmac_algo: sha256
+        hmac_header: x-bembel-signature
+        hmac_format: hex
+  rules:
+    - name: Run on the changed hosts
+      condition: >-
+        event.payload.type == "bembel.branch.joined"
+        and event.payload.data.fqdns_truncated == false
+        and event.payload.data.fqdns is defined
+      action:
+        run_playbook:
+          name: "{{ BEMBEL_PLAYBOOK }}"
+          extra_vars:
+            bembel_event_id: "{{ event.payload.id }}"
+            bembel_event_space: "{{ event.payload.bembelspace }}"
+            bembel_event_seq: "{{ event.payload.bembelseq }}"
+            bembel_event_fqdns: "{{ event.payload.data.fqdns }}"
+    - name: Run on all hosts when the list is cut
+      condition: >-
+        event.payload.type == "bembel.branch.joined"
+        and event.payload.data.fqdns_truncated == true
+      action:
+        run_playbook:
+          name: "{{ BEMBEL_PLAYBOOK }}"
+          extra_vars:
+            bembel_event_id: "{{ event.payload.id }}"
+            bembel_event_space: "{{ event.payload.bembelspace }}"
+            bembel_event_seq: "{{ event.payload.bembelseq }}"

@@ -2,7 +2,7 @@
 title: Use Bembel with Cinc
 description: Read node data in recipes with the Ohai plugin bembel, and send run reports to the built-in data collector.
 sidebar:
-  order: 8
+  order: 9
 ---
 
 :::tip[What you learn]

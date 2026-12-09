@@ -1,0 +1,49 @@
+---
+# Launches a job template of AAP or AWX for each branch.joined event of
+# Bembel. Load the rulebook into the EDA controller as a project, and give
+# the activation a credential for the controller. The webhook of Bembel
+# uses `signature: body-hmac`.
+#
+# The job template needs "Prompt on launch" for Limit and for Variables.
+# Set the activation variables BEMBEL_WEBHOOK_SECRET,
+# BEMBEL_JOB_TEMPLATE and BEMBEL_ORGANIZATION.
+- name: Bembel joins
+  hosts: all
+  sources:
+    - name: Bembel webhook
+      ansible.eda.webhook:
+        host: 0.0.0.0
+        port: 5000
+        hmac_secret: "{{ BEMBEL_WEBHOOK_SECRET }}"
+        hmac_algo: sha256
+        hmac_header: x-bembel-signature
+        hmac_format: hex
+  rules:
+    - name: Launch on the changed hosts
+      condition: >-
+        event.payload.type == "bembel.branch.joined"
+        and event.payload.data.fqdns_truncated == false
+        and event.payload.data.fqdns is defined
+      action:
+        run_job_template:
+          name: "{{ BEMBEL_JOB_TEMPLATE }}"
+          organization: "{{ BEMBEL_ORGANIZATION }}"
+          job_args:
+            limit: "{{ event.payload.data.fqdns | join(',') }}"
+            extra_vars:
+              bembel_event_id: "{{ event.payload.id }}"
+              bembel_event_space: "{{ event.payload.bembelspace }}"
+              bembel_event_seq: "{{ event.payload.bembelseq }}"
+    - name: Launch on all hosts when the list is cut
+      condition: >-
+        event.payload.type == "bembel.branch.joined"
+        and event.payload.data.fqdns_truncated == true
+      action:
+        run_job_template:
+          name: "{{ BEMBEL_JOB_TEMPLATE }}"
+          organization: "{{ BEMBEL_ORGANIZATION }}"
+          job_args:
+            extra_vars:
+              bembel_event_id: "{{ event.payload.id }}"
+              bembel_event_space: "{{ event.payload.bembelspace }}"
+              bembel_event_seq: "{{ event.payload.bembelseq }}"

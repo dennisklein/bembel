@@ -234,7 +234,7 @@ The retire of a word removes its values from each main record, also from the rec
 4. Convert the holds of the branch: delete or cut each hold span that the branch allocates.
 5. Write the merged records and words into main, with history, in two phases. First each main record that changes its values or leaves main removes its rows in `thing_key`, `record_unique`, `edge_end`, `pool_span` and the pack tables. Then each merged record writes these rows, and the database constraints check them.
 6. Set the proposed things to `active` and their keys to active.
-7. Append the events of the merged changes, then `branch.joined`. They are contiguous in the event log.
+7. Append the events of the merged changes, then `branch.joined`. They are contiguous in the event log. `branch.joined` names `first_seq`, `last_seq`, `words_version`, the counts and `fqdns`: the `fqdn` keys of the changed things, at most 500, with `fqdns_truncated`.
 8. Store each new word release. Increase `words_version` when words changed.
 9. Update the findings and tasks of main.
 10. Set the branch to `joined`. Write the audit row and the outbox rows. Commit.

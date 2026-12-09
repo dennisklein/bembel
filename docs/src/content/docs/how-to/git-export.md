@@ -2,7 +2,7 @@
 title: Export files to a git repository
 description: Render facts from a pinned query as files, and let a pipeline in the state repository sync them with bembel exports sync and open a merge request.
 sidebar:
-  order: 9
+  order: 10
 ---
 
 :::tip[What you learn]
