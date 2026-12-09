@@ -130,7 +130,7 @@ The tests in `crates/server/tests/concurrency/` run real parallel transactions. 
 - `helm-unittest` suites in `deploy/helm/bembel/tests/`: pod security context, `automountServiceAccountToken: false`, NetworkPolicy egress, the init container `migrate`, `postgresql.mode: external` renders no `Cluster`, backup off renders no backup objects.
 - `helm template | kubeconform -strict` with pinned schemas for the CloudNativePG and Prometheus resources.
 - A `values.schema.json`, and a test that bad values fail.
-- (Later) A nightly job installs cert-manager, the barman-cloud plugin and an object store. It tests backup and a restore with `bembel admin restore-finish`.
+- The nightly cluster tier runs `deploy/dev/restore-test.sh`. It installs cert-manager, the barman-cloud plugin and a SeaweedFS S3 store, and takes a base backup. It restores to a point in time into a new cluster, runs `bembel admin restore-finish` and the smoke test. See [operations](/bembel/design/operations/#development-setup).
 
 ## CI
 

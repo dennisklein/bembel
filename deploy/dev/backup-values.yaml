@@ -1,0 +1,13 @@
+# Chart values over deploy/dev/values.yaml for the backup test: base
+# backups and the WAL archive go to the SeaweedFS store of seaweedfs.yaml.
+# restore-test.sh makes the secret bembel-s3.
+postgresql:
+  cnpg:
+    backup:
+      enabled: true
+      destinationPath: s3://bembel-backup/
+      endpointURL: http://seaweedfs.s3.svc.cluster.local:8333
+      # The store calculates checksums only when the request needs them.
+      sidecarEnv:
+        - {name: AWS_REQUEST_CHECKSUM_CALCULATION, value: when_required}
+        - {name: AWS_RESPONSE_CHECKSUM_VALIDATION, value: when_required}

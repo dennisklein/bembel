@@ -1,7 +1,8 @@
 name: Nightly
 
 # The slow test tiers: the property tests at full size, the concurrency
-# tier, the advisories of the dependencies and the cluster tier with kind.
+# tier, the advisories of the dependencies and the cluster tier with kind:
+# the smoke test, then a backup and a restore into a new cluster.
 # The release workflow calls this workflow as a gate. A pull request with
 # the label e2e runs the cluster tier.
 on:
@@ -127,6 +128,8 @@ jobs:
         run: deploy/dev/up.sh
       - name: Smoke test
         run: deploy/dev/smoke.sh
+      - name: Backup, point-in-time recovery into a new cluster, smoke test
+        run: deploy/dev/restore-test.sh
       - name: Show the state of the cluster
         if: failure()
         run: |
@@ -134,6 +137,9 @@ jobs:
           kubectl get events --all-namespaces --sort-by=.lastTimestamp || true
           kubectl describe pods || true
           kubectl get clusters.postgresql.cnpg.io --output yaml || true
+          kubectl get backups.postgresql.cnpg.io --output yaml || true
+          kubectl --namespace cnpg-system logs deployment/barman-cloud --tail=100 || true
+          kubectl --namespace s3 logs deployment/seaweedfs --tail=100 || true
           kubectl logs deployment/bembel --all-containers --tail=200 || true
           kubectl -n keycloak logs deployment/keycloak --tail=100 || true
       - name: Delete the kind cluster

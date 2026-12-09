@@ -329,6 +329,9 @@ run = "deploy/dev/up.sh"
 
 [tasks."dev:down"]
 run = "deploy/dev/down.sh"
+
+[tasks."dev:restore-test"]
+run = "deploy/dev/restore-test.sh"
 ```
 
 | Task | Does |
@@ -343,6 +346,7 @@ run = "deploy/dev/down.sh"
 | `mise run db:up`, `db:down` | Starts a PostgreSQL container for local mode and applies the migrations, or removes the container. |
 | `mise run dev:up` | Creates the kind cluster `bembel-dev` (see below). |
 | `mise run dev:down` | Deletes the kind cluster. |
+| `mise run dev:restore-test` | Tests a backup and a restore in the kind cluster (see below). |
 
 The SQL queries are checked at run time. The database tests run each query, so a build needs no database.
 
@@ -354,5 +358,15 @@ The SQL queries are checked at run time. The database tests run each query, so a
 4. Build the image `bembel:dev` and load it with `kind load docker-image`.
 5. Install the chart with `deploy/dev/values.yaml`: 1 replica, 1 database instance, no backup, ingress off, `service: {type: NodePort, nodePort: 30080}`, `publicUrl: http://localhost:8080`. The config sets `auth.issuer: http://localhost:8180/realms/dev`, `auth.discovery_url` to the Keycloak Service in the cluster, and `auth.allow_http_issuer: true`.
 6. Run `bembel admin bootstrap --team infra --oidc-group bembel-admins` in the cluster and print the URL.
+
+`mise run dev:restore-test` (`deploy/dev/restore-test.sh`) tests backup and restore in a new cluster from `dev:up`. The nightly cluster tier runs it after the smoke test. It does these steps:
+
+1. Install cert-manager and the barman-cloud plugin from their release manifests, at pinned versions.
+2. Start a SeaweedFS S3 store from `deploy/dev/seaweedfs.yaml`, with the bucket `bembel-backup`.
+3. Upgrade the chart with `deploy/dev/backup-values.yaml`: backup on. Wait for the WAL archive, then take a base backup.
+4. Write one mark before a target time and one mark after it. Wait until the WAL of the second mark is in the archive.
+5. Restore to the target time into `bembel-db-r1` with `replicaCount=0`. The first mark must be there, the second must not.
+6. Run `migrate status`, `admin check` and `admin restore-finish` with `deploy/helm/run-once.sh`.
+7. Scale up. The team `infra` of the backup must own the landscape. Then run the smoke test.
 
 Local mode without Kubernetes: `mise run db:up` starts PostgreSQL and applies the migrations. Then run `cargo run -p bembel -- server --config deploy/dev/bembel.local.yaml`. Tests: see [testing](/bembel/design/testing/).

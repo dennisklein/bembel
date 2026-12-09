@@ -67,6 +67,10 @@ run = "deploy/dev/up.sh"
 description = "Delete the kind cluster bembel-dev"
 run = "deploy/dev/down.sh"
 
+[tasks."dev:restore-test"]
+description = "Test a backup and a restore in the kind cluster bembel-dev"
+run = "deploy/dev/restore-test.sh"
+
 [tasks.docs]
 description = "Build the docs site"
 dir = "{{config_root}}/docs"
