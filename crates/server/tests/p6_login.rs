@@ -3,6 +3,7 @@
 
 mod p6_common;
 
+use bembel_core::SubjectKind;
 use bembel_server::AppState;
 use bembel_store::sqlx::{self, PgPool};
 use bembel_testkit::db;
@@ -243,6 +244,64 @@ async fn device_grant_round_trip(pool: PgPool) {
         get(&s, "/v1/me", &cli).await.status,
         StatusCode::UNAUTHORIZED
     );
+}
+
+#[sqlx::test(migrator = "bembel_store::MIGRATOR")]
+async fn a_new_team_takes_the_persons_of_its_group_at_once(pool: PgPool) {
+    let (issuer, s) = setup(pool).await;
+    issuer.auto_approve(true);
+    issuer.set_user(FakeUser::new(
+        "sub-alice",
+        "alice",
+        &["/bembel-infra", "/bembel-net"],
+    ));
+    let start = call(
+        &s,
+        Method::POST,
+        "/auth/login/device",
+        &Cred::Anonymous,
+        None,
+    )
+    .await;
+    let reply = device_poll(&s, start.body["device_code"].as_str().unwrap()).await;
+    assert_eq!(reply.status, StatusCode::OK, "{:?}", reply.body);
+    let cli = Cred::Cli(reply.body["session"].as_str().unwrap().to_owned());
+    let mut c = conn(&s).await;
+    sqlx::query(
+        "INSERT INTO grant_row (id, subject, role) \
+         SELECT gen_random_uuid(), id, 'admin' FROM team WHERE handle = 'infra'",
+    )
+    .execute(&mut *c)
+    .await
+    .unwrap();
+    // Another person logged in before without the group.
+    db::subject(&mut c, SubjectKind::Person, "bob", None).await;
+
+    // The team of a group comes after the login: the session has it at once.
+    let reply = post(
+        &s,
+        "/v1/teams",
+        &cli,
+        json!({"handle": "net", "oidc_group": "bembel-net", "title": "Network"}),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::CREATED, "{:?}", reply.body);
+    let me = get(&s, "/v1/me", &cli).await;
+    let teams: Vec<&str> = me.body["teams"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["handle"].as_str().unwrap())
+        .collect();
+    assert_eq!(teams, ["infra", "net"], "{:?}", me.body);
+    let members: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM subject_team st JOIN team t ON t.id = st.team \
+         WHERE t.handle = 'net'",
+    )
+    .fetch_one(&mut *c)
+    .await
+    .unwrap();
+    assert_eq!(members, 1);
 }
 
 #[sqlx::test(migrator = "bembel_store::MIGRATOR")]

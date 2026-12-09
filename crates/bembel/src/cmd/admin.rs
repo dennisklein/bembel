@@ -407,6 +407,18 @@ mod tests {
     #[sqlx::test(migrator = "bembel_store::MIGRATOR")]
     async fn bootstrap_runs_once(pool: PgPool) {
         let mut conn = pool.acquire().await.unwrap();
+        // A person logged in before the bootstrap, with the group and without.
+        for (handle, groups) in [("admin1", vec!["bembel-admins"]), ("viewer1", vec![])] {
+            sqlx::query(
+                "INSERT INTO subject (id, kind, handle, oidc_groups) VALUES ($1, 'person', $2, $3)",
+            )
+            .bind(to_uuid(Ulid::generate()))
+            .bind(handle)
+            .bind(groups)
+            .execute(&mut *conn)
+            .await
+            .unwrap();
+        }
         assert_eq!(
             bootstrap(&mut conn, "infra", "bembel-admins").await,
             Ok(Bootstrap::Done)
@@ -438,6 +450,15 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(roles, vec![("admin".to_owned(), None)]);
+        // The person with the group is in the team at once.
+        let members: Vec<String> = sqlx::query_scalar(
+            "SELECT s.handle FROM subject_team st JOIN subject s ON s.id = st.subject \
+             JOIN team t ON t.id = st.team WHERE t.handle = 'infra'",
+        )
+        .fetch_all(&mut *conn)
+        .await
+        .unwrap();
+        assert_eq!(members, ["admin1"]);
         let rows: i64 =
             sqlx::query_scalar("SELECT count(*) FROM audit WHERE operation = 'admin.bootstrap'")
                 .fetch_one(&mut *conn)

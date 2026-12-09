@@ -18,7 +18,9 @@ pub struct TeamRow {
     pub title: String,
 }
 
-/// Creates a team and its subject of kind `team`, with the same id.
+/// Creates a team and its subject of kind `team`, with the same id. Each
+/// person whose last groups claim holds the OIDC group of the team joins it
+/// at once. The caller tells the replicas that access changed.
 pub async fn create_team(conn: &mut Conn, team: &TeamRow) -> Result<(), sqlx::Error> {
     sqlx::query("INSERT INTO subject (id, kind, handle) VALUES ($1, 'team', $2)")
         .bind(team.id)
@@ -32,6 +34,15 @@ pub async fn create_team(conn: &mut Conn, team: &TeamRow) -> Result<(), sqlx::Er
         .bind(&team.title)
         .execute(&mut *conn)
         .await?;
+    sqlx::query(
+        "INSERT INTO subject_team (subject, team) \
+         SELECT id, $1 FROM subject \
+         WHERE kind = 'person' AND NOT disabled AND $2 = ANY (oidc_groups)",
+    )
+    .bind(team.id)
+    .bind(&team.oidc_group)
+    .execute(&mut *conn)
+    .await?;
     Ok(())
 }
 

@@ -17,7 +17,8 @@ Every client passes one access check in the engine: the web UI, the CLI, MCP, th
 | `agent` | A program that acts for one person: an external AI agent, the chat | Agent token | `agent:<person>/<name>` |
 | `system` | A built-in worker | — (fixed rights) | `system:<worker>` |
 
-- A person gets their handle from the claim `preferred_username` and their teams from the groups claim (`auth.groups_claim`). The person record keeps the teams of the last login. A session refresh reads them again, at most every 5 minutes.
+- A person gets their handle from the claim `preferred_username` and their teams from the groups claim (`auth.groups_claim`). The person record keeps the groups and teams of the last login. A session refresh reads them again, at most every 5 minutes.
+- A new team (`teams.create` or `bembel admin bootstrap`) takes its members at once from the kept groups. A person who logged in before the team exists needs no new login.
 - Keycloak is the reference provider in tests. Any OIDC provider with a groups claim works.
 - Events, history and audit rows store the subject id, for example `person:01JF5D2K8M7N6P5Q4R3S2T1V0W`. Names resolve at read time.
 

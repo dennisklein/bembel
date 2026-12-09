@@ -81,15 +81,18 @@ pub async fn teams_create(call: Call) -> Result<Answer> {
         oidc_group: body.oidc_group.clone(),
         title: body.title.clone(),
     };
+    // Persons whose last login had the group join the team at once.
     landscape::create_team(&mut tx, &team).await.db()?;
-    // Persons of the group join the team at their next login.
+    notify(&mut tx, None).await?;
     let answer = Answer::created(&Team {
         id: SubjectId::new(SubjectKind::Team, from_uuid(team.id)),
         handle: team.handle,
         oidc_group: team.oidc_group,
         title: team.title,
     })?;
-    call.commit(tx, answer).await
+    let answer = call.commit(tx, answer).await?;
+    crate::access::invalidate();
+    Ok(answer)
 }
 
 pub async fn services_create(call: Call) -> Result<Answer> {
@@ -179,7 +182,7 @@ pub async fn subjects_forget(call: Call) -> Result<Answer> {
     let pseudonym = format!("former-{}", hex::encode(secret::random_bytes::<4>()));
     sqlx::query(
         "UPDATE subject SET handle = $2, issuer = NULL, external_id = NULL, last_login = NULL, \
-           disabled = true WHERE id = $1",
+           oidc_groups = '{}', disabled = true WHERE id = $1",
     )
     .bind(id)
     .bind(&pseudonym)

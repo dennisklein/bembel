@@ -126,7 +126,7 @@ A record is the set of values that one space holds about one thing. A space has 
 ## Erasure
 
 - Events, history and audit rows store a subject only as its id. Names come from the `subject` table at read time.
-- `subjects.forget` pseudonymises a person. It sets the handle to `former-<8 hex>` and clears `issuer`, `external_id` and `last_login`. History then shows the pseudonym.
+- `subjects.forget` pseudonymises a person. It sets the handle to `former-<8 hex>` and clears `issuer`, `external_id`, `oidc_groups` and `last_login`. History then shows the pseudonym.
 - `subjects.forget` also deletes the team rows, tokens, sessions, follows, own screens, own queries and chats of the person. It disables the agents of the person.
 - Words hold persons as subject ids, never as names or e-mail addresses. Personal data stays in the directory.
 - An erasure is complete when the backups of that time expire (30 days). Erasure of record values is Later.

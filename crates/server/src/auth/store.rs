@@ -291,12 +291,18 @@ pub fn handle_of(username: &str) -> String {
     }
 }
 
-/// Sets the teams of a person from the groups claim. It gives the team ids.
+/// Sets the teams of a person from the groups claim and keeps the groups
+/// for teams that are made later. It gives the team ids.
 pub async fn set_teams(
     conn: &mut Conn,
     person: Uuid,
     groups: &[String],
 ) -> Result<Vec<Uuid>, sqlx::Error> {
+    sqlx::query("UPDATE subject SET oidc_groups = $2 WHERE id = $1")
+        .bind(person)
+        .bind(groups)
+        .execute(&mut *conn)
+        .await?;
     sqlx::query("DELETE FROM subject_team WHERE subject = $1")
         .bind(person)
         .execute(&mut *conn)
