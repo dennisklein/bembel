@@ -8941,6 +8941,81 @@ expression: document
           "ui"
         ]
       }
+    },
+    "/spaces/{space}/rebuild": {
+      "post": {
+        "operationId": "spaces.rebuild",
+        "tags": [
+          "spaces"
+        ],
+        "summary": "Replay the event log of a space and compare it with the state tables.",
+        "description": "The answer is a long-running operation. Its result is a rebuild report: the replay of the log of main in empty state, compared with the tables `record`, `word` and `word_release`. The operation reads one snapshot and writes nothing. A difference names the table, the key and the column, never a value.",
+        "parameters": [
+          {
+            "name": "space",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,15}$",
+              "description": "The name of the space."
+            },
+            "description": "The name of the space."
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Accepted: the work goes on; read it with `operations.get`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperationStatus"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "x-bembel-access": {
+          "permission": "landscape.admin",
+          "space": "landscape"
+        },
+        "x-bembel-agents": false,
+        "x-bembel-auth": [
+          "session",
+          "personal",
+          "service",
+          "agent",
+          "jwt"
+        ],
+        "x-bembel-idempotency": "required",
+        "x-bembel-timeout": 30,
+        "x-bembel-clients": [
+          "rest",
+          "cli",
+          "ui"
+        ]
+      }
     }
   },
   "components": {

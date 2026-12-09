@@ -3721,11 +3721,12 @@ List, create and change spaces.
 Usage: bembel spaces <COMMAND>
 
 Commands:
-  list    List the spaces that the caller can read.
-  get     Get one space.
-  create  Create a space with the words of its packs.
-  update  Change the title or the settings of a space.
-  help    Print this message or the help of the given subcommand(s)
+  list     List the spaces that the caller can read.
+  get      Get one space.
+  create   Create a space with the words of its packs.
+  update   Change the title or the settings of a space.
+  rebuild  Replay the event log of a space and compare it with the state tables.
+  help     Print this message or the help of the given subcommand(s)
 
 Options:
   -h, --help  Print help
@@ -3856,3 +3857,37 @@ Options:
           Print help (see a summary with '-h')
 
 Operation spaces.update: PATCH /v1/spaces/{space}
+
+$ bembel spaces rebuild --help
+Replay the event log of a space and compare it with the state tables.
+
+The answer is a long-running operation. Its result is a rebuild report: the replay of the log of main in empty state, compared with the tables `record`, `word` and `word_release`. The operation reads one snapshot and writes nothing. A difference names the table, the key and the column, never a value.
+
+Usage: bembel spaces rebuild [OPTIONS] --space <SPACE>
+
+Options:
+      --space <SPACE>
+          The name of the space.
+
+      --idempotency-key <IDEMPOTENCY_KEY>
+          The idempotency key: 8 to 255 characters. A retry with the same key and input gives the first answer. When it is missing, a new key is made.
+
+  -o, --output <FORM>
+          The output form. Default: table on a terminal, else json.
+          
+          [possible values: table, json, yaml]
+
+      --url <URL>
+          The base URL of the server, for example https://bembel.example.org.
+          
+          [env: BEMBEL_URL]
+
+      --token <TOKEN>
+          A bmb_* token.
+          
+          [env: BEMBEL_TOKEN]
+
+  -h, --help
+          Print help (see a summary with '-h')
+
+Operation spaces.rebuild: POST /v1/spaces/{space}/rebuild

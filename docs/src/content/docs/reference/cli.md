@@ -2459,3 +2459,22 @@ Operation `spaces.update`: `PATCH /v1/spaces/{space}`.
 
 [Common flags](#common-flags): `--json`, `--file`, `--output`, `--url`, `--token`.
 
+### bembel spaces rebuild
+
+Replay the event log of a space and compare it with the state tables.
+
+The answer is a long-running operation. Its result is a rebuild report: the replay of the log of main in empty state, compared with the tables `record`, `word` and `word_release`. The operation reads one snapshot and writes nothing. A difference names the table, the key and the column, never a value.
+
+```text
+bembel spaces rebuild [OPTIONS] --space <SPACE>
+```
+
+Operation `spaces.rebuild`: `POST /v1/spaces/{space}/rebuild`.
+
+| Flag | Meaning |
+|---|---|
+| `--space <SPACE>` | The name of the space. Required. |
+| `--idempotency-key <IDEMPOTENCY_KEY>` | The idempotency key: 8 to 255 characters. A retry with the same key and input gives the first answer. When it is missing, a new key is made. |
+
+[Common flags](#common-flags): `--output`, `--url`, `--token`.
+

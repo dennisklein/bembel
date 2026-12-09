@@ -3,6 +3,7 @@
 
 use bembel_core::Permission;
 use bembel_core::dto::commands::SpacePath;
+use bembel_core::dto::contract::OperationStatus;
 use bembel_core::dto::words::{SpaceCreate, SpaceUpdate};
 use bembel_core::page::Page;
 use bembel_core::space::Space;
@@ -65,6 +66,25 @@ pub fn operations() -> Vec<Operation> {
                 "/spaces/{space}",
                 Access::Space(Permission::SpaceAdmin, From::Path),
                 Response::Json(200, schema_of::<Space>),
+            )
+        },
+        Operation {
+            path: Some(schema_of::<SpacePath>),
+            headers: &[Header::IdempotencyKey],
+            idempotency: Idempotency::Required,
+            agents: false,
+            summary: "Replay the event log of a space and compare it with the state tables.",
+            description: "The answer is a long-running operation. Its result is a rebuild \
+                          report: the replay of the log of main in empty state, compared \
+                          with the tables `record`, `word` and `word_release`. The \
+                          operation reads one snapshot and writes nothing. A difference \
+                          names the table, the key and the column, never a value.",
+            ..Operation::new(
+                "spaces.rebuild",
+                Method::Post,
+                "/spaces/{space}/rebuild",
+                Access::Space(Permission::LandscapeAdmin, From::Landscape),
+                Response::Json(202, schema_of::<OperationStatus>),
             )
         },
     ]

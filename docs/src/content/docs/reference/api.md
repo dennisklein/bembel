@@ -195,7 +195,7 @@ A webhook sends the main events of its spaces to one HTTPS receiver. The [contra
 | `spaces.get` | `GET /v1/spaces/{space}` | — | Space | `space.read` | none |
 | `spaces.create` † | `POST /v1/spaces` | `name`, `title`, `kind`, `owner_team`, `packs` | Space | `landscape.admin` | required |
 | `spaces.update` † | `PATCH /v1/spaces/{space}` | `title`, `settings` (join policy, direct-main policy, profile gates, `languages`, `chat`) | Space | `space.admin` | optional |
-| `spaces.rebuild` † (Later) | `POST /v1/spaces/{space}/rebuild` | — | Operation | `landscape.admin` | required |
+| `spaces.rebuild` † | `POST /v1/spaces/{space}/rebuild` | — | Operation; its result is a rebuild report | `landscape.admin` | required |
 | `audit.list` † | `GET /v1/audit` | `reason` (required), `table`, `actor`, `operation`, `space`, `from`, `to`, page | Page of audit rows. Each call writes an `audit_access` row. | `audit.read`, session only | none |
 
 ## Chat
