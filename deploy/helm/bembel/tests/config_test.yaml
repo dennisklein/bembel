@@ -48,3 +48,9 @@ tests:
           path: data["bembel.yaml"]
           pattern: "outbound:\\n  allow_private:\\n  - 10.20.0.0/16\\n  deny:\\n  - 10.244.0.0/16\\n  - 10.96.0.0/12"
       - notMatchRegex: {path: 'data["bembel.yaml"]', pattern: "secret_key_file"}
+
+  - it: names the webhook key by its file
+    set:
+      webhooks: {secretKey: {existingSecret: bembel-webhooks, key: key}}
+    asserts:
+      - matchRegex: {path: 'data["bembel.yaml"]', pattern: "webhooks:\\n  secret_key_file: /run/secrets/webhooks/key"}

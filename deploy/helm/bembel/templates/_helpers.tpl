@@ -83,6 +83,12 @@ server.
     name: {{ $v.exports.signingKey.existingSecret }}
     items:
       - {key: {{ $v.exports.signingKey.key }}, path: export/ed25519.pem}
+{{- if $v.webhooks.secretKey.existingSecret }}
+- secret:
+    name: {{ $v.webhooks.secretKey.existingSecret }}
+    items:
+      - {key: {{ $v.webhooks.secretKey.key }}, path: webhooks/key}
+{{- end }}
 {{- range $name, $c := $v.credentials }}
 - secret:
     name: {{ $c.existingSecret }}
@@ -130,6 +136,9 @@ server.
     "allow_private" $v.outbound.allowPrivate
     "deny" $v.outbound.deny)
 -}}
+{{- if $v.webhooks.secretKey.existingSecret -}}
+{{- $_ := set $base "webhooks" (dict "secret_key_file" "/run/secrets/webhooks/key") -}}
+{{- end -}}
 {{- toYaml (mustMergeOverwrite $base (deepCopy $v.config)) -}}
 {{- end -}}
 

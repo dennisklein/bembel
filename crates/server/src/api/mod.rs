@@ -15,6 +15,7 @@ pub mod operations;
 pub mod records;
 pub mod screens;
 pub mod spaces;
+pub mod webhooks;
 pub mod words;
 
 /// All handlers.
@@ -30,6 +31,7 @@ pub fn routes() -> Vec<Route> {
         screens::routes(),
         observations::routes(),
         exports::routes(),
+        webhooks::routes(),
         operations::routes(),
         access::routes(),
         spaces::routes(),

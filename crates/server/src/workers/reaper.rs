@@ -44,6 +44,7 @@ impl Worker for Reaper {
         step("sessions", auth::sweep(state).await);
         step("idempotency", idempotency::sweep(state).await);
         step("outbox", outbox::sweep(state).await);
+        step("webhook deliveries", crate::webhooks::sweep(state).await);
         step("operations", api::operations::reap(state).await);
         step("gauges", gauges(state).await);
         first.map_or(Ok(()), Err)

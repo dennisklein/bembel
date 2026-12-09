@@ -43,6 +43,7 @@ The binary `bembel` holds the server, the migrations, the helpers of the operato
 | [`bembel inventory`](#bembel-inventory) | Read inventory data for Ansible and for Chef or Cinc. |
 | [`bembel exports`](#bembel-exports) | Manage export targets and sync a git export into a work tree. |
 | [`bembel imports`](#bembel-imports) | Import command files into new branches. |
+| [`bembel webhooks`](#bembel-webhooks) | Send the events of spaces to receivers, and read the deliveries. |
 | [`bembel operations`](#bembel-operations) | Read the state of long-running operations. |
 | [`bembel openapi`](#bembel-openapi) | Read the OpenAPI document of the contract. |
 | [`bembel me`](#bembel-me) | Read the actor of the call and its permissions. |
@@ -1825,6 +1826,142 @@ Operation `imports.create`: `POST /v1/spaces/{space}/imports`.
 | `--space <SPACE>` | The name of the space. Required. |
 | `--idempotency-key <IDEMPOTENCY_KEY>` | The idempotency key: 8 to 255 characters. A retry with the same key and input gives the first answer. When it is missing, a new key is made. |
 | `--file <PATH>` | The command file to upload. Required. |
+
+[Common flags](#common-flags): `--output`, `--url`, `--token`.
+
+## bembel webhooks
+
+Send the events of spaces to receivers, and read the deliveries.
+
+### bembel webhooks list
+
+List the webhooks whose spaces the caller administers.
+
+```text
+bembel webhooks list [OPTIONS]
+```
+
+Operation `webhooks.list`: `GET /v1/webhooks`.
+
+| Flag | Meaning |
+|---|---|
+| `--space <SPACE>` | Only the webhooks of this space. |
+
+[Common flags](#common-flags): `--output`, `--url`, `--token`.
+
+### bembel webhooks create
+
+Create a webhook. The answer shows the secret only once.
+
+The caller becomes the owner. Each delivery reads the event with the read rights of the owner. A new webhook sends only events after its creation.
+
+```text
+bembel webhooks create [OPTIONS]
+```
+
+Operation `webhooks.create`: `POST /v1/webhooks`.
+
+| Flag | Meaning |
+|---|---|
+| `--url-id <URL_ID>` | The `https` URL of the receiver. |
+| `--spaces <VALUE>...` | The spaces whose events the webhook sends. At least one. Repeat the flag for each value. |
+| `--types <VALUE>...` | Event types without the prefix `bembel.`; a trailing `*` matches a prefix. Empty: all types. Repeat the flag for each value. |
+| `--branches <VALUE>` | `main` (default) or `all`: the branches that the owner can read. Values: `main`, `all`. |
+| `--signature <VALUE>` | `standard` (default) or `body-hmac`. Values: `standard`, `body-hmac`. |
+
+[Common flags](#common-flags): `--json`, `--file`, `--output`, `--url`, `--token`.
+
+### bembel webhooks update
+
+Change the URL or the types of a webhook, or enable or disable it.
+
+Enabling resumes at the failed event. A new URL from another subject makes that subject the owner.
+
+```text
+bembel webhooks update [OPTIONS] --hook <HOOK>
+```
+
+Operation `webhooks.update`: `PATCH /v1/webhooks/{hook}`.
+
+| Flag | Meaning |
+|---|---|
+| `--hook <HOOK>` | The hook in the path. Required. |
+| `--idempotency-key <IDEMPOTENCY_KEY>` | The idempotency key: 8 to 255 characters. A retry with the same key and input gives the first answer. When it is missing, a new key is made. |
+| `--url-id <URL_ID>` | A new `https` URL of the receiver. From another subject, it makes that subject the owner. |
+| `--types <VALUE>...` | New event types; an empty list is all types. Repeat the flag for each value. |
+| `--enabled [<BOOL>]` | `true` resumes a disabled webhook at its failed event. Values: `true`, `false`. |
+
+[Common flags](#common-flags): `--json`, `--file`, `--output`, `--url`, `--token`.
+
+### bembel webhooks delete
+
+Delete a webhook with its delivery log.
+
+```text
+bembel webhooks delete [OPTIONS] --hook <HOOK>
+```
+
+Operation `webhooks.delete`: `DELETE /v1/webhooks/{hook}`.
+
+| Flag | Meaning |
+|---|---|
+| `--hook <HOOK>` | The hook in the path. Required. |
+
+[Common flags](#common-flags): `--output`, `--url`, `--token`.
+
+### bembel webhooks rotate-secret
+
+Give a webhook a new secret. The answer shows it only once.
+
+For one day each delivery also signs with the old secret.
+
+```text
+bembel webhooks rotate-secret [OPTIONS] --hook <HOOK>
+```
+
+Operation `webhooks.rotate-secret`: `POST /v1/webhooks/{hook}/rotate-secret`.
+
+| Flag | Meaning |
+|---|---|
+| `--hook <HOOK>` | The hook in the path. Required. |
+
+[Common flags](#common-flags): `--output`, `--url`, `--token`.
+
+### bembel webhooks deliveries
+
+List the deliveries of a webhook with their attempts, newest first.
+
+```text
+bembel webhooks deliveries [OPTIONS] --hook <HOOK>
+```
+
+Operation `webhooks.deliveries`: `GET /v1/webhooks/{hook}/deliveries`.
+
+| Flag | Meaning |
+|---|---|
+| `--hook <HOOK>` | The hook in the path. Required. |
+| `--page-size <NUMBER>` | The items on one page: 100 by default, at most 1000. |
+| `--page-token <PAGE_TOKEN>` | The `next_page_token` of the page before. |
+
+[Common flags](#common-flags): `--output`, `--url`, `--token`.
+
+### bembel webhooks redeliver
+
+Send the event of a delivery again.
+
+A new delivery with the same body and the same `webhook-id`. It does not move the cursor of the webhook.
+
+```text
+bembel webhooks redeliver [OPTIONS] --hook <HOOK> --delivery <DELIVERY>
+```
+
+Operation `webhooks.redeliver`: `POST /v1/webhooks/{hook}/deliveries/{delivery}/redeliver`.
+
+| Flag | Meaning |
+|---|---|
+| `--hook <HOOK>` | The hook in the path. Required. |
+| `--delivery <DELIVERY>` | The delivery in the path. Required. |
+| `--idempotency-key <IDEMPOTENCY_KEY>` | The idempotency key: 8 to 255 characters. A retry with the same key and input gives the first answer. When it is missing, a new key is made. |
 
 [Common flags](#common-flags): `--output`, `--url`, `--token`.
 

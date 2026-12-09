@@ -1,0 +1,13 @@
+{
+  "secret": "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw",
+  "id": "dc1/cfg/48230",
+  "timestamp": 1793000000,
+  "body": "{\"specversion\":\"1.0\",\"id\":\"dc1/cfg/48230\",\"type\":\"bembel.branch.joined\",\"bembelspace\":\"cfg\",\"bembelseq\":48230,\"data\":{\"fqdns\":[\"cn-017.example.org\",\"cn-018.example.org\"],\"fqdns_truncated\":false}}",
+  "headers": {
+    "webhook-id": "dc1/cfg/48230",
+    "webhook-timestamp": "1793000000",
+    "webhook-signature": "v1,LchxGPBT3EE/DqCrLUDjgxquAKMRSa1gJCaHgvNeam4=",
+    "x-bembel-signature": "sha256=96ddbe75b4ebcd3e599bdc39ae45b6b4513eb2ee779633e3d2b0db11b1baca9e",
+    "x-bembel-hmac-sha256": "96ddbe75b4ebcd3e599bdc39ae45b6b4513eb2ee779633e3d2b0db11b1baca9e"
+  }
+}

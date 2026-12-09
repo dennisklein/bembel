@@ -207,6 +207,30 @@
         ]
       }
     },
+    "webhooks": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "secretKey": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "existingSecret": {
+              "type": "string",
+              "description": "A Secret in the namespace of the release. Empty: no webhooks."
+            },
+            "key": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "existingSecret",
+            "key"
+          ]
+        }
+      }
+    },
     "outbound": {
       "type": "object",
       "additionalProperties": false,

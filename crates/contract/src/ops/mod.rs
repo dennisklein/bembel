@@ -15,6 +15,7 @@ pub mod operations;
 pub mod records;
 pub mod screens;
 pub mod spaces;
+pub mod webhooks;
 pub mod words;
 
 /// All entries.
@@ -30,6 +31,7 @@ pub fn all() -> Vec<Operation> {
         screens::operations(),
         observations::operations(),
         exports::operations(),
+        webhooks::operations(),
         operations::operations(),
         access::operations(),
         spaces::operations(),

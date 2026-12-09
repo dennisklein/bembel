@@ -243,7 +243,7 @@ The retire of a word removes its values from each main record, also from the rec
 - With the two phases, a branch can move or swap keys, unique values, spans and edge ends between records. A span on main gets the size of the span of the holder on the branch.
 - The data step reads the registry rows of the referenced things and of the things of facets with a share lock. A join of another space that ends such a thing (retire, discard, merge) waits for this join. Or this join waits for that join and sees the end: the hash changes, and the join gives `409 join.stale`.
 
-The transaction runs with `SET LOCAL statement_timeout` set to `join.timeout`. After the commit, the workers start what follows from the outbox: export builds; later webhooks and adapter actions.
+The transaction runs with `SET LOCAL statement_timeout` set to `join.timeout`. After the commit, the workers start what follows from the outbox: export builds and webhook deliveries; later adapter actions.
 
 ## Idempotency and ordering
 

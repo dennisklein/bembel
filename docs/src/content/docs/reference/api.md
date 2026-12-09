@@ -157,19 +157,17 @@ Word changes are commands: `word.put`, `word.deprecate`, `word.retire`, `word.pu
 
 ## Webhooks
 
-:::note[Later]
-Webhooks come after the first release.
-:::
+A webhook sends the main events of its spaces to one HTTPS receiver. The [contract](/bembel/design/contract/#webhooks) gives the delivery rules and the signatures. Each operation needs `space.admin` in each space of the webhook; a caller that reads none of them gets `404`.
 
 | Operation | Method and path | Input | Output | Access | Key |
 |---|---|---|---|---|---|
-| `webhooks.list` † | `GET /v1/webhooks` | `space` | Webhooks | `space.admin` | none |
-| `webhooks.create` † | `POST /v1/webhooks` | `url`, `spaces[]`, `types[]`, `branches`, `signature` | Webhook with secret (shown once) | `space.admin` in each space | none |
+| `webhooks.list` † | `GET /v1/webhooks` | `space` | Page of webhooks | `space.admin` | none |
+| `webhooks.create` † | `POST /v1/webhooks` | `url`, `spaces[]`, `types[]`, `branches`, `signature` | `201`, webhook with `secret` (shown once) | `space.admin` in each space | none |
 | `webhooks.update` † | `PATCH /v1/webhooks/{hook}` | `url`, `types[]`, `enabled` | Webhook | `space.admin` | optional |
-| `webhooks.delete` † | `DELETE /v1/webhooks/{hook}` | — | — | `space.admin` | none |
-| `webhooks.rotate-secret` † | `POST /v1/webhooks/{hook}/rotate-secret` | — | New secret | `space.admin` | none |
-| `webhooks.deliveries` † | `GET /v1/webhooks/{hook}/deliveries` | page | Attempts | `space.admin` | none |
-| `webhooks.redeliver` † | `POST /v1/webhooks/{hook}/deliveries/{delivery}/redeliver` | — | Delivery | `space.admin` | required |
+| `webhooks.delete` † | `DELETE /v1/webhooks/{hook}` | — | `204` | `space.admin` | none |
+| `webhooks.rotate-secret` † | `POST /v1/webhooks/{hook}/rotate-secret` | — | New `secret`, `old_secret_until` | `space.admin` | none |
+| `webhooks.deliveries` † | `GET /v1/webhooks/{hook}/deliveries` | page | Page of deliveries with their attempts, newest first | `space.admin` | none |
+| `webhooks.redeliver` † | `POST /v1/webhooks/{hook}/deliveries/{delivery}/redeliver` | — | New manual delivery | `space.admin` | required |
 
 ## Access and admin
 

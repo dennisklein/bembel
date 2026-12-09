@@ -18,7 +18,7 @@ Bembel is an API-first, self-hosted source of truth for the records of an IT dep
 | Database | PostgreSQL 16 or later. It holds all state. | CloudNativePG `Cluster` |
 | Web UI | A Svelte 5 single-page app. It is built to static files and embedded in the binary. It uses only the generated contract client. | In the browser, served by the server |
 | CLI | `bembel <group> <verb>`. The command tree comes from the operation registry. | Workstations, CI jobs |
-| Workers | Background jobs in each server process: exports, rule runs, reaper. Later also webhooks, adapters and the projector. | Inside the server |
+| Workers | Background jobs in each server process: exports, webhook deliveries, rule runs, reaper. Later also adapters and the projector. | Inside the server |
 | Adapters | Code that the workers run for each foreign space or tool. Later. | Inside the server |
 | Puller | `bembel puller`: pulls a signed bundle, checks it, installs it, reports. | On each DNS and DHCP server |
 | Ansible collection | `bembel.core`: inventory plugin, fact callback. | Ansible controller |
@@ -120,7 +120,7 @@ The chat and the workers call operations through the same dispatch, steps 2 to 1
 | Change sets | One id, one branch per space, holds, profile gates | Order gates, check gates |
 | Rules | CEL over an in-memory snapshot, profiles, nightly full run | — |
 | Primitives and packs | All seven primitives; Network pack; Physical pack | Power feeds A and B, phase balance, chassis bays, cable trace, breakouts, VIP and anycast addresses, views `ip-map` and `prefix-tree` |
-| Contract | REST, OpenAPI 3.1, CLI, `events.list`, words JSON Schema, MCP with a small tool set | Landscape feed, SSE, webhooks, space OpenAPI, MCP OAuth, `records.aggregate` |
+| Contract | REST, OpenAPI 3.1, CLI, `events.list`, webhooks, words JSON Schema, MCP with a small tool set | Landscape feed, SSE, space OpenAPI, MCP OAuth, `records.aggregate` |
 | Access | OIDC login; personal, service, agent and node tokens; roles, grants, audit; `subjects.forget` | — |
 | Ansible | Inventory plugin, fact callback, `bembel lint ansible` | Jobs that a join starts |
 | Cinc | Ohai plugin, data collector endpoint | Data bags |

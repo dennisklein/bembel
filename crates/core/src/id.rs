@@ -566,6 +566,16 @@ prefixed_id!(
     "build"
 );
 prefixed_id!(
+    /// A webhook.
+    WebhookId,
+    "hook"
+);
+prefixed_id!(
+    /// One delivery of an event to a webhook.
+    DeliveryId,
+    "dlv"
+);
+prefixed_id!(
     /// One call. Logs, audit rows and problems carry it.
     CallId,
     "call"

@@ -12,6 +12,10 @@ pub const GROUPS: &[(&str, &str)] = &[
         "exports",
         "Manage export targets, their builds and their bundles.",
     ),
+    (
+        "webhooks",
+        "Send the events of spaces to receivers, and read the deliveries.",
+    ),
     ("imports", "Import command files into new branches."),
     ("screens", "Save, read and share screens."),
     ("queries", "Save and run team queries."),

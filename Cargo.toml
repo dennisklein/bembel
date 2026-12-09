@@ -38,6 +38,7 @@ data-encoding = "2.11.1"
 ed25519-dalek = { version = "3.0.0", features = ["pem", "pkcs8"] }
 futures = "0.3.34"
 hex = "0.4.3"
+hmac = "0.13.0"
 http = "1.6.0"
 http-body-util = "0.1.5"
 insta = { version = "1.49.0", features = ["json", "yaml"] }

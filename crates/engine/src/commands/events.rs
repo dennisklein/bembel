@@ -176,6 +176,30 @@ impl Engine {
         space: &SpaceName,
         query: &EventsQuery,
     ) -> Result<EventList> {
+        self.events_read(actor, space, query, actor.is_agent())
+            .await
+    }
+
+    /// The events of `events.list` for a webhook delivery: the read rights
+    /// of the owner, and `[redacted]` for the values of `sensitive` and
+    /// `secret-ref` fields, as for an agent. A delivery leaves the
+    /// instance, so it holds no such value.
+    pub async fn events_for_delivery(
+        &self,
+        owner: &Actor,
+        space: &SpaceName,
+        query: &EventsQuery,
+    ) -> Result<EventList> {
+        self.events_read(owner, space, query, true).await
+    }
+
+    async fn events_read(
+        &self,
+        actor: &Actor,
+        space: &SpaceName,
+        query: &EventsQuery,
+        redact: bool,
+    ) -> Result<EventList> {
         let size = PageParams {
             page_size: query.page_size,
             page_token: None,
@@ -242,7 +266,7 @@ impl Engine {
         .fetch_all(&mut *conn)
         .await
         .db()?;
-        let words = if actor.is_agent() {
+        let words = if redact {
             let branches = lines.iter().map(|l| l.branch);
             Some(EventWords::load(&mut conn, space, row.id, branches).await?)
         } else {

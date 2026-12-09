@@ -95,7 +95,7 @@ The [API reference](/bembel/reference/api/#problems) lists each `code` with its 
 - A retry with the same key and fingerprint returns the stored answer with `Idempotent-Replayed: true`. The same key with another fingerprint gives `422 idempotency.mismatch`.
 - A retry while the first call runs waits up to 5 s, then gets `409 idempotency.in-progress`.
 - A failed call (4xx, 5xx) stores nothing. Keys are per subject (primary key `(subject, key)`) and live 24 hours.
-- An operation whose answer holds a secret has `idempotency: none`: `tokens.create`, `tokens.enroll`, `tokens.rotate`, and later `webhooks.create` and `webhooks.rotate-secret`. A stored answer never holds a secret.
+- An operation whose answer holds a secret has `idempotency: none`: `tokens.create`, `tokens.enroll`, `tokens.rotate`, `webhooks.create` and `webhooks.rotate-secret`. A stored answer never holds a secret.
 - A call with `dry_run: true` needs no key and stores nothing.
 
 ## Operations
@@ -113,7 +113,8 @@ The registry is the full list. The [API reference](/bembel/reference/api/) comes
 | Observations, drift, inventory | `/v1/spaces/{space}/observations`, `…/drift`, `…/inventory`, `/v1/integrations/chef/data-collector` | [Integrations](/bembel/design/integrations/) |
 | Exports, imports, operations | `/v1/spaces/{space}/exports`, `…/imports`, `/v1/operations` | [Integrations](/bembel/design/integrations/) |
 | Access and admin | `/v1/me`, `/v1/teams`, `/v1/grants`, `/v1/services`, `/v1/agents`, `/v1/tokens`, `/v1/subjects`, `/v1/spaces`, `/v1/audit` | [Access](/bembel/design/access/) |
-| Later: adapters, webhooks, chat, atlas | `/v1/adapters`, `/v1/webhooks`, `/v1/chats`, `/v1/atlas` | [Integrations](/bembel/design/integrations/), [chat](/bembel/design/chat/), [atlas](/bembel/design/atlas/) |
+| Webhooks | `/v1/webhooks`, `…/deliveries` | [Contract](/bembel/design/contract/#webhooks) |
+| Later: adapters, chat, atlas | `/v1/adapters`, `/v1/chats`, `/v1/atlas` | [Integrations](/bembel/design/integrations/), [chat](/bembel/design/chat/), [atlas](/bembel/design/atlas/) |
 
 A record in an answer:
 
@@ -155,7 +156,7 @@ CREATE TABLE outbox (
 ```
 
 :::note[Later]
-A landscape feed over all spaces, SSE streams and webhooks come after the first release.
+A landscape feed over all spaces and SSE streams come after the first release.
 :::
 
 ### Event envelope
@@ -187,23 +188,52 @@ Events use CloudEvents 1.0 in JSON.
 | Branches | `branch.opened`, `branch.review-requested`, `branch.approved`, `branch.rejected`, `branch.joined`, `branch.closed`, `conflict.resolved` |
 | Change sets and holds | `change-set.opened`, `change-set.stopped`, `hold.created`, `hold.extended`, `hold.converted`, `hold.released`, `hold.expired` |
 | Facts | `drift.detected`, `drift.cleared`, `task.opened`, `task.closed` |
-| Integration | `export.built`, `export.failed`, `export.deployed`, `request.created`; later `adapter.failed`, `webhook.disabled` |
+| Integration | `export.built`, `export.failed`, `export.deployed`, `request.created`, `webhook.disabled`; later `adapter.failed` |
 | Spaces | `space.restored` |
 
 Observations do not make events. Drift changes do.
 
 ## Webhooks
 
-:::note[Later]
-Webhooks come after the first release. These rules apply then.
-:::
+A webhook sends the events of its spaces to one receiver, for example a rulebook of Event-Driven Ansible. The [jobs after joins](/bembel/design/integrations/#jobs-after-joins) give the recipes.
 
-- A webhook has an owner subject. It names a URL, spaces, event types and branches (default `main`). Each delivery checks the read rights of the owner for the space and branch of the event.
-- The URL must be `https`. The [outbound client](/bembel/design/operations/#credentials) sends each call.
-- Signature: the Standard Webhooks scheme, with `webhook-id`, `webhook-timestamp` and `webhook-signature`. Option `signature: body-hmac` also sends `X-Bembel-Signature: sha256=<hex>`; it has no replay protection.
-- One delivery is one event with 9 attempts: now, then 5 s, 30 s, 2 min, 10 min, 30 min, 2 h, 6 h, 24 h. Success is any `2xx` within 10 s. The next event goes only after the current one succeeds.
-- When the last attempt fails, the webhook goes to `disabled` and its owner gets `webhook.disabled`. No event is skipped. Enabling resumes at the failed event.
-- A receiver drops duplicates by `webhook-id`.
+```text
+join ──► event dc1/cfg/48230 (branch.joined)
+              │
+webhook sender: read events after the cursor, with the rights of the owner
+              │
+              ├─► POST CloudEvent + signature ──► receiver
+              │◄── 2xx within 10 s
+              ▼
+delivery "delivered", cursor = 48230, next event
+```
+
+| Rule | Content |
+|---|---|
+| Owner | The subject that creates the webhook: a person or a service. A change of the URL by another admin makes that admin the owner. Each delivery reads the events with the read rights of the owner. |
+| Scope | Spaces (at most 20), event types (`branch.joined` or a group such as `record.*`; empty is all) and branches (`main` or `all`). Only `space.admin` of each space manages the webhook. |
+| URL | `https` only. The [outbound client](/bembel/design/operations/#outbound-calls) checks the URL at create and at each call. |
+| Body | The CloudEvent of the [event envelope](#event-envelope). `sensitive` and `secret-ref` values are `[redacted]`, as for an agent: a delivery leaves the instance. |
+| Order | One delivery is one event. The next event of a space goes only after the current one succeeds. Spaces go in parallel. |
+| Attempts | 9: now, then after 5 s, 30 s, 2 min, 10 min, 30 min, 2 h, 6 h and 24 h. Success is any `2xx` within 10 s. The answer is cut to 64 KiB. |
+| Dead letter | When the last attempt fails, the delivery is `dead`, the webhook goes to `disabled` and the space gets `webhook.disabled`. No event is skipped. Enabling resumes at the dead delivery with 9 new attempts. |
+| Delivery log | `webhooks.deliveries` lists each delivery with its attempts: time, status, error, duration. `webhooks.redeliver` sends the event of a delivery again; it does not move the cursor. Delivered deliveries stay for `webhooks.delivery_retention`. |
+| Duplicates | A lost lease or a lost answer can send an event twice. A receiver drops duplicates by `webhook-id`, which is the event id. |
+
+#### Signatures
+
+The secret is `whsec_` and 32 random bytes in Base64. `webhooks.create` and `webhooks.rotate-secret` show it once. The server seals it with `webhooks.secret_key_file`. After a rotation the old secret also signs for 1 day.
+
+| Header | Value | For |
+|---|---|---|
+| `webhook-id` | The event id, for example `dc1/cfg/48230` | Standard Webhooks |
+| `webhook-timestamp` | Unix seconds of the attempt | Standard Webhooks |
+| `webhook-signature` | `v1,` and Base64 of HMAC-SHA256 over `<id>.<timestamp>.<body>`, with the key = the Base64-decoded part after `whsec_`. During a rotation, two values with a space between them. | Standard Webhooks |
+| `X-Bembel-Signature` | `sha256=` and hex of HMAC-SHA256 over the body, with the key = the full secret text. Only with `signature: body-hmac`. | Event-Driven Ansible `hmac_signature` |
+| `X-Bembel-Hmac-Sha256` | The same hex value without the prefix. Only with `signature: body-hmac`. | Semaphore |
+
+- `body-hmac` has no replay protection. Use it only for receivers that cannot check the Standard Webhooks headers.
+- The metric `bembel_webhook_deliveries_total{result}` counts the attempts: `delivered`, `failed` or `dead`.
 
 ## MCP
 

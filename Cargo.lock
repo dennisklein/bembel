@@ -525,6 +525,7 @@ dependencies = [
  "data-encoding",
  "futures",
  "hex",
+ "hmac",
  "http",
  "http-body-util",
  "insta",

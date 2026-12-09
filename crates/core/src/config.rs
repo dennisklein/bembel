@@ -157,6 +157,18 @@ section! {
 }
 
 section! {
+    /// `webhooks`: the senders of events to receivers.
+    WebhooksConfig {
+        /// The key that seals the secrets of the webhooks. Empty: no
+        /// webhooks.
+        secret_key_file: String = String::new(),
+        /// How long the delivery log keeps a delivered event.
+        #[serde(with = "duration")]
+        delivery_retention: Duration = days(30),
+    }
+}
+
+section! {
     /// `limits`: rate, body and lock limits.
     LimitsConfig {
         calls_per_second: u32 = 50,
@@ -331,6 +343,7 @@ section! {
         secret_ref_schemes: Vec<String> = vec!["vault".into(), "k8s".into()],
         exports: ExportsConfig = ExportsConfig::default(),
         outbound: OutboundConfig = OutboundConfig::default(),
+        webhooks: WebhooksConfig = WebhooksConfig::default(),
         limits: LimitsConfig = LimitsConfig::default(),
         query: QueryConfig = QueryConfig::default(),
         rules: RulesConfig = RulesConfig::default(),
@@ -481,6 +494,12 @@ impl Config {
         }
         for (name, credential) in &self.credentials {
             files.push((format!("credentials.{name}.file"), credential.file.as_str()));
+        }
+        if !self.webhooks.secret_key_file.is_empty() {
+            files.push((
+                "webhooks.secret_key_file".to_owned(),
+                self.webhooks.secret_key_file.as_str(),
+            ));
         }
         if self.chat.enabled {
             let chat = [

@@ -105,6 +105,18 @@ tests:
               items:
                 - {key: token, path: bembel/cred/git-cluster-state}
 
+  - it: mounts the webhook key only when it is set
+    set:
+      webhooks: {secretKey: {existingSecret: bembel-webhooks, key: key}}
+    asserts:
+      - contains:
+          path: "spec.template.spec.volumes[?(@.name == 'secrets-server')].projected.sources"
+          content:
+            secret:
+              name: bembel-webhooks
+              items:
+                - {key: key, path: webhooks/key}
+
   - it: prefers the digest over the tag
     set:
       image: {tag: "1.2.3", digest: "sha256:0000000000000000000000000000000000000000000000000000000000000000"}

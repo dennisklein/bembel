@@ -39,6 +39,11 @@ exports:
 #     spaces: [cfg]
 credentials: {}
 
+webhooks:
+  # The key that seals the webhook secrets in the database. Empty
+  # existingSecret: the webhook operations answer 503.
+  secretKey: {existingSecret: "", key: key}
+
 # The deny list of the outbound client. It always denies loopback,
 # link-local, special ranges and the database.
 outbound:
@@ -128,8 +133,8 @@ networkPolicy:
   metricsFrom:
     - namespaceSelector:
         matchLabels: {kubernetes.io/metadata.name: monitoring}
-  # Where TCP 443 may go: the OIDC provider and the hosts of the
-  # credentials. Empty: any address.
+  # Where TCP 443 may go: the OIDC provider, the hosts of the
+  # credentials and the webhook receivers. Empty: any address.
   httpsTo: []
   # Only for postgresql.mode external: where TCP to the database port may
   # go. Empty: any address.

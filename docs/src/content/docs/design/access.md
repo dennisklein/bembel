@@ -111,7 +111,7 @@ Every client passes one access check in the engine: the web UI, the CLI, MCP, th
 | `join.request` | Run forecasts; request a review; close own branches | `editor`, `owner` |
 | `join.approve` | Approve, reject and join branches. Persons only. | `owner` |
 | `export.admin` | Manage export targets; build and pin bundles | `owner` |
-| `space.admin` | Space settings, holds of any change set, grants in the space, services and service tokens for the space; later adapters and webhooks | `owner` |
+| `space.admin` | Space settings, holds of any change set, grants in the space, services and service tokens for the space; webhooks; later adapters | `owner` |
 | `main.write` | Commands directly on main, where the direct-main policy allows. Services only. | `writer` |
 | `observe.write` | Post observations | `observer`, `writer` |
 | `export.pull` | Pull the bundle of a named export target and post its deployment report | `puller` |

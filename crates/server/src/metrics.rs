@@ -43,6 +43,8 @@ pub struct Metrics {
     pub export_builds: IntCounterVec,
     /// `target`.
     pub export_last_pull: IntGaugeVec,
+    /// `result`: `delivered`, `failed`, `dead`.
+    pub webhook_deliveries: IntCounterVec,
     /// `purpose`, `result`.
     pub outbound_calls: IntCounterVec,
     /// `state`: `active`, `idle`.
@@ -167,6 +169,13 @@ static METRICS: LazyLock<(Metrics, Vec<About>)> = LazyLock::new(|| {
             "The time of the last pull of an export target.",
             &["target"],
         ),
+        webhook_deliveries: b.counter(
+            "bembel_webhook_deliveries_total",
+            "Attempts to deliver an event to a webhook. `result`: `delivered` (a 2xx \
+             answer), `failed` (another attempt follows) or `dead` (the last attempt \
+             failed).",
+            &["result"],
+        ),
         outbound_calls: b.counter(
             "bembel_outbound_calls_total",
             "Calls of the outbound client. `purpose`: for example `webhook`. `result`: \
@@ -238,6 +247,14 @@ pub fn observe_pull(space: &bembel_core::SpaceName, target: &str, at: bembel_cor
         .export_last_pull
         .with_label_values(&[&format!("{space}/{target}")])
         .set(at.as_second());
+}
+
+/// Counts one attempt of a webhook delivery.
+pub fn observe_delivery(result: &str) {
+    metrics()
+        .webhook_deliveries
+        .with_label_values(&[result])
+        .inc();
 }
 
 /// The observer of the outbound client: counts each call.

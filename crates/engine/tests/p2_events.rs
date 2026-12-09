@@ -223,6 +223,23 @@ async fn the_event_list_follows_a_cursor(pool: PgPool) {
         redacted.items[0].data["set"]["lab/device.token"],
         "[redacted]"
     );
+
+    // A webhook delivery leaves the instance: it gets redacted values,
+    // also for a person.
+    let delivered = w
+        .engine
+        .events_for_delivery(
+            &w.person,
+            &lab(),
+            &query(json!({"after": words, "page_size": 1})),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        delivered.items[0].data["set"]["lab/device.token"],
+        "[redacted]"
+    );
+    assert_eq!(delivered.items[0].data["set"]["lab/device.name"], "a");
 }
 
 #[sqlx::test(migrator = "bembel_store::MIGRATOR")]

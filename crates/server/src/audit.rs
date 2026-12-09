@@ -41,6 +41,7 @@ pub fn is_audited(operation: &str) -> bool {
         "branches" => matches!(verb, "join" | "approve" | "reject" | "request-review"),
         "spaces" => matches!(verb, "create" | "update"),
         "exports" => matches!(verb, "build" | "put" | "delete" | "pin" | "unpin"),
+        "webhooks" => !matches!(verb, "list" | "deliveries"),
         _ => false,
     }
 }

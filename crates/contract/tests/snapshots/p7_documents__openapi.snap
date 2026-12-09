@@ -105,6 +105,10 @@ expression: document
       "description": "Import command files into new branches."
     },
     {
+      "name": "webhooks",
+      "description": "Send the events of spaces to receivers, and read the deliveries."
+    },
+    {
       "name": "operations",
       "description": "Read the state of long-running operations."
     },
@@ -6704,6 +6708,504 @@ expression: document
         ]
       }
     },
+    "/webhooks": {
+      "get": {
+        "operationId": "webhooks.list",
+        "tags": [
+          "webhooks"
+        ],
+        "summary": "List the webhooks whose spaces the caller administers.",
+        "parameters": [
+          {
+            "name": "space",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "pattern": "^[a-z][a-z0-9-]{0,15}$",
+              "description": "Only the webhooks of this space."
+            },
+            "description": "Only the webhooks of this space."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page17"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "x-bembel-access": {
+          "permission": "space.admin",
+          "filter": true
+        },
+        "x-bembel-agents": false,
+        "x-bembel-auth": [
+          "session",
+          "personal",
+          "service",
+          "agent",
+          "jwt"
+        ],
+        "x-bembel-idempotency": "none",
+        "x-bembel-timeout": 30,
+        "x-bembel-clients": [
+          "rest",
+          "cli",
+          "ui"
+        ]
+      },
+      "post": {
+        "operationId": "webhooks.create",
+        "tags": [
+          "webhooks"
+        ],
+        "summary": "Create a webhook. The answer shows the secret only once.",
+        "description": "The caller becomes the owner. Each delivery reads the event with the read rights of the owner. A new webhook sends only events after its creation.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewWebhook"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatedWebhook"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "x-bembel-access": {
+          "permission": "space.admin",
+          "each_space": "/spaces"
+        },
+        "x-bembel-agents": false,
+        "x-bembel-auth": [
+          "session",
+          "personal",
+          "service",
+          "agent",
+          "jwt"
+        ],
+        "x-bembel-idempotency": "none",
+        "x-bembel-timeout": 30,
+        "x-bembel-clients": [
+          "rest",
+          "cli",
+          "ui"
+        ]
+      }
+    },
+    "/webhooks/{hook}": {
+      "patch": {
+        "operationId": "webhooks.update",
+        "tags": [
+          "webhooks"
+        ],
+        "summary": "Change the URL or the types of a webhook, or enable or disable it.",
+        "description": "Enabling resumes at the failed event. A new URL from another subject makes that subject the owner.",
+        "parameters": [
+          {
+            "name": "hook",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^hook_[0-9A-HJKMNP-TV-Z]{26}$"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WebhookPatch"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Webhook"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "x-bembel-access": {
+          "permission": "space.admin",
+          "filter": true
+        },
+        "x-bembel-agents": false,
+        "x-bembel-auth": [
+          "session",
+          "personal",
+          "service",
+          "agent",
+          "jwt"
+        ],
+        "x-bembel-idempotency": "optional",
+        "x-bembel-timeout": 30,
+        "x-bembel-clients": [
+          "rest",
+          "cli",
+          "ui"
+        ]
+      },
+      "delete": {
+        "operationId": "webhooks.delete",
+        "tags": [
+          "webhooks"
+        ],
+        "summary": "Delete a webhook with its delivery log.",
+        "parameters": [
+          {
+            "name": "hook",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^hook_[0-9A-HJKMNP-TV-Z]{26}$"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "x-bembel-access": {
+          "permission": "space.admin",
+          "filter": true
+        },
+        "x-bembel-agents": false,
+        "x-bembel-auth": [
+          "session",
+          "personal",
+          "service",
+          "agent",
+          "jwt"
+        ],
+        "x-bembel-idempotency": "none",
+        "x-bembel-timeout": 30,
+        "x-bembel-clients": [
+          "rest",
+          "cli",
+          "ui"
+        ]
+      }
+    },
+    "/webhooks/{hook}/rotate-secret": {
+      "post": {
+        "operationId": "webhooks.rotate-secret",
+        "tags": [
+          "webhooks"
+        ],
+        "summary": "Give a webhook a new secret. The answer shows it only once.",
+        "description": "For one day each delivery also signs with the old secret.",
+        "parameters": [
+          {
+            "name": "hook",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^hook_[0-9A-HJKMNP-TV-Z]{26}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RotatedSecret"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "x-bembel-access": {
+          "permission": "space.admin",
+          "filter": true
+        },
+        "x-bembel-agents": false,
+        "x-bembel-auth": [
+          "session",
+          "personal",
+          "service",
+          "agent",
+          "jwt"
+        ],
+        "x-bembel-idempotency": "none",
+        "x-bembel-timeout": 30,
+        "x-bembel-clients": [
+          "rest",
+          "cli",
+          "ui"
+        ]
+      }
+    },
+    "/webhooks/{hook}/deliveries": {
+      "get": {
+        "operationId": "webhooks.deliveries",
+        "tags": [
+          "webhooks"
+        ],
+        "summary": "List the deliveries of a webhook with their attempts, newest first.",
+        "parameters": [
+          {
+            "name": "hook",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^hook_[0-9A-HJKMNP-TV-Z]{26}$"
+            }
+          },
+          {
+            "name": "page_size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "uint32",
+              "minimum": 0,
+              "description": "The items on one page: 100 by default, at most 1000."
+            },
+            "description": "The items on one page: 100 by default, at most 1000."
+          },
+          {
+            "name": "page_token",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "The `next_page_token` of the page before."
+            },
+            "description": "The `next_page_token` of the page before."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page18"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "x-bembel-access": {
+          "permission": "space.admin",
+          "filter": true
+        },
+        "x-bembel-agents": false,
+        "x-bembel-auth": [
+          "session",
+          "personal",
+          "service",
+          "agent",
+          "jwt"
+        ],
+        "x-bembel-idempotency": "none",
+        "x-bembel-timeout": 30,
+        "x-bembel-clients": [
+          "rest",
+          "cli",
+          "ui"
+        ]
+      }
+    },
+    "/webhooks/{hook}/deliveries/{delivery}/redeliver": {
+      "post": {
+        "operationId": "webhooks.redeliver",
+        "tags": [
+          "webhooks"
+        ],
+        "summary": "Send the event of a delivery again.",
+        "description": "A new delivery with the same body and the same `webhook-id`. It does not move the cursor of the webhook.",
+        "parameters": [
+          {
+            "name": "hook",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^hook_[0-9A-HJKMNP-TV-Z]{26}$"
+            }
+          },
+          {
+            "name": "delivery",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^dlv_[0-9A-HJKMNP-TV-Z]{26}$"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Delivery"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "x-bembel-access": {
+          "permission": "space.admin",
+          "filter": true
+        },
+        "x-bembel-agents": false,
+        "x-bembel-auth": [
+          "session",
+          "personal",
+          "service",
+          "agent",
+          "jwt"
+        ],
+        "x-bembel-idempotency": "required",
+        "x-bembel-timeout": 30,
+        "x-bembel-clients": [
+          "rest",
+          "cli",
+          "ui"
+        ]
+      }
+    },
     "/operations/{op}": {
       "get": {
         "operationId": "operations.get",
@@ -8055,7 +8557,7 @@ expression: document
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Page17"
+                  "$ref": "#/components/schemas/Page19"
                 }
               }
             }
@@ -8099,7 +8601,7 @@ expression: document
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Page18"
+                  "$ref": "#/components/schemas/Page20"
                 }
               }
             }
@@ -8509,6 +9011,49 @@ expression: document
           "forecast_hash"
         ],
         "description": "The body of `branches.approve`."
+      },
+      "Attempt": {
+        "type": "object",
+        "properties": {
+          "n": {
+            "type": "integer",
+            "format": "uint16",
+            "minimum": 0,
+            "maximum": 65535,
+            "description": "1 for the first attempt."
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "status": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "uint16",
+            "minimum": 0,
+            "maximum": 65535,
+            "description": "The HTTP status of the answer. Absent: no answer."
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "duration_ms": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "n",
+          "at",
+          "duration_ms"
+        ],
+        "description": "One attempt of a delivery."
       },
       "AuditQuery": {
         "type": "object",
@@ -10070,6 +10615,86 @@ expression: document
         ],
         "description": "The kind of total that a list adds."
       },
+      "CreatedWebhook": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^hook_[0-9A-HJKMNP-TV-Z]{26}$"
+          },
+          "owner": {
+            "type": "string",
+            "pattern": "^(person|team|service|agent|system):[0-9A-HJKMNP-TV-Z]{26}$",
+            "description": "The subject whose read rights each delivery checks."
+          },
+          "url": {
+            "type": "string"
+          },
+          "spaces": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,15}$"
+            }
+          },
+          "types": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "branches": {
+            "$ref": "#/components/schemas/WebhookBranches"
+          },
+          "signature": {
+            "$ref": "#/components/schemas/SignatureScheme"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "disabled_reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why the server disabled the webhook."
+          },
+          "old_secret_until": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Until this time each delivery also signs with the secret before\nthe last rotation."
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "secret": {
+            "type": "string",
+            "description": "`whsec_` and 32 random bytes in base64."
+          }
+        },
+        "required": [
+          "id",
+          "owner",
+          "url",
+          "spaces",
+          "types",
+          "branches",
+          "signature",
+          "enabled",
+          "created_at",
+          "updated_at",
+          "secret"
+        ],
+        "description": "The answer of `webhooks.create`: the webhook and its secret. The\nsecret is shown only once."
+      },
       "Declaration": {
         "oneOf": [
           {
@@ -10882,6 +11507,93 @@ expression: document
           "cost"
         ],
         "description": "The answer of `declarations.check`."
+      },
+      "Delivery": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^dlv_[0-9A-HJKMNP-TV-Z]{26}$"
+          },
+          "event": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{0,15}/[a-z][a-z0-9-]{0,15}/[0-9]+$",
+            "description": "The event id. The header `webhook-id` carries it."
+          },
+          "type": {
+            "type": "string",
+            "description": "The event type without the prefix."
+          },
+          "state": {
+            "$ref": "#/components/schemas/DeliveryState"
+          },
+          "manual": {
+            "type": "boolean",
+            "description": "True for a delivery of `webhooks.redeliver`."
+          },
+          "attempts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Attempt"
+            }
+          },
+          "next_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "The time of the next attempt of a pending delivery."
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "done_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "event",
+          "type",
+          "state",
+          "manual",
+          "attempts",
+          "created_at"
+        ],
+        "description": "One delivery of an event to a webhook, with its attempts."
+      },
+      "DeliveryPath": {
+        "type": "object",
+        "properties": {
+          "hook": {
+            "type": "string",
+            "pattern": "^hook_[0-9A-HJKMNP-TV-Z]{26}$"
+          },
+          "delivery": {
+            "type": "string",
+            "pattern": "^dlv_[0-9A-HJKMNP-TV-Z]{26}$"
+          }
+        },
+        "required": [
+          "hook",
+          "delivery"
+        ],
+        "description": "The path of an operation of one delivery."
+      },
+      "DeliveryState": {
+        "type": "string",
+        "enum": [
+          "pending",
+          "delivered",
+          "dead"
+        ],
+        "description": "The state of a delivery."
       },
       "DeployDetail": {
         "type": "object",
@@ -13127,6 +13839,47 @@ expression: document
         ],
         "description": "A new token. The server shows `token` one time only."
       },
+      "NewWebhook": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "url": {
+            "type": "string",
+            "description": "The `https` URL of the receiver."
+          },
+          "spaces": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,15}$"
+            },
+            "description": "The spaces whose events the webhook sends. At least one."
+          },
+          "types": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Event types without the prefix `bembel.`; a trailing `*` matches a\nprefix. Empty: all types.",
+            "default": []
+          },
+          "branches": {
+            "$ref": "#/components/schemas/WebhookBranches",
+            "description": "`main` (default) or `all`: the branches that the owner can read.",
+            "default": "main"
+          },
+          "signature": {
+            "$ref": "#/components/schemas/SignatureScheme",
+            "description": "`standard` (default) or `body-hmac`.",
+            "default": "standard"
+          }
+        },
+        "required": [
+          "url",
+          "spaces"
+        ],
+        "description": "The body of `webhooks.create`."
+      },
       "ObservationBatch": {
         "type": "object",
         "additionalProperties": false,
@@ -13685,7 +14438,7 @@ expression: document
           "items": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/AuditRow"
+              "$ref": "#/components/schemas/Webhook"
             }
           },
           "next_page_token": {
@@ -13716,7 +14469,38 @@ expression: document
           "items": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/Space"
+              "$ref": "#/components/schemas/Delivery"
+            }
+          },
+          "next_page_token": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "count": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "uint64",
+            "minimum": 0,
+            "description": "The total, when the call asks for `count`."
+          }
+        },
+        "required": [
+          "items",
+          "next_page_token"
+        ],
+        "description": "One page of a list. Only `next_page_token: null` ends the list."
+      },
+      "Page19": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AuditRow"
             }
           },
           "next_page_token": {
@@ -13748,6 +14532,37 @@ expression: document
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/Backlink"
+            }
+          },
+          "next_page_token": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "count": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "uint64",
+            "minimum": 0,
+            "description": "The total, when the call asks for `count`."
+          }
+        },
+        "required": [
+          "items",
+          "next_page_token"
+        ],
+        "description": "One page of a list. Only `next_page_token: null` ends the list."
+      },
+      "Page20": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Space"
             }
           },
           "next_page_token": {
@@ -15372,6 +16187,25 @@ expression: document
         ],
         "description": "A role of a grant."
       },
+      "RotatedSecret": {
+        "type": "object",
+        "properties": {
+          "secret": {
+            "type": "string",
+            "description": "The new secret, shown only once."
+          },
+          "old_secret_until": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Until this time each delivery also signs with the old secret."
+          }
+        },
+        "required": [
+          "secret",
+          "old_secret_until"
+        ],
+        "description": "The answer of `webhooks.rotate-secret`."
+      },
       "SavedQuery": {
         "type": "object",
         "properties": {
@@ -15857,6 +16691,14 @@ expression: document
           "team"
         ],
         "description": "The body of `screens.share`."
+      },
+      "SignatureScheme": {
+        "type": "string",
+        "enum": [
+          "standard",
+          "body-hmac"
+        ],
+        "description": "The signature of a delivery. `standard`: the Standard Webhooks\nheaders. `body-hmac`: also an HMAC of the body alone, which has no\nreplay protection."
       },
       "Space": {
         "type": "object",
@@ -16900,6 +17742,148 @@ expression: document
           "private"
         ],
         "description": "Who sees a branch."
+      },
+      "Webhook": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^hook_[0-9A-HJKMNP-TV-Z]{26}$"
+          },
+          "owner": {
+            "type": "string",
+            "pattern": "^(person|team|service|agent|system):[0-9A-HJKMNP-TV-Z]{26}$",
+            "description": "The subject whose read rights each delivery checks."
+          },
+          "url": {
+            "type": "string"
+          },
+          "spaces": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,15}$"
+            }
+          },
+          "types": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "branches": {
+            "$ref": "#/components/schemas/WebhookBranches"
+          },
+          "signature": {
+            "$ref": "#/components/schemas/SignatureScheme"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "disabled_reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why the server disabled the webhook."
+          },
+          "old_secret_until": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Until this time each delivery also signs with the secret before\nthe last rotation."
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "owner",
+          "url",
+          "spaces",
+          "types",
+          "branches",
+          "signature",
+          "enabled",
+          "created_at",
+          "updated_at"
+        ],
+        "description": "A webhook in an answer. It never holds the secret."
+      },
+      "WebhookBranches": {
+        "type": "string",
+        "enum": [
+          "main",
+          "all"
+        ],
+        "description": "The branches whose events a webhook sends."
+      },
+      "WebhookPatch": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A new `https` URL of the receiver. From another subject, it makes\nthat subject the owner."
+          },
+          "types": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "New event types; an empty list is all types."
+          },
+          "enabled": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "`true` resumes a disabled webhook at its failed event."
+          }
+        },
+        "description": "The body of `webhooks.update`. An absent member keeps its value."
+      },
+      "WebhookPath": {
+        "type": "object",
+        "properties": {
+          "hook": {
+            "type": "string",
+            "pattern": "^hook_[0-9A-HJKMNP-TV-Z]{26}$"
+          }
+        },
+        "required": [
+          "hook"
+        ],
+        "description": "The path of an operation of one webhook."
+      },
+      "WebhooksQuery": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "space": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^[a-z][a-z0-9-]{0,15}$",
+            "description": "Only the webhooks of this space."
+          }
+        },
+        "description": "The query of `webhooks.list`."
       },
       "Word": {
         "type": "object",

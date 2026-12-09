@@ -63,6 +63,9 @@ exports:
 outbound:
   allow_private: []
   deny: []
+webhooks:
+  secret_key_file: ""
+  delivery_retention: 30d
 limits:
   calls_per_second: 50
   commands_per_second: 10
@@ -159,6 +162,8 @@ A key that ends in `_file` names a file that holds a secret.
 | `exports.key_id` | `export-1` | The key id in the manifest of a bundle. |
 | `outbound.allow_private` | none | Private ranges (CIDR or address) that outbound calls may reach, for example `10.20.0.0/16`. See [operations](/bembel/design/operations/#outbound-calls). |
 | `outbound.deny` | none | More ranges that outbound calls never reach: the pod and service ranges of the cluster, for example `10.96.0.0/12`. |
+| `webhooks.secret_key_file` | none | The key that seals the webhook secrets in the database. Without it, `webhooks.*` answer `503`. |
+| `webhooks.delivery_retention` | `30d` | The time that delivered webhook deliveries stay. Dead deliveries stay until a redelivery or the delete of the webhook. |
 | `limits.calls_per_second` | `50` | Calls of one subject per second. Then `429 rate.limited`. |
 | `limits.commands_per_second` | `10` | Command calls of one subject per second. |
 | `limits.body_bytes` | `4194304` | The largest request body. Then `413 payload.too-large`. |
@@ -215,6 +220,7 @@ The server serves Prometheus metrics on `metrics_listen` at `/metrics`. Alerts: 
 | `bembel_observations_total` | counter | `space`, `source`, `result` | Observed values of the calls that succeed. `result`: `accepted` or `rejected`. |
 | `bembel_export_builds_total` | counter | `target`, `result` | Export builds. `result`: `built`, `failed`, `unchanged` or `error`. |
 | `bembel_export_last_pull_timestamp_seconds` | gauge | `target` | The time of the last pull of an export target. |
+| `bembel_webhook_deliveries_total` | counter | `result` | Attempts to deliver an event to a webhook. `result`: `delivered` (a 2xx answer), `failed` (another attempt follows) or `dead` (the last attempt failed). |
 | `bembel_outbound_calls_total` | counter | `purpose`, `result` | Calls of the outbound client. `purpose`: for example `webhook`. `result`: `ok` (any HTTP answer), `denied` (the deny list or the host list), `timeout` or `failed`. |
 | `bembel_db_pool_connections` | gauge | `state` | Connections of the database pool. `state`: `active` or `idle`. |
 | `bembel_dependency_up` | gauge | `dependency` | 1 when the last check of a dependency passed, else 0. `dependency`: `database` or `oidc`. |
@@ -224,7 +230,6 @@ These metrics come after the first release:
 
 | Metric | Type | Labels |
 |---|---|---|
-| `bembel_webhook_deliveries_total` (Later) | counter | `result` |
 | `bembel_adapter_lag_seconds` (Later) | gauge | `adapter` |
 | `bembel_chat_tokens_total` (Later) | counter | `kind` |
 

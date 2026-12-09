@@ -20,6 +20,7 @@ pub mod idempotency;
 pub mod limits;
 pub mod mcp;
 pub mod metrics;
+pub mod webhooks;
 pub mod workers;
 
 pub use call::{Answer, Call, Handler, Route, route};

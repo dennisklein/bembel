@@ -118,7 +118,7 @@ Each replica runs the contract and all workers as tokio tasks. No replica is a l
 | Drift sweep | Drift that became due or ended | Lease `drift.sweep` | 60 s |
 | Partition keeper | New `audit` and `observation` partitions; drop of partitions older than `audit.retention`, `audit.access_retention` and `observations.retention` | Lease `partitions` | 1 hour |
 | Reaper | Holds, sessions, tokens, idempotency keys, outbox rows, lost long-running operations, agent branches; the gauges of open branches and active holds | Lease `reaper`; `FOR UPDATE SKIP LOCKED`, 500 rows | 60 s |
-| Webhook sender (Later) | Events per webhook | `FOR UPDATE SKIP LOCKED` on the cursor row of the webhook | At once, poll 5 s |
+| Webhook sender | The next event of each webhook and space; due redeliveries | Lease `webhook-sender`; `FOR UPDATE SKIP LOCKED` on the cursor row of each webhook and space | 5 s |
 | Adapter runner (Later) | One adapter | Lease `adapter:<name>` | Trigger or poll interval |
 | Projector (Later) | Event logs of all spaces | Lease `projector` | At once, poll 5 s |
 
@@ -126,7 +126,7 @@ The reaper (Later) also removes old inbox rows and chat turns.
 
 - A lease is a row in `job_lease` with a holder, a `generation` and an end time in database time. It lives 2 minutes, or one period and 30 s for a worker with a longer period. The holder renews it at each run.
 - Each take by a new holder raises `generation`. At `SIGTERM` the replica gives its leases back.
-- Each write of the holder checks holder and generation in its transaction, before the commit: engine writes, export builds, outbox batches and drift sweeps. A holder that lost its lease rolls back. The plain deletes of the reaper and the partition keeper skip the check; a second run deletes nothing more.
+- Each write of the holder checks holder and generation in its transaction, before the commit: engine writes, export builds, outbox batches, drift sweeps and webhook attempts. A holder that lost its lease rolls back. The plain deletes of the reaper and the partition keeper skip the check; a second run deletes nothing more.
 - Scale the Deployment by load. Two replicas are enough for most departments.
 - Replicas add read capacity. Writes of one space serialise.
 - Each replica has a pool of `db.max_conns` (20) and one connection for `LISTEN`. Rule: `replicas × (db.max_conns + 1) + 10 ≤ max_connections`.
@@ -161,7 +161,7 @@ credentials:
 
 ### Outbound calls
 
-One outbound HTTP client sends all other calls of the server.
+One outbound HTTP client sends all other calls of the server: webhook deliveries.
 
 ```text
 URL ──► scheme https? user info? host in allowed_hosts?
@@ -197,6 +197,7 @@ The server reads each secret file at a fixed time. A changed file that the serve
 | `auth.session_key_file` | Once, at start | Restart. A login in progress fails. |
 | `exports.signing_key_file` | Once, at the first build after start | Restart. First give the pullers the new key as a second trusted key. |
 | `credentials.<name>.file` | For each outbound call | No restart |
+| `webhooks.secret_key_file` | For each delivery and each webhook operation | No restart. A new key cannot open the old secrets: rotate the secret of each webhook. |
 
 On Kubernetes, a restart is a rolling update. With `maxUnavailable: 0` the replicas keep answering:
 

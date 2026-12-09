@@ -46,6 +46,7 @@ text_enum! {
         ExportFailed => "export.failed",
         ExportDeployed => "export.deployed",
         RequestCreated => "request.created",
+        WebhookDisabled => "webhook.disabled",
         SpaceRestored => "space.restored",
     }
 }
@@ -207,6 +208,6 @@ mod tests {
         assert!(EventType::BranchJoined.matches("branch.joined"));
         assert!(EventType::BranchJoined.matches("branch.*"));
         assert!(!EventType::BranchJoined.matches("record.*"));
-        assert_eq!(EventType::ALL.len(), 34);
+        assert_eq!(EventType::ALL.len(), 35);
     }
 }
