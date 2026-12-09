@@ -8,7 +8,7 @@ use tokio::net::TcpListener;
 use tokio_util::sync::CancellationToken;
 
 use crate::state::AppState;
-use crate::{metrics, probes, router, workers};
+use crate::{metrics, probes, router, secrets, workers};
 
 /// The longest wait for running calls after the stop signal.
 pub const DRAIN: Duration = Duration::from_secs(30);
@@ -27,6 +27,7 @@ pub async fn serve(state: AppState, stop: CancellationToken) -> Result<(), Strin
     let background = CancellationToken::new();
     let schema = tokio::spawn(probes::watch_schema(state.clone(), background.clone()));
     let jobs = tokio::spawn(workers::run(state.clone(), background.clone()));
+    let credentials = tokio::spawn(secrets::watch_db(state.clone(), background.clone()));
     let side_stop = background.clone();
     let side_task = tokio::spawn(async move {
         axum::serve(side, metrics::router())
@@ -46,6 +47,6 @@ pub async fn serve(state: AppState, stop: CancellationToken) -> Result<(), Strin
     };
 
     background.cancel();
-    let _ = tokio::join!(schema, jobs, side_task);
+    let _ = tokio::join!(schema, jobs, credentials, side_task);
     served
 }

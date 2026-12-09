@@ -21,6 +21,7 @@ pub mod limits;
 pub mod mcp;
 pub mod metrics;
 pub mod push;
+pub mod secrets;
 pub mod webhooks;
 pub mod workers;
 

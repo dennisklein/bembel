@@ -121,8 +121,13 @@ impl Signer {
     pub fn load(path: &Path, key_id: &str) -> Result<Self, String> {
         let pem = std::fs::read_to_string(path)
             .map_err(|e| format!("cannot read the export key {}: {e}", path.display()))?;
-        let key = SigningKey::from_pkcs8_pem(&pem)
-            .map_err(|e| format!("the export key {} is not valid: {e}", path.display()))?;
+        Self::from_pem(&pem, key_id)
+            .map_err(|e| format!("the export key {} is not valid: {e}", path.display()))
+    }
+
+    /// Reads a PKCS #8 PEM text.
+    pub fn from_pem(pem: &str, key_id: &str) -> Result<Self, String> {
+        let key = SigningKey::from_pkcs8_pem(pem).map_err(|e| e.to_string())?;
         Ok(Self::new(key, key_id))
     }
 

@@ -192,13 +192,15 @@ The server reads each secret file at a fixed time. A changed file that the serve
 
 | Key | The server reads it | After a change of the file |
 |---|---|---|
-| `db.user_file`, `db.password_file` | Once, when the pool opens at start | Restart |
+| `db.user_file`, `db.password_file` | At start and every 30 s | No restart. New connections use the new credentials; open connections stay. Keep the old password valid until each replica logs the change. |
 | `db.ssl_root_cert_file` | For each new database connection | No restart |
 | `auth.client_secret_file` | At each login | No restart |
-| `auth.session_key_file` | Once, at start | Restart. A login in progress fails. |
-| `exports.signing_key_file` | Once, at the first build after start | Restart. First give the pullers the new key as a second trusted key. |
+| `auth.session_key_file` | Once, at start | Restart. The new key opens no session and no login of the old key, so all persons log in again. |
+| `exports.signing_key_file` | At each build | No restart. First give the pullers the new key as a second trusted key. |
 | `credentials.<name>.file` | For each outbound call | No restart |
 | `webhooks.secret_key_file` | For each delivery and each webhook operation | No restart. A new key cannot open the old secrets: rotate the secret of each webhook. |
+
+The session key stays a restart: a reload would change the key of one replica before the others, and the sessions of the old key would fail on that replica only. Kubernetes updates a mounted secret file after a change of the secret; the chart mounts no file with `subPath`.
 
 On Kubernetes, a restart is a rolling update. With `maxUnavailable: 0` the replicas keep answering:
 

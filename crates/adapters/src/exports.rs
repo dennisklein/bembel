@@ -34,28 +34,41 @@ pub fn target_etag(revision: i32) -> String {
     format!("\"{revision}\"")
 }
 
-/// The loaded signers by key file and key id.
-type SignerCache = BTreeMap<(String, String), Arc<Signer>>;
+/// The loaded signers by key file and key id, with the text of the file.
+type SignerCache = BTreeMap<(String, String), (String, Arc<Signer>)>;
 
-/// The signer of the instance from `exports.signing_key_file`. The file
-/// loads once for each path.
+/// The signer of the instance from `exports.signing_key_file`. Each call
+/// reads the file; a changed file gives a new signer without a restart.
 pub fn signer(config: &Config) -> Result<Arc<Signer>> {
     static CACHE: OnceLock<Mutex<SignerCache>> = OnceLock::new();
     let key = (
         config.exports.signing_key_file.clone(),
         config.exports.key_id.clone(),
     );
+    let path = std::path::PathBuf::from(&key.0);
+    let text = std::fs::read_to_string(&path).map_err(|e| {
+        Problem::internal(format!(
+            "cannot read the export key {}: {e}",
+            path.display()
+        ))
+    })?;
     let cache = CACHE.get_or_init(Mutex::default);
-    if let Some(signer) = cache.lock().map_err(Problem::internal)?.get(&key) {
+    if let Some((known, signer)) = cache.lock().map_err(Problem::internal)?.get(&key)
+        && *known == text
+    {
         return Ok(signer.clone());
     }
-    let signer = Signer::load(std::path::Path::new(&key.0), &key.1)
+    let signer = Signer::from_pem(&text, &key.1)
         .map(Arc::new)
-        .map_err(|e| Problem::internal(format!("the export key: {e}")))?;
-    cache
+        .map_err(|e| Problem::internal(format!("the export key {}: {e}", path.display())))?;
+    if cache
         .lock()
         .map_err(Problem::internal)?
-        .insert(key, signer.clone());
+        .insert(key, (text, signer.clone()))
+        .is_some()
+    {
+        tracing::info!(path = %path.display(), "the export signing key changed");
+    }
     Ok(signer)
 }
 
@@ -698,4 +711,43 @@ pub async fn unpin(engine: &Engine, space: &SpaceName, name: &TargetName) -> Res
         .db()?;
     drop(conn);
     get(engine, space, name).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ed25519_dalek::SigningKey;
+    use ed25519_dalek::pkcs8::EncodePrivateKey as _;
+
+    fn pem(seed: u8) -> String {
+        SigningKey::from_bytes(&[seed; 32])
+            .to_pkcs8_pem(Default::default())
+            .unwrap()
+            .to_string()
+    }
+
+    #[test]
+    fn a_changed_key_file_gives_a_new_signer() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("ed25519.pem");
+        let mut config = Config::default();
+        config.exports.signing_key_file = path.display().to_string();
+        config.exports.key_id = "export-1".into();
+
+        std::fs::write(&path, pem(1)).unwrap();
+        let first = signer(&config).unwrap();
+        assert!(Arc::ptr_eq(&first, &signer(&config).unwrap()));
+
+        std::fs::write(&path, pem(2)).unwrap();
+        let second = signer(&config).unwrap();
+        assert_ne!(first.verifying_key(), second.verifying_key());
+        assert_eq!(
+            second.verifying_key(),
+            SigningKey::from_bytes(&[2; 32]).verifying_key()
+        );
+
+        // A bad file fails the build; the key does not fall back.
+        std::fs::write(&path, "nonsense").unwrap();
+        assert!(signer(&config).is_err());
+    }
 }

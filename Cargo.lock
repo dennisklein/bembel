@@ -552,6 +552,7 @@ dependencies = [
  "sha1",
  "sha2",
  "sqlx",
+ "tempfile",
  "tokio",
  "tokio-util",
  "tower",
