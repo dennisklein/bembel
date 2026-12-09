@@ -39,10 +39,12 @@ Pure properties compare with the reference model. Database properties use a stat
 3. The state after `branches.join` equals the merged result of the forecast.
 4. Two branches with disjoint fields give the same main in either join order.
 5. A clean forecast never meets a unique or exclusion violation in the join transaction. The histories include branches that swap keys between records.
-6. (Later) `spaces.rebuild` gives equal state tables after any history.
+6. `spaces.rebuild` gives equal state tables of main after any history.
 7. A read `as_of` t on main equals the state after the last commit at or before t.
 8. The space JSON Schema accepts a record exactly when the engine accepts it.
-9. (Later) After each join, the findings of main equal a full rule run on main.
+9. After each join, the findings of main equal a full rule run on main.
+
+Properties 6 and 9 run in `crates/engine/tests/log_props.rs`. The histories use the real commands on main and on branches, with rules that read other records.
 
 ## Concurrency tests
 

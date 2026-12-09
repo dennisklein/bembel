@@ -14,6 +14,7 @@ pub mod write;
 
 // Words and spaces.
 pub mod declare;
+pub mod rebuild;
 pub mod spaces;
 pub mod word_commands;
 pub mod words;

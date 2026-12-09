@@ -149,7 +149,9 @@ A record is the set of values that one space holds about one thing. A space has 
 
 ![A command writes events, the state of its branch and the history in one transaction](../../../assets/design/storage.svg)
 
-- The event log is the truth. The state tables are a projection. The operation `spaces.rebuild` (Later; CLI `bembel spaces rebuild <name>`) replays the log into empty state tables and compares the result.
+- The event log is the truth. The state tables are a projection. The events of a join hold the full state of each record and word that they change.
+- The operation `spaces.rebuild` (CLI `bembel spaces rebuild <name>`) replays the log of main into empty state. It compares the result with the tables `record`, `word` and `word_release` of main.
+- The rebuild reads one snapshot and writes nothing. A difference names the table, the key and the column, never a value.
 - One transaction holds a command batch: events, state, history, findings, audit row, outbox row.
 - The row of the space is the sequence lock: `UPDATE space SET last_seq = last_seq + n, last_at = greatest(clock_timestamp(), last_at + interval '1 microsecond') RETURNING last_seq, last_at`. Thus `seq` is gap-free and in commit order inside a space, except at a `space.restored` event after a point-in-time restore (see [operations](/bembel/design/operations/#backup-and-restore)).
 - All events, history rows and audit rows of the transaction use this `last_at`. Thus time grows with `seq` in each space. SQL never uses `now()` for them.

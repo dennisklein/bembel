@@ -253,6 +253,41 @@ pub struct SpaceUpdate {
     pub settings: Option<Map<String, Value>>,
 }
 
+/// One difference that `spaces.rebuild` found. It names the table, the
+/// key and the column, never a value.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct RebuildDifference {
+    /// `record`, `word`, `word_release`, or `event` for an event that the
+    /// replay could not apply.
+    pub table: String,
+    /// The thing id, the word name, `name@release`, or the `seq` of the
+    /// event.
+    pub key: String,
+    /// The column that differs. Empty when the row is missing on one side.
+    pub column: String,
+    pub detail: String,
+}
+
+/// The result of `spaces.rebuild`: the state that the event log gives,
+/// compared with the state tables of main.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct RebuildReport {
+    pub space: SpaceName,
+    /// The last `seq` that the replay read.
+    pub seq: i64,
+    /// The events that the replay read, of main and of the branches.
+    pub events: u64,
+    /// The records of main that the replay gives.
+    pub records: u64,
+    /// The words of main that the replay gives.
+    pub words: u64,
+    /// True when the state tables equal the replay.
+    pub equal: bool,
+    pub difference_count: u64,
+    /// The first 100 differences.
+    pub differences: Vec<RebuildDifference>,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

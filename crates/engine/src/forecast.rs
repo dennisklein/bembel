@@ -713,9 +713,19 @@ async fn apply_word(cx: &mut WriteCx<'_>, branch: &BranchRow, merged: &WordMerge
         ChangeKind::Retired => EventType::WordRetired,
         _ => EventType::WordChanged,
     };
+    // The join gives the full word, so that a replay of the log needs no
+    // other event.
+    let declaration = serde_json::to_value(&word.declaration).map_err(Problem::internal)?;
     let payload = join_payload(
         branch,
-        json!({"release": word.release, "revision": word.revision, "state": word.state}),
+        json!({
+            "type": word.wtype,
+            "release": word.release,
+            "revision": word.revision,
+            "state": word.state,
+            "published": word.published,
+            "declaration": declaration,
+        }),
     );
     let seq = cx.emit(etype, None, Some(&word.name), payload).await?;
     let word = Word {
@@ -835,11 +845,20 @@ async fn apply_record(
         ChangeKind::Retired => EventType::RecordRetired,
         ChangeKind::Deleted => EventType::RecordDeleted,
     };
+    // The join gives the full record, so that a replay of the log needs no
+    // other event.
     let payload = match merged {
         Some(m) if etype != EventType::RecordRetired && etype != EventType::RecordDeleted => {
-            json!({"values": m.values, "state": m.state})
+            json!({
+                "kind": input.kind,
+                "home": input.is_home,
+                "values": m.values,
+                "state": m.state,
+                "sketch": m.sketch,
+                "estimates": m.estimates,
+            })
         }
-        _ => json!({}),
+        _ => json!({"kind": input.kind}),
     };
     let seq = cx
         .emit(
