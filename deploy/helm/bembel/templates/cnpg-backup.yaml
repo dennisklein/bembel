@@ -28,6 +28,11 @@ spec:
       compression: gzip
     data:
       compression: gzip
+  {{- with $b.sidecarEnv }}
+  instanceSidecarConfiguration:
+    env:
+      {{- toYaml . | nindent 6 }}
+  {{- end }}
 ---
 apiVersion: postgresql.cnpg.io/v1
 kind: ScheduledBackup

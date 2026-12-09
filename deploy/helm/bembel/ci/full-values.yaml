@@ -34,3 +34,8 @@ podAnnotations: {example.org/team: infra}
 nodeSelector: {kubernetes.io/os: linux}
 tolerations:
   - {key: dedicated, operator: Equal, value: bembel, effect: NoSchedule}
+postgresql:
+  cnpg:
+    backup:
+      sidecarEnv:
+        - {name: AWS_REQUEST_CHECKSUM_CALCULATION, value: when_required}

@@ -88,6 +88,9 @@ postgresql:
       # Six fields: seconds first.
       schedule: "0 0 1 * * *"
       retention: 30d
+      # Environment of the barman-cloud sidecar in each instance. Some S3
+      # stores need AWS_REQUEST_CHECKSUM_CALCULATION=when_required.
+      sidecarEnv: []
     # Point-in-time recovery into a new cluster. Set a new `name` and
     # `replicaCount: 0` first; see the operations page.
     recovery: {enabled: false, sourceName: bembel-db, targetTime: ""}

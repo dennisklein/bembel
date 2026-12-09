@@ -57,6 +57,24 @@ tests:
       - equal: {path: 'metadata.annotations["helm.sh/resource-policy"]', value: keep}
       - equal: {path: spec.retentionPolicy, value: 30d}
 
+  - it: has no sidecar configuration by default
+    template: cnpg-backup.yaml
+    documentSelector: {path: kind, value: ObjectStore}
+    asserts:
+      - notExists: {path: spec.instanceSidecarConfiguration}
+
+  - it: gives sidecarEnv to the barman-cloud sidecar
+    template: cnpg-backup.yaml
+    documentSelector: {path: kind, value: ObjectStore}
+    set:
+      postgresql.cnpg.backup.sidecarEnv:
+        - {name: AWS_REQUEST_CHECKSUM_CALCULATION, value: when_required}
+    asserts:
+      - equal:
+          path: spec.instanceSidecarConfiguration.env
+          value:
+            - {name: AWS_REQUEST_CHECKSUM_CALCULATION, value: when_required}
+
   - it: archives WAL through the plugin with backup on
     template: cnpg-cluster.yaml
     documentSelector: {path: kind, value: Cluster}

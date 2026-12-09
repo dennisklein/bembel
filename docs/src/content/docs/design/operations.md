@@ -260,12 +260,30 @@ Logs are JSON lines on stdout, in the JSON form of `tracing-subscriber`. With `l
 
 Restore to a point in time:
 
-1. `helm upgrade` with `replicaCount=0`, a new `postgresql.cnpg.name` (for example `bembel-db-r1`), `postgresql.cnpg.recovery.enabled=true` and `postgresql.cnpg.recovery.targetTime=<time>`.
+1. `helm upgrade` with `replicaCount=0`, a new `postgresql.cnpg.name` (for example `bembel-db-r1`), `postgresql.cnpg.recovery.enabled=true` and `postgresql.cnpg.recovery.targetTime=<time>`. The time is RFC 3339, for example `2026-01-31T12:00:00Z`.
 2. Wait until the new cluster is healthy: `kubectl cnpg status bembel-db-r1`.
-3. Run `bembel migrate status` and `bembel admin check` against it.
+3. Run `bembel migrate status` and `bembel admin check` against it. No replica runs, so `deploy/helm/run-once.sh` runs each command in a new pod with the pod template of the Deployment.
 4. Run `bembel admin restore-finish`. It raises the `last_seq` of each space by 1 000 000 and appends one `space.restored` event per space. A cursor inside the gap gets `410 Gone`.
-5. Scale up.
+5. Scale up: `helm upgrade` with the same values, but without `replicaCount=0`.
 6. Wait for one pull of each puller, then build all exports. Delete the old cluster after the first backup of the new one.
+
+```sh
+helm upgrade bembel deploy/helm/bembel -f values.yaml \
+  --set replicaCount=0 \
+  --set postgresql.cnpg.name=bembel-db-r1 \
+  --set postgresql.cnpg.recovery.enabled=true \
+  --set postgresql.cnpg.recovery.targetTime=2026-01-31T12:00:00Z
+kubectl cnpg status bembel-db-r1
+deploy/helm/run-once.sh --owner migrate status
+deploy/helm/run-once.sh admin check
+deploy/helm/run-once.sh admin restore-finish
+helm upgrade bembel deploy/helm/bembel -f values.yaml \
+  --set postgresql.cnpg.name=bembel-db-r1 \
+  --set postgresql.cnpg.recovery.enabled=true \
+  --set postgresql.cnpg.recovery.targetTime=2026-01-31T12:00:00Z
+```
+
+Some S3 stores refuse the checksums that new S3 clients send. Then set `postgresql.cnpg.backup.sidecarEnv` to `AWS_REQUEST_CHECKSUM_CALCULATION=when_required` and `AWS_RESPONSE_CHECKSUM_VALIDATION=when_required`.
 
 :::note[Later]
 Undo of one space is a revert branch.

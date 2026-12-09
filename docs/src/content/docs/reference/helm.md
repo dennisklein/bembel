@@ -80,6 +80,7 @@ The table comes from `values.yaml` and `values.schema.json`. A value is required
 | `postgresql.cnpg.backup.credentials.secretAccessKeyKey` | string, not empty | `ACCESS_SECRET_KEY` | Required. |
 | `postgresql.cnpg.backup.schedule` | string, pattern `^\S+( \S+){5}$` | `0 0 1 * * *` | Six fields, seconds first. |
 | `postgresql.cnpg.backup.retention` | string, pattern `^[1-9][0-9]*[dwm]$` | `30d` | — |
+| `postgresql.cnpg.backup.sidecarEnv` | array | `[]` | Environment of the barman-cloud sidecar in each instance. |
 | `postgresql.cnpg.recovery` | object | — | Point-in-time recovery into a new cluster. Set a new `name` and `replicaCount: 0` first; see the operations page. Required. |
 | `postgresql.cnpg.recovery.enabled` | boolean | `false` | Required. |
 | `postgresql.cnpg.recovery.sourceName` | string, not empty | `bembel-db` | — |
