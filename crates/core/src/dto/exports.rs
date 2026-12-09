@@ -52,13 +52,65 @@ text_enum! {
         KeaDhcp4 => "kea-dhcp4",
         KeaDhcp6 => "kea-dhcp6",
         Git => "git",
+        ChefDataBag => "chef-data-bag",
     }
 }
 
 impl TargetKind {
     /// True for the kinds that a pack source serves: DNS and DHCP.
     pub fn is_pack_kind(self) -> bool {
-        self != TargetKind::Git
+        !self.is_query_kind()
+    }
+
+    /// True for the kinds whose rows come from a pinned team query: `git`
+    /// and `chef-data-bag`.
+    pub fn is_query_kind(self) -> bool {
+        matches!(self, TargetKind::Git | TargetKind::ChefDataBag)
+    }
+}
+
+text_enum! {
+    /// Where the server pushes the builds of a target.
+    PushTo, "push destination" {
+        Github => "github",
+        Gitlab => "gitlab",
+        Chef => "chef",
+    }
+}
+
+/// The push of a target: the server writes each new build to a forge or
+/// a Chef server through the outbound client, with the credential of the
+/// target.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PushSettings {
+    /// `github` or `gitlab` for a `git` target: a merge request. `chef` for
+    /// a `chef-data-bag` target: data bag items.
+    pub to: PushTo,
+    /// The `https` base URL of the API, for example
+    /// `https://api.github.com`, `https://gitlab.example.org/api/v4` or
+    /// `https://chef.example.org/organizations/hpc`. Its host must be in
+    /// `allowed_hosts` of the credential.
+    pub url: String,
+    /// `github`, `gitlab`: the repository, for example `infra/cluster-state`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub repository: Option<String>,
+    /// `github`, `gitlab`: the base branch of the merge request. Default
+    /// `main`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch: Option<String>,
+    /// `chef`: the client name that signs the calls.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub client: Option<String>,
+    /// `github`, `gitlab`: the field that gets the controller status of each
+    /// record as an observed value, for example `config/host.deployed`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub observe: Option<String>,
+}
+
+impl PushSettings {
+    pub fn branch(&self) -> &str {
+        self.branch.as_deref().unwrap_or("main")
     }
 }
 
@@ -132,6 +184,10 @@ pub struct TargetDeclaration {
     /// The name of a credential of the configuration.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub credential: Option<String>,
+    /// `git`, `chef-data-bag`: the server pushes each new build. A
+    /// `chef-data-bag` target needs it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub push: Option<PushSettings>,
     /// Settings that the export source and the renderer read, for example
     /// `base_dir` of a BIND target.
     #[serde(default, skip_serializing_if = "Map::is_empty")]
@@ -146,8 +202,13 @@ impl TargetDeclaration {
         self.max_deletes.unwrap_or(Self::MAX_DELETES)
     }
 
+    /// The file format: `json` for a `chef-data-bag` target, else
+    /// `format` with the default `yaml`.
     pub fn format(&self) -> GitFormat {
-        self.format.unwrap_or(GitFormat::Yaml)
+        match self.kind {
+            TargetKind::ChefDataBag => GitFormat::Json,
+            _ => self.format.unwrap_or(GitFormat::Yaml),
+        }
     }
 }
 
@@ -177,6 +238,117 @@ pub struct Target {
     pub pin: Option<Pin>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_pull_at: Option<Timestamp>,
+    /// The state of the push of a target with `push`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub push: Option<PushStatus>,
+}
+
+text_enum! {
+    /// The state of the push of one build.
+    PushState, "push state" {
+        Pending => "pending",
+        Pushed => "pushed",
+        Merged => "merged",
+        Failed => "failed",
+    }
+}
+
+/// The state of the push of a target: the last build that the pusher
+/// worked on.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct PushStatus {
+    pub build: BuildId,
+    /// `pushed`: the merge request or the items are written. `merged`: the
+    /// merge request is merged. `failed`: the next attempt waits.
+    pub state: PushState,
+    pub attempts: i32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+    /// `github`, `gitlab`: the URL of the merge request.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub merge_request: Option<String>,
+    /// `github`, `gitlab`: the merge commit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub merge_commit: Option<String>,
+    pub updated_at: Timestamp,
+}
+
+impl Manifest {
+    /// The commit trailers of a build: `Bembel-Export`, one
+    /// `Bembel-Snapshot` per space and one `Bembel-Change-Set` per change
+    /// set since the build before.
+    pub fn trailers(&self) -> Vec<String> {
+        let mut out = vec![format!("Bembel-Export: {}", self.target)];
+        for (space, seq) in &self.snapshot {
+            out.push(format!("Bembel-Snapshot: {}/{space}/{seq}", self.instance));
+        }
+        for change_set in &self.change_sets {
+            out.push(format!("Bembel-Change-Set: {change_set}"));
+        }
+        out
+    }
+}
+
+/// The body of `exports.status`: the state of a GitOps controller. It
+/// takes the event of the Flux notification controller (provider
+/// `generic`) or this short form.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ControllerStatus {
+    /// The commit that the controller applied.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub revision: Option<String>,
+    /// `ready` or `failed`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status: Option<String>,
+    /// A message of the controller, for the deploy report.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
+    /// Flux: `info` or `error`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub severity: Option<String>,
+    /// Flux: `revision` holds the commit, for example `main@sha1:<sha>`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub metadata: Option<BTreeMap<String, String>>,
+    /// Flux: the reconciled object.
+    #[serde(
+        default,
+        rename = "involvedObject",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub involved_object: Option<Value>,
+    /// Flux: the reason, for example `ReconciliationSucceeded`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+}
+
+impl ControllerStatus {
+    /// The commit: `revision`, or the SHA of the Flux `metadata.revision`.
+    pub fn commit(&self) -> Option<String> {
+        let text = self
+            .revision
+            .clone()
+            .or_else(|| self.metadata.as_ref()?.get("revision").cloned())?;
+        let sha = text.rsplit(':').next().unwrap_or(&text);
+        let sha = sha.rsplit('@').next().unwrap_or(sha);
+        (sha.len() >= 7 && sha.len() <= 64 && sha.bytes().all(|b| b.is_ascii_hexdigit()))
+            .then(|| sha.to_ascii_lowercase())
+    }
+
+    /// True for a failure: `status: failed` or Flux severity `error`.
+    pub fn failed(&self) -> bool {
+        self.status.as_deref() == Some("failed") || self.severity.as_deref() == Some("error")
+    }
+}
+
+/// The answer of `exports.status`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ControllerAnswer {
+    /// The build that the commit holds. `None`: the commit holds no merged
+    /// build of the target yet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub build: Option<BuildId>,
+    /// The count of observed values.
+    pub observed: usize,
 }
 
 /// The path of an operation of one export target.

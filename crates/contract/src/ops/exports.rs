@@ -6,8 +6,8 @@ use std::time::Duration;
 use bembel_core::Permission;
 use bembel_core::dto::commands::SpacePath;
 use bembel_core::dto::exports::{
-    Build, BuildsQuery, BundleQuery, OperationAnswer, PinBody, ReportBody, Target,
-    TargetDeclaration, TargetPath,
+    Build, BuildsQuery, BundleQuery, ControllerAnswer, ControllerStatus, OperationAnswer, PinBody,
+    ReportBody, Target, TargetDeclaration, TargetPath,
 };
 use bembel_core::page::Page;
 
@@ -127,6 +127,24 @@ pub fn operations() -> Vec<Operation> {
         },
         Operation {
             path: Some(schema_of::<TargetPath>),
+            body: Body::Json(schema_of::<ControllerStatus>),
+            auth: PULL_AUTH,
+            agents: false,
+            summary: "Report the state of a GitOps controller for the commit that it applied.",
+            description: "It takes the event of the Flux notification controller (provider \
+                          `generic`) or `{revision, status, message}`. When the commit holds \
+                          the last merged build of the target, the call reports the deployment \
+                          of the build and observes the status on the field `push.observe`.",
+            ..Operation::new(
+                "exports.status",
+                Method::Post,
+                "/spaces/{space}/exports/{target}/status",
+                pull,
+                Response::Json(200, schema_of::<ControllerAnswer>),
+            )
+        },
+        Operation {
+            path: Some(schema_of::<TargetPath>),
             body: Body::Json(schema_of::<PinBody>),
             headers: &[Header::IdempotencyKey],
             idempotency: Idempotency::Required,
@@ -183,6 +201,6 @@ mod tests {
     fn the_operations_have_no_faults() {
         let registry = Registry::of(operations());
         assert_eq!(registry.faults(), Vec::<String>::new());
-        assert_eq!(registry.len(), 10);
+        assert_eq!(registry.len(), 11);
     }
 }

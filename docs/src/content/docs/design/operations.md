@@ -156,12 +156,13 @@ credentials:
 - A declaration names a credential: `credential: git-cluster-state`. `exports.put` refuses an unknown name and a space outside `spaces`.
 - An empty `spaces` list allows the credential in every space.
 - The server never reads a path from a declaration.
-- (Later) `exports.put` and `adapters.put` refuse a host outside `allowed_hosts`.
+- `exports.put` refuses a `push.url` whose host is not in `allowed_hosts` of the credential of the target. Each target names its own credential, so `allowed_hosts` applies per target.
+- (Later) `adapters.put` follows the same rule.
 - The OIDC client has a time limit and follows no redirect.
 
 ### Outbound calls
 
-One outbound HTTP client sends all other calls of the server: webhook deliveries.
+One outbound HTTP client sends all other calls of the server: webhook deliveries, data bag writes and merge requests.
 
 ```text
 URL ──► scheme https? user info? host in allowed_hosts?

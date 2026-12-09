@@ -213,16 +213,8 @@ pub fn trailers(
     target: &TargetName,
     manifest: &bembel_core::dto::exports::Manifest,
 ) -> Vec<String> {
-    let mut out = vec![format!("Bembel-Export: {target}")];
-    for (space, seq) in &manifest.snapshot {
-        out.push(format!(
-            "Bembel-Snapshot: {}/{space}/{seq}",
-            manifest.instance
-        ));
-    }
-    for change_set in &manifest.change_sets {
-        out.push(format!("Bembel-Change-Set: {change_set}"));
-    }
+    let mut out = manifest.trailers();
+    out[0] = format!("Bembel-Export: {target}");
     out
 }
 

@@ -390,3 +390,44 @@ fn a_model_of_another_kind_fails() {
     let error = render(&cx, &Content::Dhcp(dhcp_model())).unwrap_err();
     assert_eq!(error.code, "export.model");
 }
+
+#[test]
+fn a_data_bag_refuses_secret_fields_and_computed_columns() {
+    use crate::git::GitRow;
+    use bembel_core::Values;
+    let host = "
+word: kind
+name: config/host
+description: A host.
+fields:
+  fqdn: {type: string}
+  bmc-password: {type: string, sensitive: true}
+";
+    let words = bembel_engine::WordSet::new(
+        "cfg".parse().unwrap(),
+        [bembel_testkit::fixtures::word(host, 1)],
+    );
+    let row = |field: &str| {
+        let mut values = Values::new();
+        values.insert(field.parse().unwrap(), json!("x"));
+        GitRow {
+            thing: thing("host", 1),
+            kind: "config/host".parse().unwrap(),
+            state: None,
+            values,
+            columns: BTreeMap::new(),
+            held: None,
+        }
+    };
+    assert_eq!(
+        super::run::refused_field(&[row("config/host.fqdn")], &words),
+        None
+    );
+    let refused = super::run::refused_field(&[row("config/host.bmc-password")], &words).unwrap();
+    assert!(refused.contains("config/host.bmc-password"), "{refused}");
+    let mut computed = row("config/host.fqdn");
+    computed
+        .columns
+        .insert("upper(host.fqdn)".into(), json!("X"));
+    assert!(super::run::refused_field(&[computed], &words).is_some());
+}

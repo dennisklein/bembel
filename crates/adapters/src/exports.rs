@@ -6,8 +6,9 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, OnceLock};
 
 use bembel_core::dto::exports::{
-    Build, BuildOutcome, BuildReport, BuildState, BundleQuery, Deployment, Manifest, Pin, PinBody,
-    ReportBody, Target, TargetDeclaration, TargetKind, TargetName,
+    Build, BuildOutcome, BuildReport, BuildState, BundleQuery, Deployment, GitFormat, Manifest,
+    Pin, PinBody, PushSettings, PushTo, ReportBody, Target, TargetDeclaration, TargetKind,
+    TargetName,
 };
 use bembel_core::event::EventType;
 use bembel_core::id::BuildId;
@@ -87,6 +88,11 @@ pub async fn answer(conn: &mut Conn, space: &SpaceName, row: &TargetRow) -> Resu
             _ => None,
         },
         last_pull_at: row.last_pull_at,
+        push: targets::push_row(conn, row.space, &row.name)
+            .await
+            .db()?
+            .map(|p| p.status())
+            .transpose()?,
     })
 }
 
@@ -119,6 +125,135 @@ pub async fn get(engine: &Engine, space: &SpaceName, name: &TargetName) -> Resul
 /// Words in a settings key that name a secret. A bundle holds no secret.
 const SECRET_WORDS: &[&str] = &["secret", "password", "token", "tsig", "private"];
 
+/// A name of a data bag or a data bag item.
+pub fn is_data_bag_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 100
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+}
+
+/// The rules of a `chef-data-bag` target: the root is the data bag, each
+/// file is a JSON item, and the server pushes the items.
+fn check_data_bag(declaration: &TargetDeclaration) -> Result<(), (&'static str, String)> {
+    let bag = declaration.root.as_deref().unwrap_or_default();
+    if !is_data_bag_name(bag.trim_end_matches('/')) || bag.matches('/').count() != 1 {
+        return Err((
+            "/root",
+            "the root of a data bag target is the data bag name with a trailing /".into(),
+        ));
+    }
+    let path = declaration.path.as_deref().unwrap_or_default();
+    if !path.ends_with(".json") || path.contains('/') {
+        return Err((
+            "/path",
+            "the path of a data bag item is <item>.json, for example {host.hostname}.json".into(),
+        ));
+    }
+    if declaration.format == Some(GitFormat::Yaml) {
+        return Err(("/format", "a data bag item is JSON".into()));
+    }
+    if declaration.push.is_none() {
+        return Err(("/push", "a data bag target needs push: {to: chef}".into()));
+    }
+    Ok(())
+}
+
+/// A repository path of a forge: `group/name`, with subgroups.
+fn is_repository(text: &str) -> bool {
+    let parts: Vec<&str> = text.split('/').collect();
+    parts.len() >= 2
+        && text.len() <= 200
+        && parts.iter().all(|p| {
+            !p.is_empty()
+                && !p.starts_with('.')
+                && p.bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
+        })
+}
+
+/// A branch name without `..`, spaces or a leading `-`.
+fn is_branch(text: &str) -> bool {
+    !text.is_empty()
+        && text.len() <= 100
+        && !text.contains("..")
+        && !text.starts_with(['-', '/'])
+        && !text.ends_with(['/', '.'])
+        && text
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"._/-".contains(&b))
+}
+
+/// The rules of `push`: the kind, the members of the destination, and the
+/// URL against the outbound policy and the hosts of the credential.
+fn check_push(
+    engine: &Engine,
+    kind: TargetKind,
+    credential: Option<&str>,
+    push: &PushSettings,
+) -> Result<(), (&'static str, String)> {
+    let forge = matches!(push.to, PushTo::Github | PushTo::Gitlab);
+    match (kind, push.to) {
+        (TargetKind::Git, PushTo::Github | PushTo::Gitlab)
+        | (TargetKind::ChefDataBag, PushTo::Chef) => {}
+        _ => {
+            return Err((
+                "/push/to",
+                format!("a {kind} target cannot push to {}", push.to),
+            ));
+        }
+    }
+    if forge {
+        if !push.repository.as_deref().is_some_and(is_repository) {
+            return Err(("/push/repository", "a repository is group/name".into()));
+        }
+        if !is_branch(push.branch()) {
+            return Err(("/push/branch", "not a branch name".into()));
+        }
+        if push.client.is_some() {
+            return Err(("/push/client", "only a chef push has a client".into()));
+        }
+        if let Some(field) = &push.observe
+            && field.parse::<bembel_core::id::FieldPath>().is_err()
+        {
+            return Err(("/push/observe", format!("{field} is not a field path")));
+        }
+    } else {
+        if !push.client.as_deref().is_some_and(is_data_bag_name) {
+            return Err(("/push/client", "a chef push needs the client name".into()));
+        }
+        for (member, set) in [
+            ("/push/repository", push.repository.is_some()),
+            ("/push/branch", push.branch.is_some()),
+            ("/push/observe", push.observe.is_some()),
+        ] {
+            if set {
+                return Err((member, "only a forge push has it".into()));
+            }
+        }
+    }
+    let Some(name) = credential else {
+        return Err(("/credential", "a push needs a credential".into()));
+    };
+    let hosts = engine
+        .config
+        .credentials
+        .get(name)
+        .map(|c| c.allowed_hosts.clone())
+        .unwrap_or_default();
+    let url = url::Url::parse(&push.url)
+        .map_err(|e| ("/push/url", format!("the URL is not valid: {e}")))?;
+    let policy =
+        bembel_outbound::policy(&engine.config).map_err(|e| ("/push/url", e.to_string()))?;
+    bembel_outbound::check_url(&policy, &url, Some(&hosts)).map_err(|e| {
+        (
+            "/push/url",
+            format!("{e}; see allowed_hosts of the credential {name}"),
+        )
+    })
+}
+
 /// Checks a declaration against the path, the packs, the spaces and the
 /// configuration.
 pub async fn check(
@@ -139,9 +274,12 @@ pub async fn check(
         );
     }
     let kind = declaration.kind;
-    if kind == TargetKind::Git {
+    if kind.is_query_kind() {
         if let Err((member, message)) = git::check_declaration(declaration) {
             return fail(&format!("/{member}"), message);
+        }
+        if kind == TargetKind::ChefDataBag {
+            check_data_bag(declaration).or_else(|(member, message)| fail(member, message))?;
         }
     } else {
         if engine.packs.export_source(kind.as_str()).is_none() {
@@ -156,6 +294,7 @@ pub async fn check(
             ("/root", declaration.root.is_some()),
             ("/path", declaration.path.is_some()),
             ("/max_deletes", declaration.max_deletes.is_some()),
+            ("/push", declaration.push.is_some()),
         ];
         if let Some((member, _)) = git_only.iter().find(|(_, set)| *set) {
             return fail(member, format!("only a git target has {}", &member[1..]));
@@ -182,6 +321,10 @@ pub async fn check(
                 format!("the configuration has no credential {credential} for {space}"),
             );
         }
+    }
+    if let Some(push) = &declaration.push {
+        check_push(engine, kind, declaration.credential.as_deref(), push)
+            .or_else(|(member, message)| fail(member, message))?;
     }
     if kind == TargetKind::Bind
         && let Some(dir) = declaration.settings.get("base_dir")
@@ -374,7 +517,12 @@ pub enum BundleAnswer {
 }
 
 /// Refuses a puller service whose grant does not name the target.
-async fn check_puller(conn: &mut Conn, actor: &Actor, space: i16, name: &TargetName) -> Result<()> {
+pub async fn check_puller(
+    conn: &mut Conn,
+    actor: &Actor,
+    space: i16,
+    name: &TargetName,
+) -> Result<()> {
     if actor.kind() != SubjectKind::Service {
         return Ok(());
     }

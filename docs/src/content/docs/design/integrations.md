@@ -276,13 +276,35 @@ The endpoint `chef.data-collector` is built in. It needs no adapter and stores n
 
 ### Data bags
 
-:::note[Later]
-The adapter `chef-data-bags` (L4) writes data bag items at a join in `cfg`. It refuses sensitive fields and secret references.
-:::
+An export target of kind `chef-data-bag` writes data bag items after each join. Recipes read them with `data_bag_item`, also in local or solo mode against a Cinc Server. The node data of the Ohai plugin stays the first choice.
+
+```yaml
+export: node-facts
+kind: chef-data-bag
+query: cinc-hosts@3              # a pinned team query: plain fields only
+root: bembel_hosts/              # the data bag
+path: "{host.hostname}.json"     # one item per record
+credential: cinc-bembel          # the client key, PEM
+push:
+  to: chef
+  url: https://cinc.example.org/organizations/hpc
+  client: bembel
+```
+
+| Rule | Content |
+|---|---|
+| Items | One item per record: `{"id": "<item>", "bembel": <the record as in a git file>}`. The item name has letters, digits, `_` and `-`. |
+| Writes | The pusher writes new and changed items, and deletes the items of records that left the query. It creates the data bag when it is missing. |
+| Never | Nodes, roles, environments, policy groups, policyfiles and run lists. The client needs write access to the data bag only. |
+| Secrets | A `sensitive` or `secret-ref` field, or a computed column, fails the build with `export.validation.failed`. Encrypted data bags are not supported. |
+| Calls | Signed with the client key: `X-Ops-Sign: version=1.3`, RSA with SHA-256. The [outbound client](/bembel/design/operations/#outbound-calls) sends them to the hosts of the credential only. |
 
 ## GitOps export
 
-An export target of kind `git` renders facts as a file set. A pipeline in the state repository pulls it, commits it and opens the merge request. Bembel holds no forge token.
+An export target of kind `git` renders facts as a file set. Two ways bring it into the state repository:
+
+- A pipeline in the repository pulls it, commits it and opens the merge request. In this way Bembel holds no forge token.
+- The server pushes it: `push` opens the merge request through the GitHub or GitLab API, with a forge token of a [credential](/bembel/design/operations/#credentials).
 
 ```yaml
 export: cluster-facts
@@ -309,9 +331,36 @@ gate: config/ready-to-provision
 3. The helper prints trailers: `Bembel-Export: <target>`, `Bembel-Snapshot: dc1/cfg/48230`, and one `Bembel-Change-Set: cs_…` for each change set since the last build. The pipeline commits with them and opens the merge request.
 4. The merge request review checks the effect on the cluster, for example with `kustomize build` or `helm template`. The Bembel join reviewed the facts.
 
-:::note[Later]
-A server-side forge writer, merge tracking and controller status come after the first release.
-:::
+### Push to a forge
+
+```yaml
+credential: forge-state          # a token that can write branches and merge requests
+push:
+  to: gitlab                     # github | gitlab
+  url: https://gitlab.example.org/api/v4
+  repository: infra/cluster-state
+  branch: main                   # the base branch
+  observe: config/host.deployed  # optional: the controller status of each record
+```
+
+```text
+join ─► build ─► pusher: branch bembel/<target> from main, one commit under root ─► merge request
+                                                                                        │ review, merge
+controller (Flux, Argo CD) applies the merge commit ─► exports.status ─► export.deployed
+                                                                       └► observed value on push.observe
+```
+
+| Step | Rule |
+|---|---|
+| Commit | The pusher compares the files under `root` of the base branch with the build by blob id. It commits only adds, changes and deletes under `root`, with the trailers of step 3. No change: no commit. |
+| Merge request | One branch `bembel/<target>` and one open merge request per target. A new build replaces the branch content and updates the open merge request. |
+| Retries | A failed push waits 1 min, 5 min, 15 min, 30 min, then 1 h. A new build goes at once. `exports.list` shows the state in `push`. |
+| Merge tracking | The pusher reads the merge request at each run. After the merge it keeps the merge commit. |
+| Controller status | The controller calls `exports.status` with a puller token. Flux: a `Provider` of type `generic` with the header `Authorization: Bearer <token>`. Argo CD: a webhook template that sends `{"revision": "{{.app.status.sync.revision}}", "status": "ready"}`. |
+| Mapping | A commit holds a build when it is the merge commit or a later commit on its line (the compare API of the forge). The call reports the deployment of the build (`export.deployed`) and observes `ready` or `failed` on `push.observe` for each record of the build, with the source `gitops`. |
+
+- The field of `push.observe` must take observed values from the source `gitops`.
+- The metric `bembel_export_pushes_total{target,result}` counts pushes, merges and failures.
 
 ## DNS and DHCP exports
 
@@ -443,5 +492,5 @@ devices.csv:
 | OIDC provider | Login | Accounts and groups stay there |
 | Monitoring, discovery | L1 (Later) | Observed values |
 | DNS and DHCP servers | Export | Signed bundles out; later leases in |
-| Git state repository | Export | File sets out; later controller status in |
-| Ansible, Cinc | Client; L4 | Inventory and node data, facts and run reports; jobs after joins through webhooks |
+| Git state repository | Export | File sets out, merge requests through the forge API; controller status in |
+| Ansible, Cinc | Client; L4 | Inventory and node data, facts and run reports; jobs after joins through webhooks; Cinc data bag items |

@@ -6,7 +6,7 @@ sidebar:
 ---
 
 :::tip[What you learn]
-A join in Bembel builds a signed file set. A pipeline in your state repository writes it with `bembel exports sync`, commits it with trailers and opens a merge request. Bembel holds no forge token.
+A join in Bembel builds a signed file set. A pipeline in your state repository writes it with `bembel exports sync`, commits it with trailers and opens a merge request. Or the server opens the merge request with a forge token.
 :::
 
 ## Before you start
@@ -87,6 +87,52 @@ git push -o merge_request.create origin bembel/cluster-facts
 ```
 
 The merge request review checks the effect on the cluster, for example with `kustomize build` or `helm template`. The join in Bembel already reviewed the facts.
+
+## Or let the server open the merge request
+
+Steps 2 to 4 are not necessary when the server pushes. Give the server a forge token as a credential, then add `credential` and `push` to the declaration:
+
+```json
+{
+  "credential": "forge-state",
+  "push": {
+    "to": "gitlab",
+    "url": "https://gitlab.example.org/api/v4",
+    "repository": "infra/cluster-state",
+    "branch": "main",
+    "observe": "config/host.deployed"
+  }
+}
+```
+
+| `to` | `url` | Token |
+|---|---|---|
+| `github` | `https://api.github.com` or `https://<host>/api/v3` | Fine-grained token: contents and pull requests, read and write |
+| `gitlab` | `https://<host>/api/v4` | Project access token: `api`, role Developer |
+
+The host of `url` must be in `allowed_hosts` of the credential. After each build, the branch `bembel/cluster-facts` gets one commit with the trailers, and one merge request stays open.
+
+To get the controller status back, let the controller call `exports.status` with a puller token. For Flux:
+
+```yaml
+apiVersion: notification.toolkit.fluxcd.io/v1beta3
+kind: Provider
+metadata: {name: bembel, namespace: flux-system}
+spec:
+  type: generic
+  address: https://bembel.example.org/v1/spaces/cfg/exports/cluster-facts/status
+  secretRef: {name: bembel-puller}   # key "headers": "Authorization: Bearer bmb_…"
+---
+apiVersion: notification.toolkit.fluxcd.io/v1beta3
+kind: Alert
+metadata: {name: bembel, namespace: flux-system}
+spec:
+  providerRef: {name: bembel}
+  eventSeverity: info
+  eventSources: [{kind: Kustomization, name: cluster-facts}]
+```
+
+Each record of the merged build then gets `ready` or `failed` on `config/host.deployed`, and the build gets a deploy report.
 
 | Flag | Env | Use |
 |---|---|---|

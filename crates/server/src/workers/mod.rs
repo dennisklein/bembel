@@ -42,6 +42,7 @@ pub fn all() -> Vec<Arc<dyn Worker>> {
         outbox::workers(),
         partitions::workers(),
         crate::webhooks::sender::workers(),
+        crate::push::workers(),
     ]
     .concat()
 }

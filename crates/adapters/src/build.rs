@@ -229,7 +229,7 @@ pub fn render(cx: &Context<'_>, content: &Content) -> Result<Rendered, BuildErro
         (TargetKind::Bind, Content::Dns(model)) => render_dns(cx, model)?,
         (TargetKind::KeaDhcp4, Content::Dhcp(model)) => render_dhcp(cx, model, Family::V4),
         (TargetKind::KeaDhcp6, Content::Dhcp(model)) => render_dhcp(cx, model, Family::V6),
-        (TargetKind::Git, Content::Git(rows)) => {
+        (TargetKind::Git | TargetKind::ChefDataBag, Content::Git(rows)) => {
             let set = git::render(
                 cx.declaration,
                 rows,

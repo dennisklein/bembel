@@ -141,6 +141,7 @@ Word changes are commands: `word.put`, `word.deprecate`, `word.retire`, `word.pu
 | `exports.builds` | `GET /v1/spaces/{space}/exports/{target}/builds` | page | Builds with deploy reports | `space.read` | none |
 | `exports.bundle` † | `GET /v1/spaces/{space}/exports/{target}/bundle` | `generation`, `serials`, `If-None-Match` | Signed bundle (`application/x-tar`), also for `git` targets, or `304` | `export.pull` | none |
 | `exports.report` † | `POST /v1/spaces/{space}/exports/{target}/reports` | `build`, `result`, `detail` | `204` | `export.pull` | required |
+| `exports.status` † | `POST /v1/spaces/{space}/exports/{target}/status` | A Flux notification event, or `revision`, `status`, `message` | `build` (the merged build that the commit holds, or none), `observed` | `export.pull` | none |
 | `exports.pin` † | `PUT /v1/spaces/{space}/exports/{target}/pin` | `build`, `reason` | Target | `export.admin` | required |
 | `exports.unpin` † | `DELETE /v1/spaces/{space}/exports/{target}/pin` | — | Target | `export.admin` | none |
 | `imports.create` | `POST /v1/spaces/{space}/imports` | `multipart/form-data`: command file | Operation; result is a branch | `branch.write` | required |

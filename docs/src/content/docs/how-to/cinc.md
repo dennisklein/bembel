@@ -109,6 +109,39 @@ bembel drift list --space cfg --kind config/host
 
 The observed fields are `config/run.status`, `config/host.policy-name`, `config/host.os-image` and the fact map of the [run reports](/bembel/design/integrations/#run-reports).
 
+## 5. Write data bag items (optional)
+
+Use data bag items when recipes on other nodes read the data of many hosts, for example a monitoring server. The node data of step 1 stays the source for each node itself.
+
+1. On the Cinc Server, make a client `bembel` and give it write access to the data bag only.
+2. Put its key in a secret and name it as a credential with the host of the Cinc Server in `allowed_hosts`.
+3. Declare the target:
+
+```json
+{
+  "kind": "chef-data-bag",
+  "query": "cinc-hosts@3",
+  "root": "bembel_hosts/",
+  "path": "{host.hostname}.json",
+  "credential": "cinc-bembel",
+  "push": {"to": "chef", "url": "https://cinc.example.org/organizations/hpc", "client": "bembel"}
+}
+```
+
+```sh
+bembel exports put --space cfg --target node-facts --file node-facts.json
+```
+
+After each join, the items change. A recipe reads one:
+
+```ruby
+item = data_bag_item('bembel_hosts', 'cn-017')
+item['bembel']['values']['config/host.role']   # => "compute"
+```
+
+- The query takes plain fields only. A `sensitive` or `secret-ref` field fails the build.
+- `bembel exports list --space cfg` shows `push.state` and `push.error` of the target.
+
 :::tip[Next]
 - [Chef and Cinc in the design](/bembel/design/integrations/#chef-and-cinc)
 - [Inventory operations](/bembel/reference/api/#observed-facts-and-inventory)

@@ -123,9 +123,9 @@ The chat and the workers call operations through the same dispatch, steps 2 to 1
 | Contract | REST, OpenAPI 3.1, CLI, `events.list`, webhooks, words JSON Schema, MCP with a small tool set | Landscape feed, SSE, space OpenAPI, MCP OAuth, `records.aggregate` |
 | Access | OIDC login; personal, service, agent and node tokens; roles, grants, audit; `subjects.forget` | — |
 | Ansible | Inventory plugin, fact callback, `bembel lint ansible`, jobs that a join starts | — |
-| Cinc | Ohai plugin, data collector endpoint | Data bags |
+| Cinc | Ohai plugin, data collector endpoint, data bag items | — |
 | DNS and DHCP | BIND and Kea bundles, puller | Lease observations |
-| GitOps | Git targets as signed file sets, `bembel exports sync` | Merge requests from the server, controller status |
+| GitOps | Git targets as signed file sets, `bembel exports sync`, merge requests from the server, controller status | — |
 | Imports | Command files; `bembel import ona`, `bembel import csv` | Adapter runtime (L1 to L5) |
 | UI | Built-in pages; screens; view types `table`, `form`, `card`, `tree`, `rack`, `graph`; WCAG 2.2 AA; English | `group`, `pivot`, `tiles`; label print; offline use; more UI languages; slot |
 | Chat and atlas | — | Chat; atlas with projector and signals |

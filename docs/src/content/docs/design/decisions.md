@@ -100,12 +100,12 @@ sidebar:
 
 **Context.** GitOps controllers read desired state from a git repository. A second home for that state breaks the controller model.
 
-**Decision.** Bembel renders facts as a signed file set. A pipeline in the state repository pulls it with `bembel exports sync`, commits it and opens the merge request. Bembel holds no forge token and never pushes.
+**Decision.** Bembel renders facts as a signed file set. A pipeline in the state repository pulls it with `bembel exports sync`, commits it and opens the merge request. As an option, the server opens the merge request through the forge API on its own branch; it never writes to the base branch.
 
 **Consequences.**
 - The Bembel join reviews the facts; the merge request reviews their effect on the cluster. Trailers with the change set id tie both.
-- A controller works when Bembel is down. Later, controller status comes back as observed values.
-- The server needs no git push client, so it links no OpenSSL.
+- A controller works when Bembel is down. Controller status comes back as observed values (`exports.status`).
+- The server needs no git client: it uses the REST API of the forge, so it links no OpenSSL.
 
 ## D10. Agents never join
 

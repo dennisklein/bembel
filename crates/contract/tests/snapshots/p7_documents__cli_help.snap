@@ -2371,6 +2371,7 @@ Commands:
   builds  List the builds of an export target with their deploy reports.
   bundle  Get the signed bundle of an export target.
   report  Report the deployment of a build.
+  status  Report the state of a GitOps controller for the commit that it applied.
   pin     Pin an export target to the content of an older build.
   unpin   Remove the pin of an export target.
   help    Print this message or the help of the given subcommand(s)
@@ -2418,7 +2419,7 @@ Options:
       --kind <VALUE>
           The kind of the target. It sets the files of the bundle.
           
-          [possible values: bind, kea-dhcp4, kea-dhcp6, git]
+          [possible values: bind, kea-dhcp4, kea-dhcp6, git, chef-data-bag]
 
       --trigger <VALUE>
           `join`: a join in a space that the target reads starts a build. `manual`: only `exports.build` starts one.
@@ -2450,6 +2451,9 @@ Options:
 
       --credential <CREDENTIAL>
           The name of a credential of the configuration.
+
+      --push <JSON>
+          `git`, `chef-data-bag`: the server pushes each new build. A `chef-data-bag` target needs it. A JSON value.
 
       --settings <JSON>
           Settings that the export source and the renderer read, for example `base_dir` of a BIND target. A JSON value.
@@ -2624,6 +2628,67 @@ Options:
           Print help
 
 Operation exports.report: POST /v1/spaces/{space}/exports/{target}/reports
+
+$ bembel exports status --help
+Report the state of a GitOps controller for the commit that it applied.
+
+It takes the event of the Flux notification controller (provider `generic`) or `{revision, status, message}`. When the commit holds the last merged build of the target, the call reports the deployment of the build and observes the status on the field `push.observe`.
+
+Usage: bembel exports status [OPTIONS] --space <SPACE> --target <TARGET>
+
+Options:
+      --space <SPACE>
+          The name of the space.
+
+      --target <TARGET>
+          The name of the export target.
+
+      --revision <REVISION>
+          The commit that the controller applied.
+
+      --status <STATUS>
+          `ready` or `failed`.
+
+      --message <MESSAGE>
+          A message of the controller, for the deploy report.
+
+      --severity <SEVERITY>
+          Flux: `info` or `error`.
+
+      --metadata <JSON>
+          Flux: `revision` holds the commit, for example `main@sha1:<sha>`. A JSON value.
+
+      --involvedObject <JSON>
+          Flux: the reconciled object. A JSON value.
+
+      --reason <REASON>
+          Flux: the reason, for example `ReconciliationSucceeded`.
+
+      --json <JSON>
+          The full request body as JSON text. Flags go over it.
+
+      --file <PATH>
+          A file with the full request body (JSON). Flags go over it.
+
+  -o, --output <FORM>
+          The output form. Default: table on a terminal, else json.
+          
+          [possible values: table, json, yaml]
+
+      --url <URL>
+          The base URL of the server, for example https://bembel.example.org.
+          
+          [env: BEMBEL_URL]
+
+      --token <TOKEN>
+          A bmb_* token.
+          
+          [env: BEMBEL_TOKEN]
+
+  -h, --help
+          Print help (see a summary with '-h')
+
+Operation exports.status: POST /v1/spaces/{space}/exports/{target}/status
 
 $ bembel exports pin --help
 Pin an export target to the content of an older build.

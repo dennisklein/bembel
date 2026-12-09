@@ -8,8 +8,8 @@ use bembel_adapters::query::StoredQuery;
 use bembel_adapters::{bundle, imports};
 use bembel_core::dto::commands::SpacePath;
 use bembel_core::dto::exports::{
-    BuildsQuery, BundleQuery, OperationAnswer, OperationState, PinBody, ReportBody, Target,
-    TargetDeclaration, TargetPath,
+    BuildsQuery, BundleQuery, ControllerStatus, OperationAnswer, OperationState, PinBody,
+    ReportBody, Target, TargetDeclaration, TargetPath,
 };
 use bembel_core::id::OperationId;
 use bembel_core::{Problem, Result};
@@ -30,6 +30,7 @@ pub fn routes() -> Vec<Route> {
         route("exports.builds", builds),
         route("exports.bundle", bundle_get),
         route("exports.report", report),
+        route("exports.status", status),
         route("exports.pin", pin),
         route("exports.unpin", unpin),
         route("imports.create", import),
@@ -181,6 +182,14 @@ async fn report(call: Call) -> Result<Answer> {
         body,
     );
     call.write(work, |_: &()| Ok(Answer::no_content())).await
+}
+
+async fn status(call: Call) -> Result<Answer> {
+    let path: TargetPath = call.path()?;
+    let body: ControllerStatus = call.json()?;
+    let answer =
+        crate::push::status(&call.state, &call.actor, &path.space, &path.target, body).await?;
+    Answer::json(&answer)
 }
 
 async fn pin(call: Call) -> Result<Answer> {

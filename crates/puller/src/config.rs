@@ -235,7 +235,7 @@ impl Config {
             TargetKind::KeaDhcp4 | TargetKind::KeaDhcp6 => {
                 vec![step(&[KEA, "config-reload"], Each::Once)]
             }
-            TargetKind::Git => Vec::new(),
+            TargetKind::Git | TargetKind::ChefDataBag => Vec::new(),
         }
     }
 }

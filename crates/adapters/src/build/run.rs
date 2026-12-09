@@ -183,7 +183,7 @@ pub async fn run(
         .as_ref()
         .and_then(|b| b.snapshot.get(space.as_str())?.as_i64())
         .unwrap_or(0);
-    let change_sets = if declaration.kind == TargetKind::Git {
+    let change_sets = if declaration.kind.is_query_kind() {
         let mut conn = engine.pool.acquire().await.db()?;
         targets::joined_change_sets(&mut conn, space_row.id, after, seq)
             .await
@@ -215,6 +215,49 @@ pub async fn run(
     .await
 }
 
+/// Refuses the rows of a `chef-data-bag` target with a value that the
+/// server keeps from agents (`sensitive`, `secret-ref`) or with a computed
+/// column: a data bag item leaves the instance and holds no secret.
+async fn plain_fields_only(
+    engine: &Engine,
+    space: &SpaceName,
+    space_row: &bembel_store::landscape::SpaceRow,
+    rows: &[crate::git::GitRow],
+) -> Result<()> {
+    let mut conn = engine.pool.acquire().await.db()?;
+    let main = state::main_branch(&mut conn, space_row.id).await.db()?.id;
+    let words = bembel_engine::WordSet::load(&mut conn, space, space_row.id, main, main).await?;
+    match refused_field(rows, &words) {
+        Some(message) => Err(Problem::validation("/query", message)),
+        None => Ok(()),
+    }
+}
+
+/// Why a data bag cannot take the rows: a computed column, or a field
+/// that is `sensitive` or a `secret-ref`.
+pub(crate) fn refused_field(
+    rows: &[crate::git::GitRow],
+    words: &bembel_engine::WordSet,
+) -> Option<String> {
+    use bembel_core::field::FieldDef;
+    use bembel_rules::WordLookup;
+    for row in rows {
+        if let Some(column) = row.columns.keys().next() {
+            return Some(format!(
+                "a data bag item takes plain fields only, not the computed column {column}"
+            ));
+        }
+        for path in row.values.keys() {
+            if WordLookup::field(words, path).is_some_and(FieldDef::is_redacted_for_agents) {
+                return Some(format!(
+                    "{path} is sensitive or a secret reference; a data bag holds neither"
+                ));
+            }
+        }
+    }
+    None
+}
+
 /// Reads the content of the target at the snapshot.
 async fn content(
     engine: &Engine,
@@ -225,10 +268,12 @@ async fn content(
     declaration: &TargetDeclaration,
     seq: i64,
 ) -> Result<Content> {
-    if declaration.kind == TargetKind::Git {
-        return Ok(Content::Git(
-            rows.rows(engine, space, declaration, seq).await?,
-        ));
+    if declaration.kind.is_query_kind() {
+        let rows = rows.rows(engine, space, declaration, seq).await?;
+        if declaration.kind == TargetKind::ChefDataBag {
+            plain_fields_only(engine, space, space_row, &rows).await?;
+        }
+        return Ok(Content::Git(rows));
     }
     let kind = declaration.kind.as_str();
     let source = engine.packs.export_source(kind).ok_or_else(|| {
@@ -358,10 +403,10 @@ async fn store(engine: &Engine, signer: &Arc<Signer>, s: Store) -> Result<BuildO
         bundle_sha256: String::new(),
         files: BTreeMap::new(),
         serials: s.rendered.manifest_serials(),
-        root: s.root.clone().filter(|_| s.kind == TargetKind::Git),
+        root: s.root.clone().filter(|_| s.kind.is_query_kind()),
         change_sets: s.change_sets.clone(),
     };
-    let held: Vec<ThingId> = if s.kind == TargetKind::Git {
+    let held: Vec<ThingId> = if s.kind.is_query_kind() {
         s.rendered
             .report
             .held_back

@@ -502,3 +502,95 @@ pub async fn puller_targets(
     }
     Ok(Some(rows.into_iter().flatten().flatten().collect()))
 }
+
+/// The push state of a target: the last build that the pusher worked on.
+#[derive(Debug, Clone, FromRow)]
+pub struct PushRow {
+    pub space: i16,
+    pub target: String,
+    pub build: Uuid,
+    pub state: String,
+    pub attempts: i32,
+    pub next_at: Timestamp,
+    pub error: Option<String>,
+    pub detail: Value,
+    pub updated_at: Timestamp,
+}
+
+impl PushRow {
+    /// The answer form.
+    pub fn status(&self) -> bembel_core::Result<bembel_core::dto::exports::PushStatus> {
+        let text = |key: &str| {
+            self.detail
+                .get(key)
+                .and_then(Value::as_str)
+                .map(str::to_owned)
+        };
+        Ok(bembel_core::dto::exports::PushStatus {
+            build: bembel_core::id::BuildId::from_uuid(self.build),
+            state: self.state.parse().map_err(bembel_core::Problem::internal)?,
+            attempts: self.attempts,
+            error: self.error.clone(),
+            merge_request: text("url"),
+            merge_commit: text("merge_commit"),
+            updated_at: self.updated_at,
+        })
+    }
+}
+
+macro_rules! push_columns {
+    () => {
+        "space, target, build, state, attempts, next_at, error, detail, updated_at"
+    };
+}
+
+pub async fn push_row(conn: &mut Conn, space: i16, target: &str) -> sqlx::Result<Option<PushRow>> {
+    sqlx::query_as(concat!(
+        "SELECT ",
+        push_columns!(),
+        " FROM export_push WHERE space = $1 AND target = $2"
+    ))
+    .bind(space)
+    .bind(target)
+    .fetch_optional(conn)
+    .await
+}
+
+/// The push row of a target, locked for the pusher. `None` when another
+/// replica holds it or no row exists.
+pub async fn push_row_for_update(
+    conn: &mut Conn,
+    space: i16,
+    target: &str,
+) -> sqlx::Result<Option<PushRow>> {
+    sqlx::query_as(concat!(
+        "SELECT ",
+        push_columns!(),
+        " FROM export_push WHERE space = $1 AND target = $2 FOR UPDATE SKIP LOCKED"
+    ))
+    .bind(space)
+    .bind(target)
+    .fetch_optional(conn)
+    .await
+}
+
+/// Writes the push state of a target.
+pub async fn put_push(conn: &mut Conn, row: &PushRow) -> sqlx::Result<()> {
+    sqlx::query(
+        "INSERT INTO export_push (space, target, build, state, attempts, next_at, error, detail, updated_at) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) ON CONFLICT (space, target) DO UPDATE SET \
+         build = $3, state = $4, attempts = $5, next_at = $6, error = $7, detail = $8, updated_at = $9",
+    )
+    .bind(row.space)
+    .bind(&row.target)
+    .bind(row.build)
+    .bind(&row.state)
+    .bind(row.attempts)
+    .bind(row.next_at)
+    .bind(&row.error)
+    .bind(&row.detail)
+    .bind(row.updated_at)
+    .execute(conn)
+    .await
+    .map(|_| ())
+}

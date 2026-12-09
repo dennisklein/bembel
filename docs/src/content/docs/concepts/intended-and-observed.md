@@ -38,7 +38,7 @@ Bembel holds the facts and memberships of hosts. Teams keep and run their own co
 |---|---|---|
 | Ansible | Inventory plugin `bembel.core.inventory` | Callback plugin `bembel.core.facts` |
 | Cinc and Chef | Ohai plugin `bembel`: data under `node['bembel']` | The data collector operation `chef.data-collector` (`run_converge` messages) |
-| GitOps | A git export target and `bembel exports sync` | Controller status (Later) |
+| GitOps | A git export target: `bembel exports sync` or a merge request from the server | Controller status through `exports.status` |
 
 All Bembel variables in Ansible start with `bembel_`. Teams never define `bembel_*` variables in their repositories; `bembel lint ansible` checks this.
 

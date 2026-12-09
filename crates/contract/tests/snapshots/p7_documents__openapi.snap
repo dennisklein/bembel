@@ -6445,6 +6445,90 @@ expression: document
         ]
       }
     },
+    "/spaces/{space}/exports/{target}/status": {
+      "post": {
+        "operationId": "exports.status",
+        "tags": [
+          "exports"
+        ],
+        "summary": "Report the state of a GitOps controller for the commit that it applied.",
+        "description": "It takes the event of the Flux notification controller (provider `generic`) or `{revision, status, message}`. When the commit holds the last merged build of the target, the call reports the deployment of the build and observes the status on the field `push.observe`.",
+        "parameters": [
+          {
+            "name": "space",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,15}$",
+              "description": "The name of the space."
+            },
+            "description": "The name of the space."
+          },
+          {
+            "name": "target",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,47}$",
+              "description": "The name of the export target."
+            },
+            "description": "The name of the export target."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ControllerStatus"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControllerAnswer"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "x-bembel-access": {
+          "permission": "export.pull",
+          "space": "path"
+        },
+        "x-bembel-agents": false,
+        "x-bembel-auth": [
+          "service",
+          "session",
+          "personal"
+        ],
+        "x-bembel-idempotency": "none",
+        "x-bembel-timeout": 30,
+        "x-bembel-clients": [
+          "rest",
+          "cli",
+          "ui"
+        ]
+      }
+    },
     "/spaces/{space}/exports/{target}/pin": {
       "put": {
         "operationId": "exports.pin",
@@ -10606,6 +10690,83 @@ expression: document
           "word.retired"
         ],
         "description": "The type of a conflict of the forecast."
+      },
+      "ControllerAnswer": {
+        "type": "object",
+        "properties": {
+          "build": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^build_[0-9A-HJKMNP-TV-Z]{26}$",
+            "description": "The build that the commit holds. `None`: the commit holds no merged\nbuild of the target yet."
+          },
+          "observed": {
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0,
+            "description": "The count of observed values."
+          }
+        },
+        "required": [
+          "observed"
+        ],
+        "description": "The answer of `exports.status`."
+      },
+      "ControllerStatus": {
+        "type": "object",
+        "properties": {
+          "revision": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The commit that the controller applied."
+          },
+          "status": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`ready` or `failed`."
+          },
+          "message": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A message of the controller, for the deploy report."
+          },
+          "severity": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Flux: `info` or `error`."
+          },
+          "metadata": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Flux: `revision` holds the commit, for example `main@sha1:<sha>`."
+          },
+          "involvedObject": {
+            "description": "Flux: the reconciled object."
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Flux: the reason, for example `ReconciliationSucceeded`."
+          }
+        },
+        "description": "The body of `exports.status`: the state of a GitOps controller. It\ntakes the event of the Flux notification controller (provider\n`generic`) or this short form."
       },
       "CountMode": {
         "type": "string",
@@ -15219,6 +15380,120 @@ expression: document
         ],
         "description": "A profile gate: each record that a branch creates or changes, of the\nnamed kinds, must pass the profile."
       },
+      "PushSettings": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "to": {
+            "$ref": "#/components/schemas/PushTo",
+            "description": "`github` or `gitlab` for a `git` target: a merge request. `chef` for\na `chef-data-bag` target: data bag items."
+          },
+          "url": {
+            "type": "string",
+            "description": "The `https` base URL of the API, for example\n`https://api.github.com`, `https://gitlab.example.org/api/v4` or\n`https://chef.example.org/organizations/hpc`. Its host must be in\n`allowed_hosts` of the credential."
+          },
+          "repository": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`github`, `gitlab`: the repository, for example `infra/cluster-state`."
+          },
+          "branch": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`github`, `gitlab`: the base branch of the merge request. Default\n`main`."
+          },
+          "client": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`chef`: the client name that signs the calls."
+          },
+          "observe": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`github`, `gitlab`: the field that gets the controller status of each\nrecord as an observed value, for example `config/host.deployed`."
+          }
+        },
+        "required": [
+          "to",
+          "url"
+        ],
+        "description": "The push of a target: the server writes each new build to a forge or\na Chef server through the outbound client, with the credential of the\ntarget."
+      },
+      "PushState": {
+        "type": "string",
+        "enum": [
+          "pending",
+          "pushed",
+          "merged",
+          "failed"
+        ],
+        "description": "The state of the push of one build."
+      },
+      "PushStatus": {
+        "type": "object",
+        "properties": {
+          "build": {
+            "type": "string",
+            "pattern": "^build_[0-9A-HJKMNP-TV-Z]{26}$"
+          },
+          "state": {
+            "$ref": "#/components/schemas/PushState",
+            "description": "`pushed`: the merge request or the items are written. `merged`: the\nmerge request is merged. `failed`: the next attempt waits."
+          },
+          "attempts": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "merge_request": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`github`, `gitlab`: the URL of the merge request."
+          },
+          "merge_commit": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`github`, `gitlab`: the merge commit."
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "build",
+          "state",
+          "attempts",
+          "updated_at"
+        ],
+        "description": "The state of the push of a target: the last build that the pusher\nworked on."
+      },
+      "PushTo": {
+        "type": "string",
+        "enum": [
+          "github",
+          "gitlab",
+          "chef"
+        ],
+        "description": "Where the server pushes the builds of a target."
+      },
       "QueryDecl": {
         "type": "object",
         "additionalProperties": false,
@@ -16991,6 +17266,17 @@ expression: document
               "null"
             ],
             "format": "date-time"
+          },
+          "push": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PushStatus"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The state of the push of a target with `push`."
           }
         },
         "required": [
@@ -17086,6 +17372,17 @@ expression: document
             ],
             "description": "The name of a credential of the configuration."
           },
+          "push": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PushSettings"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`git`, `chef-data-bag`: the server pushes each new build. A\n`chef-data-bag` target needs it."
+          },
           "settings": {
             "type": "object",
             "additionalProperties": true,
@@ -17103,7 +17400,8 @@ expression: document
           "bind",
           "kea-dhcp4",
           "kea-dhcp6",
-          "git"
+          "git",
+          "chef-data-bag"
         ],
         "description": "The kind of an export target."
       },

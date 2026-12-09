@@ -221,6 +221,7 @@ The server serves Prometheus metrics on `metrics_listen` at `/metrics`. Alerts: 
 | `bembel_export_builds_total` | counter | `target`, `result` | Export builds. `result`: `built`, `failed`, `unchanged` or `error`. |
 | `bembel_export_last_pull_timestamp_seconds` | gauge | `target` | The time of the last pull of an export target. |
 | `bembel_webhook_deliveries_total` | counter | `result` | Attempts to deliver an event to a webhook. `result`: `delivered` (a 2xx answer), `failed` (another attempt follows) or `dead` (the last attempt failed). |
+| `bembel_export_pushes_total` | counter | `target`, `result` | Pushes of export builds to a forge or a Chef Server. `result`: `pushed` (the merge request or the items are written), `merged` (the merge request is merged) or `failed` (another attempt follows). |
 | `bembel_outbound_calls_total` | counter | `purpose`, `result` | Calls of the outbound client. `purpose`: for example `webhook`. `result`: `ok` (any HTTP answer), `denied` (the deny list or the host list), `timeout` or `failed`. |
 | `bembel_db_pool_connections` | gauge | `state` | Connections of the database pool. `state`: `active` or `idle`. |
 | `bembel_dependency_up` | gauge | `dependency` | 1 when the last check of a dependency passed, else 0. `dependency`: `database` or `oidc`. |

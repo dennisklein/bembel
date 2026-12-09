@@ -45,6 +45,8 @@ pub struct Metrics {
     pub export_last_pull: IntGaugeVec,
     /// `result`: `delivered`, `failed`, `dead`.
     pub webhook_deliveries: IntCounterVec,
+    /// `target`, `result`: `pushed`, `merged`, `failed`.
+    pub export_pushes: IntCounterVec,
     /// `purpose`, `result`.
     pub outbound_calls: IntCounterVec,
     /// `state`: `active`, `idle`.
@@ -176,6 +178,13 @@ static METRICS: LazyLock<(Metrics, Vec<About>)> = LazyLock::new(|| {
              failed).",
             &["result"],
         ),
+        export_pushes: b.counter(
+            "bembel_export_pushes_total",
+            "Pushes of export builds to a forge or a Chef Server. `result`: `pushed` \
+             (the merge request or the items are written), `merged` (the merge request \
+             is merged) or `failed` (another attempt follows).",
+            &["target", "result"],
+        ),
         outbound_calls: b.counter(
             "bembel_outbound_calls_total",
             "Calls of the outbound client. `purpose`: for example `webhook`. `result`: \
@@ -254,6 +263,14 @@ pub fn observe_delivery(result: &str) {
     metrics()
         .webhook_deliveries
         .with_label_values(&[result])
+        .inc();
+}
+
+/// Counts one push of an export build.
+pub fn observe_push(target: &str, result: &str) {
+    metrics()
+        .export_pushes
+        .with_label_values(&[target, result])
         .inc();
 }
 

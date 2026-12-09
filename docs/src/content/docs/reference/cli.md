@@ -1653,7 +1653,7 @@ Operation `exports.put`: `PUT /v1/spaces/{space}/exports/{target}`.
 | `--idempotency-key <IDEMPOTENCY_KEY>` | The idempotency key: 8 to 255 characters. A retry with the same key and input gives the first answer. When it is missing, a new key is made. |
 | `--if-match <IF_MATCH>` | The ETag that the declaration must have. |
 | `--export <EXPORT>` | The target name. When given, it equals the name in the path. |
-| `--kind <VALUE>` | The kind of the target. It sets the files of the bundle. Values: `bind`, `kea-dhcp4`, `kea-dhcp6`, `git`. |
+| `--kind <VALUE>` | The kind of the target. It sets the files of the bundle. Values: `bind`, `kea-dhcp4`, `kea-dhcp6`, `git`, `chef-data-bag`. |
 | `--trigger <VALUE>` | `join`: a join in a space that the target reads starts a build. `manual`: only `exports.build` starts one. Values: `join`, `manual`. |
 | `--gate <GATE>` | The export gate: a profile. A record that fails it stays out of the bundle; the build report lists it. |
 | `--reads <VALUE>...` | More spaces that the target reads. A join in one of them starts a build, and the snapshot holds their `seq`. Repeat the flag for each value. |
@@ -1663,6 +1663,7 @@ Operation `exports.put`: `PUT /v1/spaces/{space}/exports/{target}`.
 | `--path <PATH>` | `git`: the path of a file below `root`, with field names in braces, for example `{host.fqdn}.yaml`. |
 | `--max-deletes <NUMBER>` | `git`: the most files that one build deletes. Default 5. |
 | `--credential <CREDENTIAL>` | The name of a credential of the configuration. |
+| `--push <JSON>` | `git`, `chef-data-bag`: the server pushes each new build. A `chef-data-bag` target needs it. A JSON value. |
 | `--settings <JSON>` | Settings that the export source and the renderer read, for example `base_dir` of a BIND target. A JSON value. |
 
 [Common flags](#common-flags): `--json`, `--file`, `--output`, `--url`, `--token`.
@@ -1763,6 +1764,32 @@ Operation `exports.report`: `POST /v1/spaces/{space}/exports/{target}/reports`.
 | `--build <BUILD>` | The build that the puller deployed. |
 | `--result <VALUE>` | The result of the deployment. Values: `ok`, `failed`. |
 | `--detail <JSON>` | The served serials, the failed step and a message. A JSON value. |
+
+[Common flags](#common-flags): `--json`, `--file`, `--output`, `--url`, `--token`.
+
+### bembel exports status
+
+Report the state of a GitOps controller for the commit that it applied.
+
+It takes the event of the Flux notification controller (provider `generic`) or `{revision, status, message}`. When the commit holds the last merged build of the target, the call reports the deployment of the build and observes the status on the field `push.observe`.
+
+```text
+bembel exports status [OPTIONS] --space <SPACE> --target <TARGET>
+```
+
+Operation `exports.status`: `POST /v1/spaces/{space}/exports/{target}/status`.
+
+| Flag | Meaning |
+|---|---|
+| `--space <SPACE>` | The name of the space. Required. |
+| `--target <TARGET>` | The name of the export target. Required. |
+| `--revision <REVISION>` | The commit that the controller applied. |
+| `--status <STATUS>` | `ready` or `failed`. |
+| `--message <MESSAGE>` | A message of the controller, for the deploy report. |
+| `--severity <SEVERITY>` | Flux: `info` or `error`. |
+| `--metadata <JSON>` | Flux: `revision` holds the commit, for example `main@sha1:<sha>`. A JSON value. |
+| `--involvedObject <JSON>` | Flux: the reconciled object. A JSON value. |
+| `--reason <REASON>` | Flux: the reason, for example `ReconciliationSucceeded`. |
 
 [Common flags](#common-flags): `--json`, `--file`, `--output`, `--url`, `--token`.
 
