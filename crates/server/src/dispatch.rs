@@ -13,7 +13,10 @@ use bembel_core::id::CallId;
 use bembel_core::{Actor, Code, Origin, Problem, SpaceName};
 use http::{HeaderMap, HeaderName, HeaderValue, StatusCode, header};
 use http_body_util::BodyExt;
+use opentelemetry::Context;
+use opentelemetry::trace::{SpanContext, SpanId, TraceContextExt, TraceFlags, TraceId, TraceState};
 use tracing::Instrument;
+use tracing_opentelemetry::OpenTelemetrySpanExt;
 
 use crate::call::{Answer, Call, Handler, Route};
 use crate::idempotency::{self, Begin, IDEMPOTENT_REPLAYED};
@@ -107,15 +110,17 @@ pub async fn execute(
         |u| u.0.path().to_owned(),
     );
     let query = request.uri().query().map(str::to_owned);
-    let trace_id = trace_id(request.headers()).unwrap_or_default();
+    let parent = remote_parent(request.headers());
     let route = format!("/v1{}", operation.route);
     let span = tracing::info_span!(
         "call",
         call_id = %call_id,
         op = operation.name,
         route = %route,
-        trace_id = %trace_id,
+        trace_id = tracing::field::Empty,
     );
+    let trace_id = join_trace(&span, parent);
+    span.record("trace_id", tracing::field::display(&trace_id));
 
     let mut outcome = Outcome::default();
     let result = call(
@@ -340,6 +345,38 @@ pub fn origin(headers: &HeaderMap) -> Result<Option<Origin>, Problem> {
         .ok_or_else(|| {
             Problem::invalid_request("Bembel-Origin is ui, cli, mcp, chat or adapter:<name>")
         })
+}
+
+/// The span context of a valid W3C `traceparent` header, as the remote
+/// parent of the call. A bad header is ignored.
+pub fn remote_parent(headers: &HeaderMap) -> Option<SpanContext> {
+    let text = headers.get(TRACEPARENT)?.to_str().ok()?;
+    let trace = TraceId::from_hex(&trace_id(headers)?).ok()?;
+    let mut parts = text.trim().split('-').skip(2);
+    let span = SpanId::from_hex(parts.next()?).ok()?;
+    let flags = u8::from_str_radix(parts.next()?, 16).ok()?;
+    Some(SpanContext::new(
+        trace,
+        span,
+        TraceFlags::new(flags),
+        true,
+        TraceState::default(),
+    ))
+}
+
+/// Makes the span of the call a child of the remote parent and returns the
+/// trace id of the call. With OpenTelemetry on, a call without a parent
+/// starts a new trace; else its trace id is empty.
+fn join_trace(span: &tracing::Span, parent: Option<SpanContext>) -> String {
+    if let Some(parent) = &parent {
+        // Without the OpenTelemetry layer this does nothing.
+        let _ = span.set_parent(Context::new().with_remote_span_context(parent.clone()));
+    }
+    let own = span.context().span().span_context().trace_id();
+    if own != TraceId::INVALID {
+        return own.to_string();
+    }
+    parent.map(|p| p.trace_id().to_string()).unwrap_or_default()
 }
 
 /// The trace id of a valid W3C `traceparent` header. A bad header is

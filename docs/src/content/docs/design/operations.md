@@ -239,10 +239,12 @@ Logs are JSON lines on stdout, in the JSON form of `tracing-subscriber`. With `l
 | `fields.subject_kind` | `person`, `service` or `agent`. Absent when the call has no subject. |
 | `fields.subject` | The subject. Only for status 401, 403, 429 and 5xx. |
 | `span.call_id`, `span.op`, `span.route` | The call id, the operation and the route template |
-| `span.trace_id` | The trace id of the `traceparent` header, or empty |
+| `span.trace_id` | The trace id of the call: the one of the `traceparent` header, or a new one when traces are on. Else empty. |
 
 - Logs never hold record values, tokens, prompts or secret references.
-- (Later) OpenTelemetry traces go to `tracing.otlp_endpoint`. Traces carry no subject.
+- With `tracing.otlp_endpoint`, the span of each call goes to that endpoint over OTLP/HTTP (protobuf), in batches. The `OTEL_BSP_*` variables of the OpenTelemetry SDK set the batches.
+- A call with a valid `traceparent` header is a child of that span. The trace carries the call id, the operation and the route template; it carries no subject and no log events.
+- The NetworkPolicy of the chart blocks the collector. Add a rule for it in `networkPolicy.extraEgress`, for example TCP 4318.
 - The log pipeline keeps logs for at most 14 days.
 
 ## Backup and restore

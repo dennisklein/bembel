@@ -188,7 +188,7 @@ A key that ends in `_file` names a file that holds a secret.
 | `slot.origin` | none | (Later) The origin of the slot sandbox. |
 | `log.level` | `info` | The log filter, for example `info` or `debug`. |
 | `log.format` | `json` | `json` or `text`. |
-| `tracing.otlp_endpoint` | none | (Later) The OpenTelemetry endpoint of the traces. |
+| `tracing.otlp_endpoint` | none | The OTLP/HTTP endpoint of the traces, for example `http://otel-collector.example.org:4318`. A URL without a path gets `/v1/traces`. Empty: no traces. |
 
 ## Join
 
