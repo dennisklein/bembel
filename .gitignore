@@ -1,5 +1,6 @@
 # Rust
 target/
+target-base/
 **/*.rs.bk
 *.pdb
 # Snapshots that insta did not accept

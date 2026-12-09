@@ -24,6 +24,10 @@ run = [
 description = "Run the concurrency tier alone: two servers on one database, 50 rounds per scenario; needs the database of db:up"
 run = "BEMBEL_CONCURRENCY_ROUNDS=${BEMBEL_CONCURRENCY_ROUNDS:-50} cargo nextest run -p bembel-server --test concurrency --test-threads 2 --no-fail-fast"
 
+[tasks."test:upgrade"]
+description = "Run the upgrade tier from the last tag, or from the ref in the argument; needs the database of db:up"
+run = "deploy/release/upgrade-test.sh"
+
 [tasks."test:chart"]
 description = "Lint the chart with each lint case, run helm-unittest and kubeconform"
 run = "deploy/helm/check.sh"

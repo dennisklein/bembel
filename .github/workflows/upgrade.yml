@@ -1,0 +1,123 @@
+name: Upgrade
+
+# The upgrade tier: release N-1 migrates and seeds a database, this tree
+# migrates it and checks the data, and the contract suite of N-1 runs on
+# the schema of this tree. It runs for changes of the migrations or of the
+# events, and the release workflow calls it as a gate. Release N-1 is the
+# last tag v* before the commit; before the first release it is the base
+# of the pull request or the commit before the push.
+on:
+  pull_request:
+    paths:
+      - "crates/store/migrations/**"
+      - "crates/core/src/event.rs"
+      - "crates/core/src/limits.rs"
+      - "crates/engine/src/forecast.rs"
+      - "crates/engine/src/rebuild.rs"
+      - "crates/engine/tests/corpus/**"
+      - "crates/bembel/tests/upgrade.rs"
+      - "deploy/release/upgrade-test.sh"
+      - ".github/workflows/upgrade.yml"
+  push:
+    branches: [main]
+    paths:
+      - "crates/store/migrations/**"
+      - "crates/core/src/event.rs"
+      - "crates/core/src/limits.rs"
+      - "crates/engine/src/forecast.rs"
+      - "crates/engine/src/rebuild.rs"
+      - "crates/engine/tests/corpus/**"
+      - "crates/bembel/tests/upgrade.rs"
+      - "deploy/release/upgrade-test.sh"
+      - ".github/workflows/upgrade.yml"
+  workflow_dispatch:
+    inputs:
+      base:
+        description: "Release N-1: a tag or a commit. Empty: the last tag."
+        required: false
+  workflow_call:
+    inputs:
+      base:
+        type: string
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: upgrade-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_VERSION: "1.97.0"
+
+jobs:
+  upgrade:
+    name: Upgrade from release N-1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: bembel
+          POSTGRES_PASSWORD: bembel
+          POSTGRES_DB: bembel
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready --username bembel --dbname bembel"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+    env:
+      DATABASE_URL: postgres://bembel:bembel@localhost:5432/bembel
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # The tags and the commit of release N-1.
+          fetch-depth: 0
+      - id: base
+        name: Choose release N-1
+        env:
+          INPUT_BASE: ${{ inputs.base }}
+          EVENT: ${{ github.event_name }}
+          REF_TYPE: ${{ github.ref_type }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          base="$INPUT_BASE"
+          if [ -z "$base" ]; then
+            base="$(git describe --tags --abbrev=0 --match 'v*' HEAD^ 2>/dev/null || true)"
+          fi
+          if [ -z "$base" ]; then
+            case "$EVENT:$REF_TYPE" in
+              pull_request:*) base="$PR_BASE" ;;
+              push:branch) base="$BEFORE" ;;
+            esac
+          fi
+          if [ -z "$base" ] || [ -z "${base//0/}" ]; then
+            echo "No release N-1: the upgrade tier has nothing to upgrade from." >> "$GITHUB_STEP_SUMMARY"
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Release N-1: \`$base\`" >> "$GITHUB_STEP_SUMMARY"
+            echo "base=$base" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: dtolnay/rust-toolchain@stable
+        if: steps.base.outputs.skip != 'true'
+        with:
+          toolchain: ${{ env.RUST_VERSION }}
+      - uses: Swatinem/rust-cache@v2
+        if: steps.base.outputs.skip != 'true'
+        with:
+          workspaces: |
+            . -> target
+            . -> target-base
+      - uses: taiki-e/install-action@v2
+        if: steps.base.outputs.skip != 'true'
+        with:
+          tool: cargo-nextest@0.9.152
+      - name: Upgrade from release N-1
+        if: steps.base.outputs.skip != 'true'
+        env:
+          BASE: ${{ steps.base.outputs.base }}
+          UPGRADE_BASE_TARGET: ${{ github.workspace }}/target-base
+        run: deploy/release/upgrade-test.sh "$BASE"

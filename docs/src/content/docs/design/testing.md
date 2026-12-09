@@ -20,7 +20,7 @@ Tests run in tiers. Each pull request runs the fast tiers in less than 15 minute
 | Chart | `helm lint`, `helm-unittest`, `kubeconform` | No cluster | PRs that change the chart | Yes |
 | Concurrency | Two servers on one database: parallel commands, joins, holds, keys, stops, event reads; see [concurrency tests](#concurrency-tests) | PostgreSQL 16 | Each PR: 3 rounds per scenario. Nightly: 50 rounds. | Yes |
 | Cluster | kind, CloudNativePG, the chart, `helm test`, Keycloak | Docker | Nightly, release tags, PR label `e2e` | Releases only |
-| Upgrade (Later) | Release N-1 migrates and seeds; N migrates; the N-1 contract suite runs on the new schema | PostgreSQL | PRs that touch migrations or events; releases | Yes |
+| Upgrade | Release N-1 migrates and seeds; N migrates and checks the data; the N-1 contract suite runs on the new schema; see [upgrade tests](#upgrade-tests) | PostgreSQL | Changes of migrations or events; releases | Yes |
 
 ## Shared rules
 
@@ -47,6 +47,22 @@ Pure properties compare with the reference model. Database properties use a stat
 9. After each join, the findings of main equal a full rule run on main.
 
 Properties 6 and 9 run in `crates/engine/tests/log_props.rs`. The histories use the real commands on main and on branches, with rules that read other records.
+
+## Upgrade tests
+
+`deploy/release/upgrade-test.sh <base>` runs the tier; `mise run test:upgrade` runs it from the last tag. Release N-1 is the last tag `v*` before the commit. Before the first release, it is the base of the pull request or the commit before the push.
+
+| Step | Tree | Does |
+|---|---|---|
+| 1 | N-1 | `bembel migrate up` on a new database |
+| 2 | N-1 | The ignored test `upgrade_seed` in `crates/bembel/tests/upgrade.rs` writes data as a team does: two spaces, one with the network pack, words and records through joins and on main, a branch in review, an open branch |
+| 3 | N | `bembel migrate up`, then `bembel migrate status` |
+| 4 | N | The ignored test `upgrade_check`: `spaces.rebuild` of each space gives equal state, each record of main reads, each open branch gets a forecast, and a new branch joins |
+| 5 | N-1 | The contract suite of N-1 (`bembel-server`, `bembel-contract`, `bembel`, without the concurrency tier), built with the migrations of N |
+
+- Steps 2 and 4 connect as the runtime role `bembel_rt`, as the server does. Thus a table without grants fails the tier.
+- A contract migration raises `schema_compat.min_app_version` above N-1. Then step 5 does not run: release N-1 does not start on that schema.
+- The workflow `.github/workflows/upgrade.yml` runs for changes of the migrations, the event types, the join events, the replay, the corpus and the tier itself. The release workflow calls it before any publish step.
 
 ## Concurrency tests
 

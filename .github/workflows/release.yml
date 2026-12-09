@@ -2,8 +2,8 @@ name: Release
 
 # Publishes one version from a tag v<version>: the multi-arch image, the
 # chart as an OCI artifact, the static binaries, the Ansible collection and
-# the Cinc cookbook. The slow test tiers gate each publish step. See the
-# how-to "Make a release".
+# the Cinc cookbook. The slow test tiers and the upgrade tier gate each
+# publish step. See the how-to "Make a release".
 on:
   push:
     tags: ["v*"]
@@ -50,6 +50,14 @@ jobs:
     permissions:
       contents: read
     uses: ./.github/workflows/nightly.yml
+
+  # Release N-1 upgrades to this release without loss.
+  upgrade:
+    name: Upgrade tier
+    needs: version
+    permissions:
+      contents: read
+    uses: ./.github/workflows/upgrade.yml
 
   binaries:
     name: Binary linux/${{ matrix.arch }}
@@ -145,7 +153,7 @@ jobs:
 
   image:
     name: Image linux/${{ matrix.arch }}
-    needs: [version, slow-tiers]
+    needs: [version, slow-tiers, upgrade]
     runs-on: ${{ matrix.runner }}
     permissions:
       contents: read

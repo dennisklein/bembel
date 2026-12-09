@@ -314,6 +314,7 @@ run = "deploy/dev/down.sh"
 | `mise run build` | Builds the UI when `ui/package.json` exists, then the binary with the UI embedded (`rust-embed`). |
 | `mise run test` | `cargo nextest run` and the UI tests; see [testing](/bembel/design/testing/). |
 | `mise run test:concurrency` | The concurrency tier alone, 50 rounds per scenario; see [testing](/bembel/design/testing/#concurrency-tests). |
+| `mise run test:upgrade` | The upgrade tier from the last tag; see [testing](/bembel/design/testing/#upgrade-tests). |
 | `mise run test:chart`, `test:integrations` | The chart checks; the tests of the Ansible collection and the Cinc cookbook. |
 | `mise run lint` | `cargo fmt --check`, `cargo clippy -D warnings`, UI lint, `helm lint --strict`, `ansible-test sanity` for the Ansible collection, `rubocop` for the Ohai plugin. |
 | `mise run docs` | Builds this site. |
