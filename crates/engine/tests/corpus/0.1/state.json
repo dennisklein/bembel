@@ -1,0 +1,289 @@
+{
+  "main": "6cf44050-ef60-4ce6-92b6-f74111df572e",
+  "state": {
+    "records": {
+      "01b8dac5-b406-1332-f577-e5a80a811450": {
+        "is_home": true,
+        "vals": {
+          "lab/rack.name": "r1",
+          "lab/rack.height": 42
+        },
+        "estimates": [],
+        "sketch": false,
+        "lc_state": null,
+        "seq": 13
+      },
+      "01b8dac5-b408-f48c-7289-1b19eff117b7": {
+        "is_home": true,
+        "vals": {
+          "lab/device.name": "d1-new",
+          "lab/device.rack": "dc1/lab:rack/01Q3DCBD062CSFAXZ5N058252G"
+        },
+        "estimates": [],
+        "sketch": false,
+        "lc_state": "active",
+        "seq": 47
+      },
+      "01b8dac5-b412-f5de-32dd-7b75f40855b6": {
+        "is_home": true,
+        "vals": {
+          "lab/device.name": "d3",
+          "lab/device.role": "web",
+          "lab/device.serial": "S3"
+        },
+        "estimates": [],
+        "sketch": false,
+        "lc_state": "planned",
+        "seq": 45
+      }
+    },
+    "words": {
+      "lab/big": {
+        "wtype": "rule",
+        "release": 1,
+        "revision": 1,
+        "state": "deprecated",
+        "published": false,
+        "body": {
+          "on": "lab/device",
+          "name": "lab/big",
+          "word": "rule",
+          "check": "!has(self.device.cores) || self.device.cores <= 64",
+          "level": "warning",
+          "message": "Device {device.name} is big.",
+          "description": "A device has at most 64 cores."
+        },
+        "seq": 36
+      },
+      "lab/device": {
+        "wtype": "kind",
+        "release": 1,
+        "revision": 2,
+        "state": "active",
+        "published": true,
+        "body": {
+          "keys": [
+            "serial"
+          ],
+          "name": "lab/device",
+          "word": "kind",
+          "fields": {
+            "name": {
+              "type": "string",
+              "required": true
+            },
+            "rack": {
+              "type": "ref",
+              "target": "lab/rack"
+            },
+            "role": {
+              "type": "string"
+            },
+            "cores": {
+              "min": 1,
+              "type": "integer"
+            },
+            "serial": {
+              "key": "serial",
+              "type": "string"
+            },
+            "position": {
+              "pool": "rack#front",
+              "type": "integer"
+            }
+          },
+          "published": true,
+          "life_cycle": {
+            "states": [
+              "planned",
+              "active",
+              "retired"
+            ],
+            "initial": "planned",
+            "transitions": {
+              "active": [
+                "retired"
+              ],
+              "planned": [
+                "active",
+                "retired"
+              ]
+            }
+          },
+          "description": "A device in a rack."
+        },
+        "seq": 37
+      },
+      "lab/link": {
+        "wtype": "kind",
+        "release": 1,
+        "revision": 1,
+        "state": "active",
+        "published": false,
+        "body": {
+          "name": "lab/link",
+          "word": "kind",
+          "fields": {
+            "a": {
+              "end": "a",
+              "type": "ref",
+              "target": "lab/device"
+            },
+            "b": {
+              "end": "b",
+              "type": "ref",
+              "target": "lab/device"
+            }
+          },
+          "description": "A link between two devices."
+        },
+        "seq": 10
+      },
+      "lab/rack": {
+        "wtype": "kind",
+        "release": 1,
+        "revision": 1,
+        "state": "active",
+        "published": false,
+        "body": {
+          "name": "lab/rack",
+          "word": "kind",
+          "pools": {
+            "front": {
+              "max": "height",
+              "min": 1
+            }
+          },
+          "fields": {
+            "name": {
+              "type": "string",
+              "required": true
+            },
+            "height": {
+              "min": 1,
+              "type": "integer"
+            }
+          },
+          "description": "A rack with a front of height units."
+        },
+        "seq": 11
+      }
+    },
+    "releases": [
+      {
+        "name": "lab/big",
+        "release": 1,
+        "body": {
+          "on": "lab/device",
+          "name": "lab/big",
+          "word": "rule",
+          "check": "!has(self.device.cores) || self.device.cores <= 64",
+          "level": "warning",
+          "message": "Device {device.name} is big.",
+          "description": "A device has at most 64 cores."
+        }
+      },
+      {
+        "name": "lab/device",
+        "release": 1,
+        "body": {
+          "keys": [
+            "serial"
+          ],
+          "name": "lab/device",
+          "word": "kind",
+          "fields": {
+            "name": {
+              "type": "string",
+              "required": true
+            },
+            "rack": {
+              "type": "ref",
+              "target": "lab/rack"
+            },
+            "role": {
+              "type": "string"
+            },
+            "cores": {
+              "min": 1,
+              "type": "integer"
+            },
+            "serial": {
+              "key": "serial",
+              "type": "string"
+            },
+            "position": {
+              "pool": "rack#front",
+              "type": "integer"
+            }
+          },
+          "published": true,
+          "life_cycle": {
+            "states": [
+              "planned",
+              "active",
+              "retired"
+            ],
+            "initial": "planned",
+            "transitions": {
+              "active": [
+                "retired"
+              ],
+              "planned": [
+                "active",
+                "retired"
+              ]
+            }
+          },
+          "description": "A device in a rack."
+        }
+      },
+      {
+        "name": "lab/link",
+        "release": 1,
+        "body": {
+          "name": "lab/link",
+          "word": "kind",
+          "fields": {
+            "a": {
+              "end": "a",
+              "type": "ref",
+              "target": "lab/device"
+            },
+            "b": {
+              "end": "b",
+              "type": "ref",
+              "target": "lab/device"
+            }
+          },
+          "description": "A link between two devices."
+        }
+      },
+      {
+        "name": "lab/rack",
+        "release": 1,
+        "body": {
+          "name": "lab/rack",
+          "word": "kind",
+          "pools": {
+            "front": {
+              "max": "height",
+              "min": 1
+            }
+          },
+          "fields": {
+            "name": {
+              "type": "string",
+              "required": true
+            },
+            "height": {
+              "min": 1,
+              "type": "integer"
+            }
+          },
+          "description": "A rack with a front of height units."
+        }
+      }
+    ]
+  }
+}

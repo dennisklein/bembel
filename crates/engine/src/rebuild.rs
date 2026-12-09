@@ -13,6 +13,7 @@ use bembel_core::{Problem, Result, SpaceName};
 use bembel_store::DbResultExt;
 use bembel_store::sqlx::{self, Connection};
 use bembel_store::state::{self, EventRow, RecordRow, WordRow};
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use uuid::Uuid;
 
@@ -25,7 +26,7 @@ const PAGE: i64 = 1000;
 pub const MAX_LISTED: usize = 100;
 
 /// The state of one record of main.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct RecordImage {
     pub is_home: bool,
     pub vals: Value,
@@ -36,7 +37,7 @@ pub struct RecordImage {
 }
 
 /// The state of one word of main.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct WordImage {
     pub wtype: String,
     pub release: i64,
@@ -49,11 +50,53 @@ pub struct WordImage {
 
 /// The state of main of one space: the rows of `record`, `word` and
 /// `word_release`.
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Image {
     pub records: BTreeMap<Uuid, RecordImage>,
     pub words: BTreeMap<String, WordImage>,
+    /// By word name and release. JSON holds them as a list.
+    #[serde(with = "release_list")]
     pub releases: BTreeMap<(String, i64), Value>,
+}
+
+/// The rows of `word_release` as a JSON list of `{name, release, body}`.
+mod release_list {
+    use std::collections::BTreeMap;
+
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+    use serde_json::Value;
+
+    #[derive(Serialize, Deserialize)]
+    struct Row {
+        name: String,
+        release: i64,
+        body: Value,
+    }
+
+    pub fn serialize<S: Serializer>(
+        map: &BTreeMap<(String, i64), Value>,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        let rows: Vec<Row> = map
+            .iter()
+            .map(|((name, release), body)| Row {
+                name: name.clone(),
+                release: *release,
+                body: body.clone(),
+            })
+            .collect();
+        rows.serialize(serializer)
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<BTreeMap<(String, i64), Value>, D::Error> {
+        let rows = Vec::<Row>::deserialize(deserializer)?;
+        Ok(rows
+            .into_iter()
+            .map(|r| ((r.name, r.release), r.body))
+            .collect())
+    }
 }
 
 /// The fold of the event log of a space into the state of main.

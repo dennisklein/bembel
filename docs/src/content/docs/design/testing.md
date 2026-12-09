@@ -28,7 +28,9 @@ Tests run in tiers. Each pull request runs the fast tiers in less than 15 minute
 - All code reads time through a `Clock` trait and makes ULIDs through an `IdSource` trait. A test can advance a `FakeClock` by 14 days and run one reaper pass. Golden files stay stable.
 - The tests in `crates/engine/tests` cover the words step, the data step, each conflict type of the forecast, and resolutions with `take: ours` and `take: value`.
 - (Later) Each row of the words-step, data-step and conflict tables is one scenario file in `crates/engine/tests/scenarios/`: words, commands on main and branch, the expected forecast.
-- Each event payload carries a format version `v`. `spaces.rebuild` (Later) replays a committed event corpus of each release.
+- Each event payload carries a format version `v`.
+- The event corpus in `crates/engine/tests/corpus/<major.minor>/` holds the log of a fixed history of each release and the state of main that it gives. The replay of `spaces.rebuild` reads the corpus of each release and must give the same state.
+- The corpus of an older release never changes. `BEMBEL_CORPUS_WRITE=1 cargo test -p bembel-engine --test corpus` writes the corpus of the current release.
 
 ## Join properties
 

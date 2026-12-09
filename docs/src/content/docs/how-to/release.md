@@ -26,6 +26,13 @@ Write the version into these files, in one pull request:
 | `integrations/ansible/galaxy.yml` | `version` |
 | `integrations/cinc/metadata.rb` | `version`, without the pre-release part |
 
+For a new minor release, also write the event corpus of the release. The test `corpus` fails until it exists:
+
+```sh
+BEMBEL_CORPUS_WRITE=1 cargo test -p bembel-engine --test corpus
+git add crates/engine/tests/corpus/
+```
+
 Run `cargo check` to update `Cargo.lock`. Then check the files:
 
 ```sh
